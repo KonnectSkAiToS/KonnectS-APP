@@ -135,6 +135,26 @@ Worker-form validation hook. Evidence: zero imports in root code — nothing in
 bin/src/hooks/useWorkerFormValidation.ts
 src/hooks/useWorkerFormValidation.ts`.
 
+### 14. `src/components/UserAvatar.tsx` → `bin/src/components/UserAvatar.tsx`
+Avatar component copied into the root app by PR #23 but never wired in.
+Evidence: zero imports in root code — nothing in `src/` references
+`UserAvatar`. It is used in the live `konnects/` copy (`Header`,
+`ProfileView`, `SettingsEditor`, `AvatarUploader`), which keeps its own
+copy. Found by the 2026-11-30 double-check (two independent passes); moved
+the same day. Restore with: `git mv bin/src/components/UserAvatar.tsx
+src/components/UserAvatar.tsx`.
+
+### 15. `src/features/profile/profilePhoto.ts` → `bin/src/features/profile/profilePhoto.ts`
+Profile-photo upload helpers (`uploadProfilePhoto`, `savePhotoURL`) copied
+into the root app by PR #23 but never wired in. Evidence: zero imports in
+root code — its only importer was `AvatarUploader` (item 10, also in `bin/`).
+It is used in the live `konnects/` copy, which keeps its own copy. Moving it
+here also makes the archived `AvatarUploader.tsx`'s imports resolve inside
+`bin/` again (its `UserAvatar` import resolves via item 14). Found by the
+2026-11-30 double-check (two independent passes); moved the same day.
+Restore with: `git mv bin/src/features/profile/profilePhoto.ts
+src/features/profile/profilePhoto.ts`.
+
 ## Code changes made in the same pass (live code, not in bin/)
 
 - `src/lib/loginIndex.ts` is now the single source of truth for
