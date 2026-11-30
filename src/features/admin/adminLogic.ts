@@ -2,7 +2,8 @@
 
 export type ModerationStatus = 'active' | 'warned' | 'temp_blocked' | 'perm_blocked';
 export type ReportStatus = 'open' | 'investigating' | 'resolved';
-export type VerificationStatus = 'unverified' | 'in_progress' | 'pending' | 'verified' | 'rejected';
+/** Shared with the rest of the app — see src/types/index.ts (same union, incl. 'unverified'). */
+export type { VerificationStatus } from '../../types';
 
 export const MODERATION_LABELS: Record<ModerationStatus, string> = {
   active: 'Active',

@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocs, limit, query, runTransaction, setDoc, where } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { normalizeUsername } from './validation';
+import { normalizeUsername, usernameKey } from '../../lib/loginIndex';
 
 /**
  * Username uniqueness.
@@ -16,8 +16,6 @@ export class UsernameTakenError extends Error {
     this.name = 'UsernameTakenError';
   }
 }
-
-export const usernameKey = (name: string) => 'u_' + encodeURIComponent(normalizeUsername(name).toLowerCase());
 
 export async function isUsernameAvailable(name: string, uid: string): Promise<boolean> {
   const clean = normalizeUsername(name);
