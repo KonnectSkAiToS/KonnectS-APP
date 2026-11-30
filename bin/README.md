@@ -2,9 +2,13 @@
 
 On 2026-11-30 the unused files and folders in this repo were moved here (with
 `git mv`, so full history is preserved) instead of being deleted. Nothing in
-`bin/` is imported, built, or deployed: the live app is the repo root (`src/`,
-`package.json`, `vite.config.ts`) for the main app and `support-portal/` for
-the support portal, and `tsconfig.json` excludes `bin/` from type-checking.
+`bin/` is imported, built, or deployed: the live support portal is
+`support-portal/`, and `tsconfig.json` excludes `bin/` from type-checking.
+Note: the live main app is currently built by Vercel from `konnects/` (the
+Vercel project's Root Directory is set to `konnects`) — see "Restored" below.
+The repo-root app (`src/`, `package.json`, `vite.config.ts`) is the intended
+future live source, once the diverged files are merged and the Vercel Root
+Directory is switched to the repo root.
 
 To restore anything: `git mv bin/<path> <original-path>` (paths below), then
 re-add any import that was removed with it. To delete it for good: `git rm -r
@@ -12,10 +16,15 @@ bin/<path>` — but only after confirming the live app still builds without it.
 
 ## What was deliberately NOT moved, and why
 
+- `konnects/` — RESTORED the same day it was moved here: the Vercel project's
+  Root Directory is `konnects`, so the live site at konnects.vercel.app is
+  built from this folder, not from the repo root. It stays live until the
+  diverged files are merged into root `src/` and the Vercel Root Directory is
+  switched to the repo root. Do not move it to `bin/` again before then.
 - `init` (root, `support-portal/`, and the copies now in `bin/`) — the build
   scripts run `node init`, so the root and `support-portal/` copies are live.
-  The copies under `bin/konnects/` and `bin/konnects-support-portal/` moved
-  with their folders and are dead.
+  The copy under `bin/konnects-support-portal/` moved with its folder and is
+  dead.
 - `support-portal/` — the live support portal (Firebase Hosting serves
   `support-portal/dist`).
 - `.github/`, `firebase.json`, `firestore.rules`, `firestore.support.rules`,
@@ -29,16 +38,16 @@ bin/<path>` — but only after confirming the live app still builds without it.
 
 ## Moved items
 
-### 1. `konnects/` → `bin/konnects/` (125 files, 18 MB)
-A full stale copy of the main app: its own `package.json`, `vite.config.ts`,
-`index.html`, `server.ts`, `firestore.rules` and a `src/` of 101 files.
-Evidence: 59 of its `src/` paths also exist under root `src/` (31 byte-identical,
-28 diverged); nothing in the root code, `package.json`, `vite.config.ts`,
-`firebase.json` or `.github/workflows` references the `konnects/` folder, and
-Vercel builds from the repo root. Its useful code (admin panel, onboarding,
-profile, reels) was already moved into root `src/` by PR #23 and merged
-2026-11-30, so this folder holds nothing the live app needs. Restore with:
-`git mv bin/konnects konnects`.
+### 1. `konnects/` → `bin/konnects/` — RESTORED 2026-11-30, no longer in `bin/`
+This folder (125 files, 18 MB, a full copy of the main app) was moved here
+and then moved straight back the same day: the Vercel project's Root
+Directory is `konnects`, so the live site is built from this folder — it is
+not unused after all. Its useful code (admin panel, onboarding, profile,
+reels) was already moved into root `src/` by PR #23 and merged 2026-11-30,
+and 59 of its `src/` paths also exist under root `src/` (31 byte-identical,
+28 diverged), but the Vercel build still runs from `konnects/` until the
+diverged files are merged into root and the Root Directory is switched.
+Do not move it here again before then.
 
 ### 2. `konnects-support-portal/` → `bin/konnects-support-portal/` (14 files)
 A near-exact copy of `support-portal/` (only `src/lib.ts` differs — this copy
@@ -148,7 +157,8 @@ src/hooks/useWorkerFormValidation.ts`.
 - `docs/ADMIN_GUIDE.md` no longer says the admin panel "is built into the
   `konnects/` app" — it lives in the root app (`src/features/admin/`), and the
   rules section now points at the root `firestore.rules` only.
-- `SECURITY_FIXES.md` updated: the stale copy now lives in `bin/konnects/`.
+- `SECURITY_FIXES.md` was updated during the move and then reverted when
+  `konnects/` was restored; it again says the stale copy lives in `konnects/`.
 - `tsconfig.json` now excludes `bin/` (plus `node_modules`, `dist`) from
   type-checking, so archived code — whose relative imports point at
   `src/` paths that no longer sit next to it — is not checked as live code.
