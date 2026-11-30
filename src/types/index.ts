@@ -4,7 +4,7 @@
  */
 
 export type WorkerType = 'plumber' | 'mechanic' | 'doctor' | 'electrician' | 'cleaner' | 'cab_owner' | 'security' | 'other';
-export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'in_progress';
+export type VerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected' | 'in_progress';
 export type ItemStatus = 'available' | 'sold' | 'deleted' | 'pending_pickup' | 'delivered';
 export type ItemCondition = 'new' | 'used_good' | 'used_fair' | 'parts';
 export type ServiceStatus = 'requested' | 'accepted' | 'completed' | 'cancelled';

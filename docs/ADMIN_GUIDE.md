@@ -1,7 +1,7 @@
 # KonnectS Admin Panel: how it works
 
 The Admin Panel lets trusted people review workers, handle reports and SOS alerts, take down listings and
-suspend or ban accounts, with every action recorded. It is built into the `konnects/` app.
+suspend or ban accounts, with every action recorded. It is built into the root app (`src/features/admin/`).
 
 ---
 
@@ -39,8 +39,8 @@ console. They lose access immediately.
 Merging the code does **not** change your live database rules. You must publish them, or the panel will show
 "Permission denied".
 
-* Rules for this app: **`konnects/firestore.rules`** (if you use the `konnects/` app) and the root **`firestore.rules`**.
-  Publish the one your project actually uses: Firebase Console → Firestore → **Rules** → paste → **Publish**,
+* Rules for this app: the root **`firestore.rules`**.
+  Publish them: Firebase Console → Firestore → **Rules** → paste → **Publish**,
   or run `firebase deploy --only firestore:rules`.
 * These rules add: the `admins` list, the tamper-proof `admin_audit` log, admin-only access to reports and logs,
   and block enforcement (see "What a block does" below).

@@ -4,7 +4,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../../lib/firebase';
 import { classifySearchTerm, cleanFields, type ModerationStatus, type ReportStatus } from './adminLogic';
-import { usernameKey } from '../profile/usernameRegistry';
+import { usernameKey } from '../../lib/loginIndex';
 
 export interface Row { id: string; data: DocumentData }
 export interface Page { rows: Row[]; cursor: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }

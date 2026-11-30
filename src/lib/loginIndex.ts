@@ -6,7 +6,10 @@ import { db } from './firebase';
  * document `get` on /login_index/{key} (listing/scraping is blocked by the security rules),
  * instead of querying the whole /users collection as an unauthenticated visitor.
  */
-export const normalizeUsername = (v: string) => v.trim().toLowerCase();
+/** Single source of truth for username normalisation (see also usernameRegistry.ts).
+ * Trims, strips a leading '@', lowercases — so every `login_index` key is computed
+ * the same way no matter which code path builds it. */
+export const normalizeUsername = (v: string) => v.trim().replace(/^@/, '').toLowerCase();
 export const normalizeMobile = (v: string) => v.replace(/[^0-9]/g, '');
 export const usernameKey = (v: string) => 'u_' + encodeURIComponent(normalizeUsername(v));
 export const mobileKey = (v: string) => 'm_' + normalizeMobile(v);
