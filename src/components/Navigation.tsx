@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud } from 'lucide-react';
+import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud, Film } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
@@ -12,7 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
-type Tab = 'home' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
+type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
 interface NavigationProps {
   activeTab: Tab;
@@ -135,6 +135,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   const tabs: { id: Tab; icon: any; label: string }[] = [
     { id: 'home', icon: profile?.isWorkerMode ? Briefcase : Home, label: profile?.isWorkerMode ? 'Worker Pro' : t('nav.home') },
+    { id: 'showcase', icon: Film, label: 'Showcase' },
     { id: 'marketplace', icon: ShoppingBag, label: t('nav.marketplace') },
     { id: 'services', icon: Briefcase, label: t('nav.services') },
     { id: 'rides', icon: Car, label: t('nav.rides') },
