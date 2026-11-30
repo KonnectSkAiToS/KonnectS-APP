@@ -31,15 +31,71 @@ import { initBackgroundSync } from './services/backgroundSyncManager';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ShowcaseSpaceView } from './components/ShowcaseSpaceView';
+import { OnboardingFlow } from './features/auth/OnboardingFlow';
+import {
+  AccountBlockedScreen,
+  AdminPanelHost,
+  isBlockedStatus,
+  useAdminStatus,
+} from './features/admin';
+import { useProfileSelfHealing } from './features/profile';
 
-type Tab = 'home' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
+type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
 function AppContent() {
   const { user, profile, loading } = useAuth();
+  const [previewOnboarding, setPreviewOnboarding] = useState(
+    () => new URLSearchParams(window.location.search).get('onboarding') === '1',
+  );
+
+  const [onboardingSession, setOnboardingSession] = useState<{
+    uid: string;
+    completed: boolean;
+  } | null>(null);
+
+  const currentProfileReady = !!user && !!profile && profile.uid === user.uid;
+
+  const completedThisSession =
+    onboardingSession?.uid === user?.uid &&
+    onboardingSession?.completed === true;
+
+  const pendingThisSession =
+    onboardingSession?.uid === user?.uid &&
+    onboardingSession?.completed === false;
+
+  const needsOnboarding =
+    !!user &&
+    !user.isAnonymous &&
+    !completedThisSession &&
+    (pendingThisSession ||
+      (currentProfileReady && profile?.hasCompletedOnboarding === false));
+
+  const showOnboarding = previewOnboarding || needsOnboarding;
+
+  // Remember a pending onboarding session once the profile has loaded, so the
+  // flow is not re-triggered on every render while it is in progress.
+  useEffect(() => {
+    if (
+      user &&
+      !user.isAnonymous &&
+      currentProfileReady &&
+      profile?.hasCompletedOnboarding === false &&
+      onboardingSession?.uid !== user.uid
+    ) {
+      setOnboardingSession({
+        uid: user.uid,
+        completed: false,
+      });
+    }
+  }, [user, currentProfileReady, profile?.hasCompletedOnboarding, onboardingSession?.uid]);
+
+  useProfileSelfHealing();
+  const { isAdmin: isAdminUser } = useAdminStatus();
   const [activeTab, setActiveTabState] = useState<Tab>(() => {
     try {
       const saved = localStorage.getItem('user_default_home_tab') || localStorage.getItem('urbanNet_default_tab');
-      if (saved && ['home', 'marketplace', 'services', 'rides', 'profile', 'workspace'].includes(saved)) {
+      if (saved && ['home', 'showcase', 'marketplace', 'services', 'rides', 'profile', 'workspace'].includes(saved)) {
         return saved as Tab;
       }
     } catch (e) {
@@ -155,6 +211,8 @@ function AppContent() {
 
   // Handle tour popup trigger for first-time logged in OR guest users
   useEffect(() => {
+    // Don't pop the tour over the onboarding flow.
+    if (showOnboarding) return;
     const tourUserId = user?.uid || 'guest_user';
     const isCompleted = localStorage.getItem(`urbanNet_tour_completed_${tourUserId}`) === 'true';
     const forceAlways = localStorage.getItem('konnects_auto_tour_on_start') === 'true';
@@ -163,7 +221,7 @@ function AppContent() {
       const handle = setTimeout(() => setShowGuidedTour(true), 1200);
       return () => clearTimeout(handle);
     }
-  }, [user]);
+  }, [user, showOnboarding]);
 
   const [isLowBattery, setIsLowBattery] = useState(false);
 
@@ -289,6 +347,50 @@ function AppContent() {
   if (!user) {
     return <LoginView />;
   }
+  if (isBlockedStatus(profile?.moderationStatus) && !isAdminUser) {
+    return (
+      <AccountBlockedScreen
+        status={profile?.moderationStatus}
+        reason={profile?.moderationNotes}
+      />
+    );
+  }
+  if (showOnboarding) {
+    if (!profile || profile.uid !== user.uid) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-slate-900 dark:bg-slate-950 dark:text-white">
+          <p role="status">
+            Waiting for your profile. If this continues, check your connection
+            and refresh.
+          </p>
+        </main>
+      );
+    }
+
+    return (
+      <OnboardingFlow
+        key={user.uid}
+        initialChoices={{
+          role: profile.onboardingRole,
+          neighborhoodName: profile.neighborhood?.name,
+          radiusKm: profile.neighborhood?.radiusKm,
+        }}
+        onComplete={() => {
+          setOnboardingSession({
+            uid: user.uid,
+            completed: true,
+          });
+
+          const url = new URL(window.location.href);
+          url.searchParams.delete('onboarding');
+          window.history.replaceState(window.history.state, '', url);
+
+          setActiveTab('profile');
+          setPreviewOnboarding(false);
+        }}
+      />
+    );
+  }
 
   const renderView = () => {
     if (profile?.isWorkerMode && (activeTab === 'home' || activeTab === 'services')) {
@@ -297,6 +399,7 @@ function AppContent() {
 
     switch (activeTab) {
       case 'home': return <HomeView onNavigateReferral={() => setActiveTab('profile')} />;
+      case 'showcase': return <ShowcaseSpaceView onChat={(id, name) => setChattingWith({ id, name })} />;
       case 'marketplace': return <MarketplaceView />;
       case 'services': return <ServicesView onChat={(id, name) => setChattingWith({ id, name })} />;
       case 'rides': return <RidesView />;
@@ -326,6 +429,7 @@ function AppContent() {
       <GlobalVoiceCommand />
       <DeveloperHUD />
       <ConflictResolutionModal />
+      <AdminPanelHost />
 
       {/* Floating Report Issue Trigger */}
       <div className="fixed right-6 bottom-40 z-[45]">
