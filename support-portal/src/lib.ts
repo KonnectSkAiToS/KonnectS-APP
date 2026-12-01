@@ -13,7 +13,7 @@ const app = initializeApp({
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId,
   appId: import.meta.env.VITE_FIREBASE_APP_ID || fallbackConfig.appId,
 });
-export const auth = getAuth(app), db = getFirestore(app), fns = getFunctions(app, 'europe-west2');
+export const auth = getAuth(app), db = getFirestore(app, import.meta.env.VITE_FIRESTORE_DATABASE_ID || (fallbackConfig as any).firestoreDatabaseId), fns = getFunctions(app, 'europe-west2');
 export type Agent = { uid: string; email: string; role: 'agent' | 'admin' };
 
 /** Atomic audit: the log entry and the target writes share ONE batch. Firestore rules (getAfter)
