@@ -234,19 +234,57 @@ export function LoginView() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 pb-20">
+    <main className="app-page relative flex min-h-screen min-h-[100svh] justify-center overflow-x-hidden bg-canvas sm:px-6 sm:py-8 lg:px-8">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-indigo-200/40 blur-3xl" />
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-md bg-white rounded-[40px] shadow-2xl shadow-slate-200/50 p-8 border border-white"
+        className="app-card relative grid w-full max-w-6xl overflow-hidden sm:rounded-[2rem] lg:grid-cols-[0.92fr_1.08fr]"
       >
-        <div className="flex justify-center mb-6">
-          <div className="w-14 h-14 bg-brand rounded-2xl flex items-center justify-center shadow-lg shadow-brand/20">
-            <span className="text-white text-2xl font-black tracking-tighter italic">K</span>
+        <aside className="relative hidden min-h-[700px] overflow-hidden bg-[#17163f] p-10 text-white lg:flex lg:flex-col lg:justify-between xl:p-14">
+          <div aria-hidden="true" className="absolute -right-24 -top-20 h-80 w-80 rounded-full border-[48px] border-indigo-400/10" />
+          <div aria-hidden="true" className="absolute -bottom-36 -left-28 h-96 w-96 rounded-full bg-violet-500/20 blur-3xl" />
+          <div className="relative z-10 flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-xl font-black italic text-indigo-700 shadow-lg shadow-black/10">K</div>
+            <span className="text-lg font-extrabold tracking-tight">KonnectS</span>
           </div>
-        </div>
+          <div className="relative z-10 my-14">
+            <p className="mb-5 text-xs font-bold uppercase tracking-[0.22em] text-indigo-200">Your community, closer</p>
+            <h2 className="max-w-md text-4xl font-black leading-[1.12] tracking-tight xl:text-5xl">
+              Everyday life works better <span className="text-indigo-300">together.</span>
+            </h2>
+            <p className="mt-6 max-w-sm text-sm leading-7 text-indigo-100/75">
+              Find local services, share a ride, and stay connected with the people around you.
+            </p>
+            <div className="mt-10 space-y-3">
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+                <Compass size={18} className="shrink-0 text-indigo-200" />
+                <span className="text-sm font-semibold text-white/90">Discover what’s happening nearby</span>
+              </div>
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+                <Heart size={18} className="shrink-0 text-indigo-200" />
+                <span className="text-sm font-semibold text-white/90">Support people and businesses around you</span>
+              </div>
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-4">
+                <ShieldCheck size={18} className="shrink-0 text-indigo-200" />
+                <span className="text-sm font-semibold text-white/90">Your account, protected and in your control</span>
+              </div>
+            </div>
+          </div>
+          <p className="relative z-10 text-xs font-medium text-indigo-200/70">A little closer to home.</p>
+        </aside>
 
-        <AnimatePresence mode="wait">
+        <section className="flex min-w-0 items-center justify-center px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-8 sm:py-10 lg:px-12 lg:py-12 xl:px-16">
+          <div className="w-full max-w-md">
+            <header className="mb-8 flex items-center gap-3 lg:mb-10">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand text-xl font-black italic text-white shadow-lg shadow-brand/20 dark:text-slate-950 lg:hidden">K</div>
+              <div>
+                <p className="text-base font-bold tracking-tight text-foreground lg:text-sm">KonnectS</p>
+                <p className="text-xs font-medium text-muted">A little closer to home.</p>
+              </div>
+            </header>
+
+            <AnimatePresence mode="wait">
           {mode === 'gateway' && (
             <motion.div
               key="gateway"
@@ -391,6 +429,7 @@ export function LoginView() {
                   <button
                     key={i}
                     type="button"
+                    aria-label={`Continue with ${s.name}`}
                     onClick={s.action}
                     disabled={loading}
                     className="flex items-center justify-center h-14 rounded-2xl border border-slate-100 bg-white hover:bg-slate-50 shadow-sm transition-all active:scale-90"
@@ -436,10 +475,11 @@ export function LoginView() {
                     name="email"
                     type="text"
                     required
+                    autoComplete="username"
                     placeholder="User ID, Email, or Mobile Number"
                     value={formData.email}
                     onChange={handleChange}
-                    className="w-full pl-12 pr-4 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all text-xs"
+                    className="w-full pl-12 pr-4 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all text-base"
                   />
                 </div>
                 <div className="relative">
@@ -448,13 +488,15 @@ export function LoginView() {
                     name="password"
                     type={showPass ? 'text' : 'password'}
                     required
+                    autoComplete="current-password"
                     placeholder="Password"
                     value={formData.password}
                     onChange={handleChange}
-                    className="w-full pl-12 pr-12 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all"
+                    className="w-full pl-12 pr-12 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all text-base"
                   />
                   <button 
                     type="button" 
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPass(!showPass)} 
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 p-1 rounded-full hover:bg-slate-100 transition-colors"
                   >
@@ -587,6 +629,7 @@ export function LoginView() {
                   <button
                     key={i}
                     type="button"
+                    aria-label={`Continue with ${s.name}`}
                     onClick={s.action}
                     disabled={loading}
                     className={`flex items-center justify-center h-14 rounded-2xl border border-slate-100 shadow-sm ${s.bg} transition-all active:scale-90 disabled:opacity-50`}
@@ -928,7 +971,12 @@ export function LoginView() {
               )}
             </motion.div>
           )}
-        </AnimatePresence>
+            </AnimatePresence>
+            <p className="mt-8 text-center text-[10px] font-semibold tracking-wide text-slate-400">
+              KonnectS · Secure sign-in
+            </p>
+          </div>
+        </section>
       </motion.div>
 
       {/* BIOMETRIC HANDSHAKE HUD */}
@@ -1066,9 +1114,6 @@ export function LoginView() {
         )}
       </AnimatePresence>
 
-      <p className="fixed bottom-10 text-[10px] text-slate-300 font-black uppercase tracking-[0.2em] italic">
-        KonnectS • Encrypted & Secure
-      </p>
-    </div>
+    </main>
   );
 }
