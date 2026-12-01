@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud } from 'lucide-react';
+import { Home, Store, Wrench, CarFront, UserRound, ShieldCheck, CircleAlert, Cloud, ChevronDown } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
+import type { Language } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,101 +23,57 @@ interface NavigationProps {
 export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { t } = useLanguage();
   const { profile } = useAuth();
+  const { language, setLanguage } = useLanguage();
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
-  
-  // Real-time Cloud Sync & SOS long press states
   const [hybridSyncActive, setHybridSyncActive] = useState(false);
   const [isPressingSOS, setIsPressingSOS] = useState(false);
   const [sosTriggered, setSosTriggered] = useState(false);
-  const sosTimerRef = useRef<any>(null);
+  const sosTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const handleOnline = () => {
       setSyncStatus('syncing');
       setTimeout(() => setSyncStatus('on'), 2500);
     };
-    const handleOffline = () => {
-      setSyncStatus('offline');
-    };
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    
-    if (!navigator.onLine) {
-      Promise.resolve().then(() => {
-        setSyncStatus('offline');
-      });
-    }
-
+    const handleOffline = () => setSyncStatus('offline');
     const handleCustomSync = () => {
       setSyncStatus('syncing');
       setTimeout(() => setSyncStatus('on'), 2200);
     };
-    window.addEventListener('sw_sync_started', handleCustomSync);
-
-    // Turn green when hybrid sync starts
     const handleHybridSync = () => {
       setHybridSyncActive(true);
       setTimeout(() => setHybridSyncActive(false), 3500);
     };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('sw_sync_started', handleCustomSync);
     window.addEventListener('supabase-sync-updated', handleHybridSync);
+    if (!navigator.onLine) setSyncStatus('offline');
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('sw_sync_started', handleCustomSync);
       window.removeEventListener('supabase-sync-updated', handleHybridSync);
+      if (sosTimerRef.current) clearTimeout(sosTimerRef.current);
     };
   }, []);
-
-  const startSosTimer = (e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    haptics.heavy();
-    setIsPressingSOS(true);
-    sosTimerRef.current = setTimeout(async () => {
-      haptics.heavy();
-      setSosTriggered(true);
-      setIsPressingSOS(false);
-      
-      let lat = 51.5260;
-      let lng = -0.0780; // defaults Shoreditch
-      
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            lat = pos.coords.latitude;
-            lng = pos.coords.longitude;
-            sendSosToFirestore(lat, lng);
-          },
-          () => {
-            sendSosToFirestore(lat, lng);
-          }
-        );
-      } else {
-        sendSosToFirestore(lat, lng);
-      }
-    }, 1200); // 1.2 seconds long-press
-  };
-
-  const cancelSosTimer = () => {
-    setIsPressingSOS(false);
-    if (sosTimerRef.current) clearTimeout(sosTimerRef.current);
-  };
 
   const sendSosToFirestore = async (lat: number, lng: number) => {
     try {
       await addDoc(collection(db, 'safety_alerts'), {
         userId: profile?.uid || 'anonymous',
         username: profile?.username || 'Guest Neighbor',
-        message: '🚨 One-Tap Emergency SOS long-press triggered from Bottom Navigation!',
+        message: '🚨 One-Tap Emergency SOS long-press triggered from Navigation!',
         location: { lat, lng },
         coordinates: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
         status: 'active',
         timestamp: serverTimestamp()
       });
       alert(`🚨 EMERGENCY SOS SENT SUCCESSFULLY!\nCommunity support response services are matching with your coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}.`);
-      
-      const sosNotif = new CustomEvent('urbanNet_new_notification', {
+
+      window.dispatchEvent(new CustomEvent('urbanNet_new_notification', {
         detail: {
           id: 'sos-alert-' + Date.now(),
           type: 'sos',
@@ -125,140 +82,215 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
           timestamp: new Date().toLocaleTimeString(),
           isRead: false
         }
-      });
-      window.dispatchEvent(sosNotif);
-    } catch(err) {
-      console.warn('Silent safety log fallback:', err);
+      }));
+    } catch (error) {
+      console.warn('Silent safety log fallback:', error);
       alert(`Emergency SOS Offline Broadcast Simulated: Coordinates coord: ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
     }
   };
 
-  const tabs: { id: Tab; icon: any; label: string }[] = [
-    { id: 'home', icon: profile?.isWorkerMode ? Briefcase : Home, label: profile?.isWorkerMode ? 'Worker Pro' : t('nav.home') },
-    { id: 'marketplace', icon: ShoppingBag, label: t('nav.marketplace') },
-    { id: 'services', icon: Briefcase, label: t('nav.services') },
-    { id: 'rides', icon: Car, label: t('nav.rides') },
-    { id: 'profile', icon: User, label: t('nav.profile') },
+  const startSosTimer = (event: React.MouseEvent | React.TouchEvent) => {
+    event.preventDefault();
+    haptics.heavy();
+    setIsPressingSOS(true);
+    sosTimerRef.current = setTimeout(() => {
+      haptics.heavy();
+      setSosTriggered(true);
+      setIsPressingSOS(false);
+
+      let lat = 51.5260;
+      let lng = -0.0780;
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            lat = position.coords.latitude;
+            lng = position.coords.longitude;
+            void sendSosToFirestore(lat, lng);
+          },
+          () => void sendSosToFirestore(lat, lng)
+        );
+      } else {
+        void sendSosToFirestore(lat, lng);
+      }
+    }, 1200);
+  };
+
+  const cancelSosTimer = () => {
+    setIsPressingSOS(false);
+    if (sosTimerRef.current) clearTimeout(sosTimerRef.current);
+  };
+
+  const tabs: { id: Tab; icon: typeof Home; label: string }[] = [
+    { id: 'home', icon: Home, label: t('nav.home') },
+    { id: 'marketplace', icon: Store, label: t('nav.marketplace') },
+    { id: 'services', icon: Wrench, label: t('nav.services') },
+    { id: 'rides', icon: CarFront, label: t('nav.rides') },
+    { id: 'profile', icon: UserRound, label: t('nav.profile') },
   ];
 
-  return (
-    <nav className="fixed bottom-0 left-0 right-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 pb-safe z-40 select-none">
-      <div className="max-w-md mx-auto relative flex justify-around items-center h-16 px-2">
-        
-        {/* Subtle Cloud Sync Status Icon */}
-        <div className="absolute top-1.5 left-3 select-none z-50 flex items-center gap-1.5">
-          <Cloud size={13} className={`transition-all duration-500 ${hybridSyncActive ? 'text-emerald-500 scale-125 animate-bounce' : 'text-slate-350 dark:text-slate-600 animate-pulse'}`} />
-          <span className={`text-[7px] font-mono uppercase tracking-widest ${hybridSyncActive ? 'text-emerald-600 font-black' : 'text-slate-400'}`}>
-            {hybridSyncActive ? 'Cloud Synced' : 'Cloud Idle'}
-          </span>
-        </div>
+  const languageOptions: { value: Language; label: string }[] = [
+    { value: 'en', label: 'English' },
+    { value: 'bn', label: 'বাংলা' },
+    { value: 'pl', label: 'Polski' },
+    { value: 'tr', label: 'Türkçe' },
+    { value: 'so', label: 'Soomaali' },
+    { value: 'cy', label: 'Cymraeg' },
+    { value: 'gd', label: 'Gàidhlig' },
+  ];
 
-        {/* Quick Emergency SOS Button with Long Press triggers */}
-        <button
-          onMouseDown={startSosTimer}
-          onMouseUp={cancelSosTimer}
-          onMouseLeave={cancelSosTimer}
-          onTouchStart={startSosTimer}
-          onTouchEnd={cancelSosTimer}
-          className={`absolute top-1.5 right-3.5 z-50 text-[9px] font-black uppercase tracking-wider py-1 px-2 rounded-full flex items-center gap-1 transition-all outline-none border cursor-pointer select-none ${
-            isPressingSOS 
-              ? 'bg-red-600 border-red-700 text-white animate-pulse scale-95 ring-2 ring-red-400' 
-              : sosTriggered 
-              ? 'bg-red-700 border-red-800 text-white' 
-              : 'bg-red-50 dark:bg-red-950/40 border-red-200/40 text-red-650 dark:text-red-400 hover:bg-red-500 hover:text-white'
+  const renderSyncIndicator = () => (
+    <motion.div
+      animate={syncStatus === 'syncing' ? {
+        scale: [1, 1.04, 1],
+        boxShadow: ['0 1px 3px rgba(99,102,241,0.2)', '0 2px 8px rgba(99,102,241,0.4)', '0 1px 3px rgba(99,102,241,0.2)'],
+      } : { scale: 1 }}
+      transition={syncStatus === 'syncing' ? { duration: 2, repeat: Infinity, ease: 'easeInOut' } : undefined}
+      className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+        syncStatus === 'on'
+          ? 'border-emerald-100 bg-emerald-50 text-emerald-700 dark:border-emerald-950/40 dark:bg-emerald-950/30 dark:text-emerald-400'
+          : syncStatus === 'syncing'
+            ? 'border-indigo-100 bg-indigo-50 text-indigo-700 dark:border-indigo-950/40 dark:bg-indigo-950/30 dark:text-indigo-400'
+            : 'border-amber-100 bg-amber-50 text-amber-700 dark:border-amber-950/40 dark:bg-amber-950/30 dark:text-amber-400'
+      }`}
+    >
+      <span className={`h-2 w-2 rounded-full ${
+        syncStatus === 'on' ? 'bg-emerald-500' : syncStatus === 'syncing' ? 'bg-indigo-500' : 'bg-amber-500'
+      }`} />
+      {syncStatus === 'on' ? 'Up to date' : syncStatus === 'syncing' ? 'Syncing' : 'Offline'}
+    </motion.div>
+  );
+
+  const renderSosButton = (className = '') => (
+    <button
+      type="button"
+      onMouseDown={startSosTimer}
+      onMouseUp={cancelSosTimer}
+      onMouseLeave={cancelSosTimer}
+      onTouchStart={startSosTimer}
+      onTouchEnd={cancelSosTimer}
+      aria-label={isPressingSOS ? 'Keep holding to send emergency alert' : 'Press and hold to send an emergency alert'}
+      className={`flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition-all ${
+        isPressingSOS
+          ? 'scale-95 animate-pulse border-red-700 bg-red-600 text-white ring-2 ring-red-400'
+          : sosTriggered
+            ? 'border-red-800 bg-red-700 text-white'
+            : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-500 hover:text-white dark:border-red-900 dark:bg-red-950/40 dark:text-red-400'
+      } ${className}`}
+      title="Press and hold to trigger emergency SOS"
+    >
+      <CircleAlert size={14} className={isPressingSOS ? 'animate-spin' : ''} />
+      <span>{isPressingSOS ? 'Hold...' : sosTriggered ? 'SOS Active' : 'SOS'}</span>
+    </button>
+  );
+
+  const renderTabs = (variant: 'desktop' | 'mobile') => tabs.map((tab) => {
+    const Icon = tab.icon;
+    const isActive = activeTab === tab.id;
+    const isDesktop = variant === 'desktop';
+
+    return (
+      <button
+        key={tab.id}
+        type="button"
+        onClick={() => {
+          haptics.light();
+          setActiveTab(tab.id);
+        }}
+        aria-current={isActive ? 'page' : undefined}
+        className={isDesktop
+          ? `relative flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${
+            isActive ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-800 dark:text-indigo-300' : 'whitespace-nowrap text-muted hover:bg-white/70 hover:text-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-foreground'
+          }`
+          : `relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors ${
+            isActive ? 'text-brand' : 'text-slate-400'
           }`}
-          title="LONG-PRESS TO TRIGGER EMERGENCY SOS DISPATCH"
-        >
-          <ShieldAlert size={12} className={isPressingSOS ? 'animate-spin' : ''} />
-          <span>{isPressingSOS ? 'Hold...' : sosTriggered ? 'SOS Active' : 'SOS (Hold)'}</span>
-        </button>
+        id={`nav-${variant}-btn-${tab.id}`}
+      >
+        <Icon size={isDesktop ? 18 : 21} strokeWidth={isActive ? 2.5 : 2} />
+        <span className={isDesktop ? '' : 'max-w-full truncate'}>{tab.label}</span>
+        {isActive && !isDesktop && (
+          <motion.span
+            layoutId={`active-nav-indicator-${variant}`}
+            className="absolute bottom-1 h-1 w-1 rounded-full bg-brand"
+          />
+        )}
+      </button>
+    );
+  });
 
-        {/* Background Cache Sync Status Indicator */}
-        <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 select-none pointer-events-none z-50">
-          <motion.div 
-            animate={syncStatus === 'syncing' ? {
-              scale: [1, 1.04, 1],
-              boxShadow: ["0px 1px 3px rgba(99,102,241,0.2)", "0px 2px 8px rgba(99,102,241,0.4)", "0px 1px 3px rgba(99,102,241,0.2)"]
-            } : {
-              scale: 1,
-              boxShadow: "0px 1px 3px rgba(16,185,129,0.15)"
-            }}
-            transition={syncStatus === 'syncing' ? {
-              duration: 2,
-              repeat: Infinity,
-              ease: "easeInOut"
-            } : undefined}
-            className={`px-2.5 py-0.5 rounded-full border text-[7.5px] font-black uppercase tracking-widest flex items-center space-x-1.5 transition-all duration-300 ${
-              syncStatus === 'on' 
-                ? 'bg-white text-emerald-600 border-emerald-100 dark:bg-slate-950 dark:border-emerald-950/40 dark:text-emerald-400' 
-                : syncStatus === 'syncing'
-                ? 'bg-white text-indigo-600 border-indigo-100 dark:bg-slate-950 dark:border-indigo-950/40 dark:text-indigo-400'
-                : 'bg-white text-amber-600 border-amber-100 dark:bg-slate-950 dark:border-amber-950/40 dark:text-amber-400'
-            }`}
+  return (
+    <>
+      <nav aria-label="Main navigation" className="sticky top-0 z-40 hidden border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 lg:block">
+        <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-indigo-600 via-violet-500 to-indigo-300" />
+        <div className="mx-auto flex h-[72px] items-center gap-5 px-6">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            aria-label="KonnectS home"
+            className="flex shrink-0 items-center gap-3 border-0 bg-transparent p-0 text-left"
           >
-            <motion.div 
-              animate={syncStatus === 'syncing' ? {
-                scale: [1, 1.3, 1],
-                opacity: [0.7, 1, 0.7]
-              } : {
-                scale: 1,
-                opacity: 1
-              }}
-              transition={syncStatus === 'syncing' ? {
-                duration: 2,
-                repeat: Infinity,
-                ease: "easeInOut"
-              } : undefined}
-              className={`w-1.5 h-1.5 rounded-full ${
-                syncStatus === 'on' 
-                  ? 'bg-emerald-500 shadow-[0_0_6px_#10b981]' 
-                  : syncStatus === 'syncing'
-                  ? 'bg-indigo-500 shadow-[0_0_6px_#6366f1]'
-                  : 'bg-amber-500 shadow-[0_0_6px_#f59e0b]'
-              }`} 
-            />
-            <span>
-              {syncStatus === 'on' ? 'Up-to-date' : syncStatus === 'syncing' ? 'Syncing...' : 'Offline'}
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25">
+              <ShieldCheck size={23} strokeWidth={2.5} />
             </span>
-          </motion.div>
-        </div>
-
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => {
-                haptics.light();
-                setActiveTab(tab.id);
-              }}
-              className="relative flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors"
-              id={`nav-btn-${tab.id}`}
+            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
+            <span className="hidden rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 xl:inline-flex dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">UrbanNet</span>
+          </button>
+          <div className="flex flex-1 items-center justify-center gap-0.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-1.5 shadow-inner dark:border-border-subtle dark:bg-surface-muted">
+            {renderTabs('desktop')}
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <div className={`hidden items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold xl:flex ${
+              syncStatus === 'offline'
+                ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+            }`}>
+              <span className={`h-2 w-2 rounded-full ${syncStatus === 'offline' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+              <span>{syncStatus === 'offline' ? 'Mesh Cloud Offline' : hybridSyncActive ? 'Mesh Cloud Synced' : 'Mesh Cloud Ready'}</span>
+            </div>
+            {renderSosButton('!px-3 !py-2')}
+            <label className="relative hidden h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 text-xs font-semibold text-slate-600 xl:flex dark:border-border-subtle dark:bg-surface-muted dark:text-muted">
+              <span aria-hidden="true">{language === 'en' ? '🇬🇧' : language === 'bn' ? '🇧🇩' : '🌐'}</span>
+              <span className="uppercase">{language}</span>
+              <ChevronDown size={12} />
+              <select
+                aria-label="Select language"
+                value={language}
+                onChange={(event) => {
+                  const selectedLanguage = languageOptions.find((option) => option.value === event.currentTarget.value);
+                  if (selectedLanguage) void setLanguage(selectedLanguage.value);
+                }}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              >
+                {languageOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <span
+              title={profile?.username || 'Guest'}
+              className="hidden max-w-32 truncate rounded-full bg-slate-900 px-3 py-2 text-[11px] font-bold uppercase text-white xl:inline-flex"
             >
-              <motion.div 
-                animate={isActive ? { scale: 1.15, y: -4 } : { scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-                className={`p-1 rounded-xl transition-colors ${isActive ? 'text-brand' : 'text-slate-400'}`}
-              >
-                <Icon size={22} strokeWidth={isActive ? 2.5 : 2} />
-              </motion.div>
-              <motion.span 
-                animate={isActive ? { opacity: 1, scale: 1.1, y: -2 } : { opacity: 0.7, scale: 1, y: 0 }}
-                className={`text-[9px] font-black uppercase tracking-widest ${isActive ? 'text-brand' : 'text-slate-400'}`}
-              >
-                {tab.label}
-              </motion.span>
-              {isActive && (
-                <motion.div
-                   layoutId="active-nav-indicator"
-                   className="absolute bottom-1 w-1.5 h-1.5 rounded-full bg-brand shadow-sm shadow-brand/40"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </nav>
+              {profile?.username || 'Guest'}
+            </span>
+          </div>
+        </div>
+      </nav>
+
+      <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
+        <div className="relative mx-auto flex h-[4.5rem] max-w-xl items-center px-2">
+          <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
+            {renderSyncIndicator()}
+          </div>
+          <div className="absolute -top-7 left-3 flex items-center gap-1.5 text-2xs font-medium text-subtle">
+            <Cloud size={13} className={hybridSyncActive ? 'animate-bounce text-emerald-500' : ''} />
+            {hybridSyncActive ? 'Cloud synced' : 'Cloud ready'}
+          </div>
+          {renderSosButton('absolute -top-8 right-3 !px-2.5 !py-1 text-[10px]')}
+          <div className="flex h-full w-full items-center justify-around">
+            {renderTabs('mobile')}
+          </div>
+        </div>
+      </nav>
+    </>
   );
 }

@@ -520,12 +520,12 @@ export function RidesView() {
   };
 
   return (
-    <div className="pb-24 pt-6 px-4 max-w-md mx-auto min-h-screen">
+    <div className="app-page mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8">
       <header className="mb-8">
         <div className="flex justify-between items-center bg-transparent border-none">
           <div>
-            <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">London Rides</h1>
-            <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none">Find Nearby Drivers Instantly</p>
+            <h1 className="app-page-title mb-1">London Rides</h1>
+            <p className="app-page-description text-2xs font-semibold uppercase tracking-widest">Find Nearby Drivers Instantly</p>
           </div>
           <div className="flex flex-col items-end space-y-1.5 border-none">
             <span className="text-[9px] font-bold bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-full uppercase tracking-wider border border-indigo-100 flex items-center space-x-1 shrink-0">
@@ -591,7 +591,7 @@ export function RidesView() {
                     ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-450 cursor-default"
                     : offlineProgress !== null
                       ? "bg-amber-100 text-amber-700 animate-pulse cursor-wait"
-                      : "bg-[#111827] dark:bg-indigo-650 text-white hover:bg-slate-850 active:scale-95"
+                      : "bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400 active:scale-95"
                 }`}
               >
                 <Download size={11} />
@@ -600,9 +600,9 @@ export function RidesView() {
             </div>
 
             {isMapView ? (
-              <div className="w-full h-44 bg-slate-950 rounded-[32px] relative overflow-hidden border border-slate-800 shadow-md">
+              <div className="w-full h-44 bg-slate-100 dark:bg-slate-950 rounded-[32px] relative overflow-hidden border border-slate-200 dark:border-slate-800 shadow-md">
                 {/* Embedded Map Layer Controls */}
-                <div className="absolute top-2 left-2 z-30 flex flex-col space-y-1 bg-slate-950/85 backdrop-blur-md p-2 rounded-2xl border border-slate-800 shadow-xl min-w-[110px]">
+                <div className="absolute top-2 left-2 z-30 flex flex-col space-y-1 bg-white/90 dark:bg-slate-950/85 backdrop-blur-md p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl min-w-[110px]">
                   <span className="text-[7px] font-black uppercase tracking-wider text-slate-500 mb-0.5 px-1">Layers</span>
                   <button
                     type="button"
@@ -610,7 +610,7 @@ export function RidesView() {
                     className={`px-1.5 py-0.5 rounded-lg text-[8px] font-black uppercase text-left flex items-center space-x-1 border transition-all ${
                       mapLayers.workers 
                         ? 'bg-indigo-600 border-indigo-400 text-white' 
-                        : 'bg-transparent border-slate-800 text-slate-500'
+                        : 'bg-transparent border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-500'
                     }`}
                   >
                     <span className="w-1 h-1 rounded-full bg-emerald-400" />
@@ -622,7 +622,7 @@ export function RidesView() {
                     className={`px-1.5 py-0.5 rounded-lg text-[8px] font-black uppercase text-left flex items-center space-x-1 border transition-all ${
                       mapLayers.hubs 
                         ? 'bg-red-600 border-red-400 text-white' 
-                        : 'bg-transparent border-slate-800 text-slate-500'
+                        : 'bg-transparent border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-500'
                     }`}
                   >
                     <span className="w-1 h-1 rounded-full bg-red-400 animate-pulse" />
@@ -634,7 +634,7 @@ export function RidesView() {
                     className={`px-1.5 py-0.5 rounded-lg text-[8px] font-black uppercase text-left flex items-center space-x-1 border transition-all ${
                       mapLayers.bookings 
                         ? 'bg-emerald-600 border-emerald-400 text-white' 
-                        : 'bg-transparent border-slate-800 text-slate-500'
+                        : 'bg-transparent border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-500'
                     }`}
                   >
                     <span className="w-1 h-1 rounded-full bg-teal-400 animate-ping" />
@@ -644,11 +644,11 @@ export function RidesView() {
 
                 {mapLoadError ? (
                   /* High fidelity tactical driver map overlay failsafe */
-                  <div className="absolute inset-0 bg-slate-950 flex flex-col justify-between p-4 select-none">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(16,24,48,0.6)_0%,rgba(2,6,23,1)_100%)] opacity-95"></div>
+                  <div className="absolute inset-0 bg-slate-50 dark:bg-slate-950 flex flex-col justify-between p-4 select-none">
+                    <div className="absolute inset-0 bg-gradient-to-br from-slate-100 via-indigo-50 to-white dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950"></div>
                     <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                      <div className="w-[80px] h-[80px] border border-white/5 rounded-full"></div>
-                      <div className="w-[160px] h-[160px] border border-white/5 rounded-full"></div>
+                      <div className="w-[80px] h-[80px] border border-slate-300/70 dark:border-white/5 rounded-full"></div>
+                      <div className="w-[160px] h-[160px] border border-slate-300/50 dark:border-white/5 rounded-full"></div>
                     </div>
                     
                     {/* Simulated driver dots */}
@@ -669,7 +669,7 @@ export function RidesView() {
                         >
                           <span className="absolute w-6 h-6 rounded-full bg-indigo-500/20 group-hover:scale-125 transition-transform duration-200"></span>
                           <span className="absolute w-3 h-3 rounded-full bg-indigo-500/40"></span>
-                          <div className="w-5 h-5 bg-indigo-600 rounded-full border-2 border-slate-950 flex items-center justify-center font-bold text-[7px] text-white">🚖</div>
+                          <div className="w-5 h-5 bg-indigo-600 rounded-full border-2 border-white dark:border-slate-950 flex items-center justify-center font-bold text-[7px] text-white">🚖</div>
                         </button>
                       );
                     })}
@@ -684,7 +684,7 @@ export function RidesView() {
                         className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center focus:outline-none group bg-transparent border-none cursor-pointer z-10 animate-pulse"
                       >
                         <span className="absolute w-6 h-6 rounded-full bg-red-400/20"></span>
-                        <div className="w-5 h-5 bg-red-600 rounded-lg border border-slate-950 flex items-center justify-center font-black text-[8px] text-white">🚇</div>
+                        <div className="w-5 h-5 bg-red-600 rounded-lg border border-white dark:border-slate-950 flex items-center justify-center font-black text-[8px] text-white">🚇</div>
                       </button>
                     ))}
 
@@ -698,19 +698,19 @@ export function RidesView() {
                         className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center focus:outline-none group bg-transparent border-none cursor-pointer z-10"
                       >
                         <span className="absolute w-6 h-6 rounded-full bg-emerald-500/20 animate-ping"></span>
-                        <div className="w-5 h-5 bg-emerald-500 rounded-full border border-slate-950 flex items-center justify-center font-black text-[8px] text-white">📦</div>
+                        <div className="w-5 h-5 bg-emerald-500 rounded-full border border-white dark:border-slate-950 flex items-center justify-center font-black text-[8px] text-white">📦</div>
                       </button>
                     ))}
 
                     <div className="relative z-10 flex justify-between items-start self-end">
-                      <span className="px-1.5 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded text-[7px] font-mono tracking-widest leading-none font-black animate-pulse">
+                      <span className="px-1.5 py-0.5 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 rounded text-[7px] font-mono tracking-widest leading-none font-black animate-pulse">
                         MAP FAILSAFE ACTIVE
                       </span>
                     </div>
 
                     <div className="relative z-10 flex justify-between items-end">
-                      <span className="text-[7.5px] font-mono text-slate-500 font-bold">Taxi GPS Beacons Active</span>
-                      <span className="text-[7.5px] font-mono text-indigo-400 font-black uppercase tracking-wider">Click Blips</span>
+                      <span className="text-[7.5px] font-mono text-slate-600 dark:text-slate-500 font-bold">Taxi GPS Beacons Active</span>
+                      <span className="text-[7.5px] font-mono text-indigo-600 dark:text-indigo-400 font-black uppercase tracking-wider">Click Blips</span>
                     </div>
                   </div>
                 ) : (
@@ -749,10 +749,10 @@ export function RidesView() {
                 )}
 
                 {hoveredDriver && (
-                  <div className="absolute bottom-2 left-2 right-2 bg-slate-950/90 text-white p-2.5 rounded-xl border border-slate-800 flex justify-between items-center z-20 backdrop-blur-xs">
+                  <div className="absolute bottom-2 left-2 right-2 bg-white/95 dark:bg-slate-950/90 text-slate-900 dark:text-white p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 flex justify-between items-center z-20 backdrop-blur-xs">
                     <div>
-                      <h5 className="text-[10px] font-bold text-white leading-none">{hoveredDriver.driver}</h5>
-                      <p className="text-[8.5px] text-indigo-400 font-bold">{hoveredDriver.car}</p>
+                      <h5 className="text-[10px] font-bold text-slate-900 dark:text-white leading-none">{hoveredDriver.driver}</h5>
+                      <p className="text-[8.5px] text-indigo-600 dark:text-indigo-400 font-bold">{hoveredDriver.car}</p>
                     </div>
                     <div className="text-right">
                       <p className="text-[9px] font-black text-rose-455">min {hoveredDriver.time} away</p>
@@ -769,18 +769,18 @@ export function RidesView() {
               </div>
             ) : (
               /* Interactive Vector Map Track Overlay */
-              <div className="w-full h-44 bg-slate-950 rounded-[32px] relative flex items-center justify-center overflow-hidden border border-slate-800 shadow-xl shadow-slate-950/20">
-                <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] opacity-35"></div>
+              <div className="w-full h-44 bg-slate-100 dark:bg-slate-950 rounded-[32px] relative flex items-center justify-center overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-200/50 dark:shadow-slate-950/20">
+                <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:16px_16px] opacity-40 dark:opacity-35"></div>
                 {/* Animated Map Grids */}
-                <div className="absolute w-24 h-24 border border-indigo-500/20 rounded-full flex items-center justify-center animate-ping opacity-35" />
-                <div className="absolute w-44 h-44 border border-cyan-500/10 rounded-full flex items-center justify-center animate-pulse opacity-25" />
+                <div className="absolute w-24 h-24 border border-indigo-300/60 dark:border-indigo-500/20 rounded-full flex items-center justify-center animate-ping opacity-35" />
+                <div className="absolute w-44 h-44 border border-cyan-300/50 dark:border-cyan-500/10 rounded-full flex items-center justify-center animate-pulse opacity-25" />
                 
                 <div className="relative z-10 flex flex-col items-center space-y-1.5">
-                  <div className="w-10 h-10 bg-indigo-500/10 text-indigo-400 rounded-2xl flex items-center justify-center border border-indigo-500/20">
+                  <div className="w-10 h-10 bg-indigo-100 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400 rounded-2xl flex items-center justify-center border border-indigo-200 dark:border-indigo-500/20">
                     <NavIcon className="animate-pulse" size={20} />
                   </div>
-                  <span className="text-[8px] font-mono font-black text-indigo-400 tracking-widest uppercase">GPS Live Tracking Ready</span>
-                  <span className="text-[10px] text-slate-400 font-bold">Shoreditch Borough coordinates active</span>
+                  <span className="text-[8px] font-mono font-black text-indigo-600 dark:text-indigo-400 tracking-widest uppercase">GPS Live Tracking Ready</span>
+                  <span className="text-[10px] text-slate-600 dark:text-slate-400 font-bold">Shoreditch Borough coordinates active</span>
                 </div>
               </div>
             )}
@@ -876,7 +876,7 @@ export function RidesView() {
                 <button
                   type="button"
                   onClick={() => setIsScheduling(!isScheduling)}
-                  className="w-full flex items-center justify-between text-left p-1 text-[10px] font-black uppercase tracking-wider text-indigo-650 hover:text-indigo-800 bg-transparent border-none cursor-pointer"
+                  className="w-full flex items-center justify-between text-left p-1 text-[10px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 bg-transparent border-none cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">📅 {isScheduling ? 'Cancel Scheduling' : 'Schedule Cab Transit for Later'}</span>
                   <span className="text-[8px]">{isScheduling ? 'COLLAPSE' : 'EXPAND'}</span>
@@ -982,51 +982,51 @@ export function RidesView() {
                 </>
               ) : (
                 /* Hybrid transit route card */
-                <div className="bg-slate-950 p-5 rounded-[24px] border border-slate-800 text-left text-white space-y-4 shadow-inner relative overflow-hidden">
+                <div className="bg-slate-50 dark:bg-slate-950 p-5 rounded-[24px] border border-slate-200 dark:border-slate-800 text-left text-slate-800 dark:text-white space-y-4 shadow-inner relative overflow-hidden">
                   <div className="absolute top-0 right-0 p-5 opacity-10 pointer-events-none scale-150">
                     <Train size={80} />
                   </div>
                   <div className="flex justify-between items-start">
                     <div className="space-y-0.5">
-                      <span className="text-[8px] font-mono font-black uppercase tracking-widest text-indigo-400">OPTIMAL PEAK BYPASS ROUTING</span>
-                      <h4 className="text-xs font-black tracking-tight text-white flex items-center gap-1.5">
+                      <span className="text-[8px] font-mono font-black uppercase tracking-widest text-indigo-700 dark:text-indigo-400">OPTIMAL PEAK BYPASS ROUTING</span>
+                      <h4 className="text-xs font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
                         TfL Smart Rail Express
                       </h4>
                     </div>
-                    <span className="text-[11px] font-black text-indigo-350 tracking-wider font-mono">
+                    <span className="text-[11px] font-black text-indigo-700 dark:text-indigo-300 tracking-wider font-mono">
                       SAVE £{(parseFloat(fare) - parseFloat(tflSuggestion.costOnOyster)).toFixed(2)}
                     </span>
                   </div>
 
-                  <div className="bg-slate-900/80 p-3.5 rounded-2xl border border-slate-800/80 space-y-3.5 text-xs text-slate-350 font-medium">
+                  <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3.5 text-xs text-slate-700 dark:text-slate-300 font-medium">
                     <div className="flex items-center space-x-2.5">
                       <span className={`text-[8px] font-black px-2 py-1 rounded-full uppercase tracking-wider ${tflSuggestion.lineColor}`}>
                         {tflSuggestion.tubeLine}
                       </span>
-                      <span className="text-[10.5px] font-black text-white">{tflSuggestion.routeType}</span>
+                      <span className="text-[10.5px] font-black text-slate-900 dark:text-white">{tflSuggestion.routeType}</span>
                     </div>
-                    <p className="text-[9.5px] font-semibold font-mono text-slate-300 leading-normal pl-0.5">
+                    <p className="text-[9.5px] font-semibold font-mono text-slate-600 dark:text-slate-300 leading-normal pl-0.5">
                       Trajectory: {tflSuggestion.stations}
                     </p>
-                    <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-805">
-                      <p className="text-[9px] font-black text-emerald-400 uppercase tracking-widest">
+                    <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                      <p className="text-[9px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">
                         ⏱️ Duration: {tflSuggestion.duration}
                       </p>
-                      <p className="text-[9px] font-black text-slate-400 text-right uppercase tracking-widest">
+                      <p className="text-[9px] font-black text-slate-500 dark:text-slate-400 text-right uppercase tracking-widest">
                         🌱 Avoids: {tflSuggestion.carbonSaved}
                       </p>
                     </div>
                   </div>
 
-                  <div className="p-3.5 bg-slate-900 rounded-2xl flex items-center justify-between border border-slate-800">
+                  <div className="p-3.5 bg-white dark:bg-slate-900 rounded-2xl flex items-center justify-between border border-slate-200 dark:border-slate-800">
                     <div className="space-y-0.5">
                       <span className="text-[8px] font-black text-slate-400 uppercase tracking-wider">Oyster / Contactless Fare</span>
-                      <p className="text-xl font-bold font-mono tracking-tight text-white">£{tflSuggestion.costOnOyster}</p>
+                      <p className="text-xl font-bold font-mono tracking-tight text-slate-900 dark:text-white">£{tflSuggestion.costOnOyster}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => { haptics.success(); setShowTflTicketModal(true); }}
-                      className="py-3 px-4.5 bg-emerald-650 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider border-none transition-all active:scale-95 flex items-center space-x-1.5 cursor-pointer"
+                      className="py-3 px-4.5 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white rounded-xl text-[10px] font-black uppercase tracking-wider border-none transition-all active:scale-95 flex items-center space-x-1.5 cursor-pointer"
                     >
                       <Ticket size={12} />
                       <span>Configure Boarding Card</span>
@@ -1038,31 +1038,31 @@ export function RidesView() {
 
             {/* Voice Command Recurring Ride Patterns Summary */}
             {recurringSuggestions.length > 0 && (
-              <div className="bg-gradient-to-br from-indigo-950 to-slate-900 rounded-[32px] p-6 text-white text-left space-y-4 shadow-xl border border-indigo-900/40 relative overflow-hidden">
+              <div className="bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950 dark:to-slate-900 rounded-[32px] p-6 text-slate-800 dark:text-white text-left space-y-4 shadow-sm border border-indigo-100 dark:border-indigo-900/40 relative overflow-hidden">
                 <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
                   <Mic size={100} />
                 </div>
                 
                 <div className="flex justify-between items-start">
                   <div className="space-y-1">
-                    <span className="bg-indigo-500/10 text-indigo-300 text-[7px] font-mono font-black px-2 py-0.5 rounded-full uppercase tracking-widest border border-indigo-500/20 inline-flex items-center space-x-1">
+                    <span className="bg-indigo-100 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300 text-[7px] font-mono font-black px-2 py-0.5 rounded-full uppercase tracking-widest border border-indigo-200 dark:border-indigo-500/20 inline-flex items-center space-x-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       <span>Voice Engine Insights</span>
                     </span>
-                    <h3 className="text-xs font-black uppercase tracking-tight text-white leading-tight">
+                    <h3 className="text-xs font-black uppercase tracking-tight text-slate-900 dark:text-white leading-tight">
                       Suggested Recurring Cab Patterns
                     </h3>
                   </div>
-                  <div className="p-2 bg-indigo-500/10 rounded-xl border border-indigo-500/20 text-indigo-400">
+                  <div className="p-2 bg-indigo-100 dark:bg-indigo-500/10 rounded-xl border border-indigo-200 dark:border-indigo-500/20 text-indigo-600 dark:text-indigo-400">
                     <Clock size={14} className="animate-pulse" />
                   </div>
                 </div>
 
-                <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
+                <p className="text-[10px] text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
                   We detected recurring transit commands in your voice log history. Tap to instantly fill and configure your cab selection.
                 </p>
 
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:space-y-0">
                   {recurringSuggestions.map((pattern, idx) => (
                     <button
                       key={idx}
@@ -1071,22 +1071,22 @@ export function RidesView() {
                         setDestination(pattern.destination);
                         setFare(pattern.fare);
                       }}
-                      className="w-full p-3 bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 rounded-2xl text-left transition-all active:scale-98 flex items-center justify-between group cursor-pointer"
+                      className="w-full p-3 bg-white hover:bg-indigo-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl text-left transition-all active:scale-98 flex items-center justify-between group cursor-pointer"
                     >
                       <div className="flex items-center space-x-3 min-w-0">
-                        <div className="p-2 bg-indigo-900/30 text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white rounded-xl border border-indigo-800/30 transition-all">
+                        <div className="p-2 bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white rounded-xl border border-indigo-100 dark:border-indigo-800/30 transition-all">
                           <Mic size={12} />
                         </div>
                         <div className="min-w-0">
-                          <h4 className="text-[11px] font-extrabold text-white truncate">{pattern.destination}</h4>
-                          <p className="text-[8px] text-indigo-300 font-bold uppercase tracking-wide mt-0.5">
+                          <h4 className="text-[11px] font-extrabold text-slate-900 dark:text-white truncate">{pattern.destination}</h4>
+                          <p className="text-[8px] text-indigo-600 dark:text-indigo-300 font-bold uppercase tracking-wide mt-0.5">
                             {pattern.frequency} • {pattern.times}
                           </p>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="text-[11.5px] font-black text-white font-mono block">£{pattern.fare}</span>
-                        <span className="text-[7.5px] text-slate-500 font-bold uppercase block">{pattern.count}x used</span>
+                        <span className="text-[11.5px] font-black text-slate-900 dark:text-white font-mono block">£{pattern.fare}</span>
+                        <span className="text-[7.5px] text-slate-500 dark:text-slate-400 font-bold uppercase block">{pattern.count}x used</span>
                       </div>
                     </button>
                   ))}
@@ -1100,7 +1100,7 @@ export function RidesView() {
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Popular Quick Estimates</p>
                 <span className="text-[9px] text-indigo-500 font-bold">Camden District</span>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
                   { to: 'Camden Market', fare: '14.20' },
                   { to: 'Heathrow Airport', fare: '42.00' },

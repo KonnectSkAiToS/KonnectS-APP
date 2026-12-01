@@ -904,6 +904,25 @@ Your transaction is secured with ISO-27001 standard.
     { icon: Settings, label: t('profile.title').includes('Profile') ? 'App Settings' : 'অ্যাপ সেটিংস', value: 'settings', color: 'bg-slate-50 text-slate-600' },
     { icon: Share2, label: t('profile.title').includes('Profile') ? 'Invite Friends' : 'বন্ধুদের আমন্ত্রণ জানান', value: 'invite', color: 'bg-emerald-50 text-emerald-600' },
   ];
+  const menuDescriptions: Record<string, string> = {
+   swap_dashboard: 'Review community item and service exchanges',
+   rewards: 'Earn bonus credits when neighbours onboard',
+   voice_logs: 'Voice dispatch traces and transcript controls',
+   impact: 'Track mutual aid points and tree equivalents',
+   addresses: 'Primary home node, office hubs and delivery safe-zones',
+   feedback_trigger: 'Suggest local neighbourhood features and report bugs',
+   saved: 'Bookmarked local tools, repairs and rides',
+   worker_setup: 'Shift schedules, task radius and payout methods',
+   history: 'Review completed and upcoming service activity',
+   receipts: 'Download cryptographically signed receipts',
+   financial: 'Review service and travel spending',
+   verification: 'Manage your identity and worker credentials',
+   systems_dashboard: 'Mesh node latency, cache memory and sync keys',
+   launch_tour: 'Explore the key features of KonnectS',
+   appearance: 'Choose your display and accessibility settings',
+   settings: 'Manage your account preferences',
+   invite: 'Invite friends and earn referral rewards'
+  };
 
   const renderHistory = (isReceipts = false) => (
     <div className="space-y-4">
@@ -1086,12 +1105,12 @@ Your transaction is secured with ISO-27001 standard.
   );
 
   return (
-    <div className="pb-24 pt-6 px-4 max-w-md mx-auto min-h-screen relative">
+    <div className="app-page relative mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8">
       <AnimatePresence mode="wait">
         {view === 'main' ? (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} key="main">
+          <motion.div className="profile-dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} key="main">
             {/* Header */}
-               <header className="mb-10 text-center relative px-2">
+               <header className="profile-overview app-card relative mb-6 px-4 pb-5 pt-4 text-center sm:mb-6 sm:px-6 sm:pb-6">
                <div className="flex justify-between items-center absolute top-0 left-0 right-0 px-2 pointer-events-none">
                   <div className="pointer-events-auto">
                     {profile?.isWorker && (
@@ -1165,7 +1184,7 @@ Your transaction is secured with ISO-27001 standard.
                   </div>
                </div>
 
-               <div className="relative inline-block mb-4 mt-8">
+               <div className="profile-overview__avatar relative inline-block mb-4 mt-8">
                  <div className="w-24 h-24 bg-slate-100 rounded-[40px] flex items-center justify-center text-slate-300 shadow-xl shadow-slate-200/50">
                     {profile?.avatarUrl ? <img src={profile.avatarUrl} className="w-full h-full object-cover rounded-[40px]" alt="Avatar" /> : <User size={48} />}
                  </div>
@@ -1181,12 +1200,12 @@ Your transaction is secured with ISO-27001 standard.
                    <Camera size={16} />
                  </button>
               </div>
-              <div className="flex flex-col items-center">
-                 <h1 className="text-2xl font-bold tracking-tight mb-1">{profile?.username}</h1>
-                 <p className="text-slate-400 text-xs font-medium">{profile?.email}</p>
+              <div className="profile-overview__details flex flex-col items-center">
+                 <h1 className="app-page-title mb-1">{profile?.username || 'Guest Member'}</h1>
+                 <p className="app-page-description">{profile?.email || 'Your local community profile'}</p>
                   
                   {/* Visual verification badge that updates based on document approval status */}
-                  <div className="mt-2.5 flex justify-center">
+                  <div className="profile-overview__verification mt-2.5 flex justify-center">
                     {profile?.verificationStatus === 'verified' ? (
                       <div onClick={() => { haptics.light(); setView('verification'); }} className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center space-x-1.5 cursor-pointer select-none transition-all">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
@@ -1210,7 +1229,7 @@ Your transaction is secured with ISO-27001 standard.
                     )}
                   </div>
               </div>
-              <div className="mt-4 flex items-center justify-center space-x-3">
+              <div className="profile-overview__stats mt-4 flex items-center justify-center space-x-3">
                  <div className="px-4 py-1.5 bg-amber-50 text-amber-600 rounded-full text-xs font-bold flex items-center space-x-2">
                     <Award size={14} />
                     <span>{profile?.rewardsPoints} Points</span>
@@ -1232,13 +1251,13 @@ Your transaction is secured with ISO-27001 standard.
             </header>
 
             {/* Contribution Tier Badge System Card */}
-            <div className="mb-6 p-5 bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-3xl border border-indigo-500/30 shadow-xl space-y-4">
+            <div className="profile-contribution mb-6 p-5 bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950 dark:to-slate-900 text-slate-800 dark:text-white rounded-3xl border border-indigo-100 dark:border-indigo-500/30 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-indigo-300">🛡️ Community Contribution Level</h4>
-                  <span className="text-[9.5px] text-slate-300 block uppercase font-bold mt-0.5">Your civic aid achievements & credit weight</span>
+                  <h4 className="text-xs font-black uppercase tracking-widest text-indigo-700 dark:text-indigo-300">🛡️ Community Contribution Level</h4>
+                  <span className="text-[9.5px] text-slate-600 dark:text-slate-300 block uppercase font-bold mt-0.5">Your civic aid achievements & credit weight</span>
                 </div>
-                <div className="bg-indigo-550/25 border border-indigo-400/30 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-indigo-300">
+                <div className="bg-indigo-100 dark:bg-indigo-500/20 border border-indigo-200 dark:border-indigo-400/30 px-2.5 py-1 rounded-full text-[10px] font-mono font-bold text-indigo-700 dark:text-indigo-300">
                   Total XP: {contributionScore}
                 </div>
               </div>
@@ -1247,17 +1266,17 @@ Your transaction is secured with ISO-27001 standard.
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-extrabold flex items-center gap-1">
-                    {contributionScore < 500 && <span className="text-amber-400 font-black">🌱 Community Novice</span>}
-                    {contributionScore >= 500 && contributionScore < 1200 && <span className="text-blue-400 font-black">🛡️ Neighborhood Ally</span>}
-                    {contributionScore >= 1200 && contributionScore < 2500 && <span className="text-emerald-400 font-black">⭐ Local Hero</span>}
-                    {contributionScore >= 2500 && <span className="text-purple-400 font-black">👑 Local Legend</span>}
+                    {contributionScore < 500 && <span className="text-amber-700 dark:text-amber-400 font-black">🌱 Community Novice</span>}
+                    {contributionScore >= 500 && contributionScore < 1200 && <span className="text-blue-700 dark:text-blue-400 font-black">🛡️ Neighborhood Ally</span>}
+                    {contributionScore >= 1200 && contributionScore < 2500 && <span className="text-emerald-700 dark:text-emerald-400 font-black">⭐ Local Hero</span>}
+                    {contributionScore >= 2500 && <span className="text-purple-700 dark:text-purple-400 font-black">👑 Local Legend</span>}
                   </span>
-                  <span className="text-[10px] font-extrabold text-slate-400">
+                  <span className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400">
                     {contributionScore < 2500 ? `Next Tier: ${2500 - contributionScore} XP` : 'MAX LEVEL'}
                   </span>
                 </div>
 
-                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden relative">
+                <div className="w-full bg-indigo-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden relative">
                   <motion.div 
                     initial={{ width: 0 }}
                     animate={{ width: `${Math.min(100, (contributionScore / 2500) * 100)}%` }}
@@ -1266,7 +1285,7 @@ Your transaction is secured with ISO-27001 standard.
                   />
                 </div>
 
-                <div className="flex justify-between text-[9px] text-slate-400 font-bold uppercase tracking-wide">
+                <div className="flex justify-between text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wide">
                   <span>Level 1 (Guest)</span>
                   <span>Level 4 (Local Legend)</span>
                 </div>
@@ -1283,7 +1302,7 @@ Your transaction is secured with ISO-27001 standard.
                     localStorage.setItem('contribution_score', newScore.toString());
                     alert('Thanks for completing a neighborhood task! Earned +180 Contribution XP.');
                   }}
-                  className="p-2.5 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-400/20 text-indigo-300 font-bold rounded-2xl text-[9.5px] uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition-all text-center border-none"
+                  className="p-2.5 bg-indigo-100 text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20 font-bold rounded-2xl text-[9.5px] uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition-all text-center border-none"
                 >
                   ➕ neighborhood task (+180)
                 </button>
@@ -1296,15 +1315,16 @@ Your transaction is secured with ISO-27001 standard.
                     localStorage.setItem('contribution_score', newScore.toString());
                     alert('Severe safety hazard closed in Shoreditch! Gained +350 Contribution XP.');
                   }}
-                  className="p-2.5 bg-purple-500/10 hover:bg-purple-500/20 border border-purple-400/20 text-purple-300 font-bold rounded-2xl text-[9.5px] uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition-all text-center border-none"
+                  className="p-2.5 bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-500/10 dark:text-purple-300 dark:hover:bg-purple-500/20 font-bold rounded-2xl text-[9.5px] uppercase tracking-wider cursor-pointer flex items-center justify-center gap-1.5 transition-all text-center border-none"
                 >
                   🚨 Broadcast SOS Aid (+350)
                 </button>
               </div>
             </div>
 
+            <div className="profile-security-grid mb-6 grid gap-4 lg:grid-cols-2">
             {/* Location Privacy Shield widget */}
-            <div className="mb-6 p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-105 dark:border-slate-805 shadow-sm space-y-4 text-left">
+            <div className="profile-privacy-card p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-105 dark:border-slate-805 shadow-sm space-y-4 text-left">
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <div className={`p-2 rounded-xl ${privacyShieldActive ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400' : 'bg-slate-50 text-slate-400'}`}>
@@ -1346,17 +1366,18 @@ Your transaction is secured with ISO-27001 standard.
             </div>
 
             {/* Quick SOS Panic Link */}
-            <div className="mb-6">
+            <div className="profile-sos-card">
               <QuickSOS />
+            </div>
             </div>
 
             {/* AI Driven Expense Insight Widget */}
-            <div className="mb-8">
-              <ExpenseInsight history={history} />
+            <div className="profile-expense-wrap mb-8">
+              <ExpenseInsight history={history} profileLayout />
             </div>
 
             {/* Recent Milestones Summary Section */}
-            <div className="mb-8 p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-105 dark:border-slate-800 shadow-sm space-y-4">
+            <div className="profile-milestones mb-8 p-5 bg-white dark:bg-slate-900 rounded-3xl border border-slate-105 dark:border-slate-800 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">🏅 Recent Milestones</h4>
@@ -1367,7 +1388,7 @@ Your transaction is secured with ISO-27001 standard.
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-left">
+              <div className="grid grid-cols-2 gap-3 text-left sm:grid-cols-4">
                 {/* Milestone 1: Pioneer */}
                 <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-850 flex flex-col justify-between space-y-2">
                   <div className="flex items-center space-x-2">
@@ -1458,7 +1479,12 @@ Your transaction is secured with ISO-27001 standard.
             </div>
 
             {/* Menu */}
-            <div className="space-y-3">
+            <section className="profile-account-hub mb-8">
+            <div className="profile-section-heading mb-3">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Account Hub &amp; Operations</h2>
+              <p className="text-[10px] font-medium text-slate-400">Manage data sync, civic provider configurations, logs, and security presets</p>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
                {menuItems.map((item, i) => (
                  <motion.button
                    key={i}
@@ -1472,26 +1498,31 @@ Your transaction is secured with ISO-27001 standard.
                        setView(item.value as SubView);
                      }
                    }}
-                   className="w-full p-4 bg-white rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between group h-16"
+                   className="profile-menu-item w-full p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm flex items-center justify-between group min-h-14"
                  >
                    <div className="flex items-center space-x-4">
-                     <div className={`p-3 rounded-2xl ${item.color}`}>
-                       <item.icon size={20} />
+                     <div className={`p-2.5 rounded-xl ${item.color}`}>
+                       <item.icon size={18} />
                      </div>
-                     <span className="text-sm font-bold text-slate-800">{item.label}</span>
+                     <div className="text-left">
+                       <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">{item.label}</span>
+                       <span className="mt-0.5 block text-[9px] font-medium text-slate-400">{menuDescriptions[item.value]}</span>
+                     </div>
                    </div>
                    <ChevronRight size={18} className="text-slate-300 group-hover:text-slate-400 transition-colors" />
                  </motion.button>
                ))}
-               
+            </div>
+            <div className="mt-6 flex justify-center">
                <button 
                 onClick={logout}
-                className="w-full p-5 bg-rose-50 text-rose-600 rounded-3xl border border-rose-100 flex items-center justify-center space-x-3 font-black text-xs uppercase tracking-widest mt-8 h-18 active:scale-95 transition-all"
+                className="profile-logout w-full max-w-xs p-4 bg-rose-50 text-rose-600 rounded-2xl border border-rose-100 flex items-center justify-center space-x-3 font-black text-xs uppercase tracking-widest active:scale-95 transition-all"
                >
                  <LogOut size={20} />
                  <span>Log Out of KonnectS</span>
                </button>
             </div>
+            </section>
           </motion.div>
         ) : (
           <motion.div initial={{ x: 20, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -20, opacity: 0 }} key={view} className="min-h-[80vh]">
