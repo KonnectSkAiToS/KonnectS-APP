@@ -9,7 +9,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { MarketplaceItem, ItemStatus, UserProfile, ItemCondition } from '../types';
 import { haptics } from '../utils/haptics';
 import { uploadListingImage } from '../features/marketplace/api/uploadListingImage';
-import { EmptyState, GridSkeleton } from './ui';
 
 import { MarketplaceItemCard } from './MarketplaceItemCard';
 
@@ -1046,7 +1045,25 @@ export function MarketplaceView() {
       )}
 
       {loading ? (
-        <GridSkeleton count={4} />
+        <div className="grid grid-cols-2 gap-4">
+          {[1, 2, 3, 4, 5, 6].map((idx) => (
+            <div key={idx} className="bg-white border border-slate-150/50 rounded-[32px] overflow-hidden p-3.5 space-y-4 animate-pulse">
+              {/* Shimmering Image aspect-square */}
+              <div className="aspect-square w-full bg-slate-100 dark:bg-slate-800 rounded-2xl relative overflow-hidden">
+                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full animate-[shimmer_1.5s_infinite]" />
+              </div>
+              {/* Skeleton detail lines */}
+              <div className="space-y-2 px-1.5 pb-1">
+                <div className="h-3 bg-slate-100 dark:bg-slate-800 rounded-full w-5/6" />
+                <div className="h-2.5 bg-slate-50 dark:bg-slate-850 rounded-full w-3/5" />
+                <div className="flex justify-between items-center pt-2">
+                  <div className="h-4 bg-slate-100 dark:bg-slate-800 rounded-full w-1/3" />
+                  <div className="h-6 bg-slate-50 dark:bg-slate-850 rounded-full w-8" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="space-y-6">
           {tab === 'my-listings' && items.length > 0 && (
@@ -1318,30 +1335,24 @@ export function MarketplaceView() {
           ) : (
             <div className="grid grid-cols-2 gap-4">
               {filteredItems.length === 0 ? (
-                <div className="col-span-2">
-                  <EmptyState
-                    icon={tab === 'saved' ? <Heart size={28} className="text-rose-400" /> : <ShoppingBag size={28} />}
-                    title={tab === 'saved' ? 'Wishlist is Empty' : 'No Listings Found'}
-                    description={
-                      tab === 'saved'
-                        ? 'Tap the heart icon on any item you love to save it for later.'
-                        : 'No matches found. Try adjusting your search filters or terms.'
+                <div className="col-span-2 text-center py-20 px-6 bg-slate-50 rounded-[40px] border-2 border-dashed border-slate-100 flex flex-col items-center justify-center">
+                  <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-sm mb-4">
+                     {tab === 'saved' ? <Heart size={32} className="text-rose-200" /> : <ShoppingBag size={32} className="text-slate-200" />}
+                  </div>
+                  <p className="text-xs font-black text-slate-400 uppercase tracking-widest text-center px-4 leading-relaxed">
+                    {tab === 'saved' 
+                      ? "Your wishlist is empty. Tap the heart to keep tabs on items you love!" 
+                      : "No matches found. Try adjusting your filters or search terms."
                     }
-                    action={
-                      tab === 'browse' && (searchTerm || showFilters)
-                        ? {
-                            label: 'Clear Filters',
-                            onClick: () => {
-                              setSearchTerm('');
-                              setLocationSearch('');
-                              setSellerSearch('');
-                              setActiveFilter('all');
-                              setShowFilters(false);
-                            },
-                          }
-                        : undefined
-                    }
-                  />
+                  </p>
+                  {tab === 'browse' && (searchTerm || showFilters) && (
+                    <button 
+                      onClick={() => { setSearchTerm(''); setLocationSearch(''); setSellerSearch(''); setActiveFilter('all'); setShowFilters(false); }}
+                      className="mt-6 text-[10px] font-black text-brand uppercase tracking-widest border-b border-brand"
+                    >
+                      Clear All Filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredItems.map((item, i) => (
