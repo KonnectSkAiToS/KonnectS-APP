@@ -27,6 +27,7 @@ import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { getReviewSummary } from '../services/geminiService';
 import { Camera } from 'lucide-react';
+import { EmptyState, ListSkeleton } from './ui';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -1321,41 +1322,22 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         )}
 
         {!isNearbyView && visibleProfessionals.length === 0 ? (
-          <div className="p-8 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-200/80">
-            <Briefcase size={28} className="text-slate-300 mx-auto mb-3" />
-            <h4 className="font-extrabold text-xs text-slate-800 uppercase tracking-wide">No Workers Matching Find Query</h4>
-            <p className="text-[10px] text-slate-400 font-medium leading-relaxed max-w-xs mx-auto mt-1">Try resetting the tab category or tap the "All Skills" list to choose a standard vetted role.</p>
-            <button 
-              onClick={() => { setActiveSector('all'); setSearchQuery(''); }}
-              className="mt-4 px-4 py-2 bg-indigo-600 text-white font-black text-[9px] uppercase tracking-widest rounded-xl"
-            >
-              Reset Filters
-            </button>
-          </div>
+          <EmptyState
+            icon={<Briefcase size={28} />}
+            title="No Workers Matching Query"
+            description="Try resetting the category filter or choose from all standard vetted trades."
+            action={{
+              label: 'Reset Filters',
+              onClick: () => {
+                setActiveSector('all');
+                setSearchQuery('');
+              },
+            }}
+          />
         ) : !isNearbyView ? (
           loading ? (
             <div className="space-y-4">
-              {[1, 2, 3].map((val) => (
-                <div key={val} className="p-5 bg-white rounded-3xl border border-slate-100/70 flex items-start space-x-4 animate-pulse">
-                  <div className="w-12 h-12 bg-slate-100 rounded-2xl flex-shrink-0" />
-                  <div className="flex-1 space-y-3">
-                    <div className="flex justify-between items-start">
-                      <div className="space-y-1.5 w-full">
-                        <div className="h-3.5 bg-slate-100 rounded-full w-2/5" />
-                        <div className="h-2.5 bg-slate-50 rounded-full w-1/4" />
-                      </div>
-                      <div className="h-5 bg-slate-100 rounded-full w-12" />
-                    </div>
-                    <div className="flex justify-between items-center pt-2.5 border-t border-slate-50">
-                      <div className="h-3 bg-slate-100 rounded-full w-1/3" />
-                      <div className="flex space-x-1.5">
-                        <div className="h-7 bg-slate-50 rounded-lg w-12" />
-                        <div className="h-7 bg-slate-50 rounded-lg w-8" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              <ListSkeleton count={3} />
             </div>
           ) : (
             <div className="space-y-3.5">
