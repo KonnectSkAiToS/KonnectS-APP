@@ -7,6 +7,8 @@ import { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { Navigation } from './components/Navigation';
+import { Sidebar } from './components/layout/Sidebar';
+import { DesktopHeader } from './components/layout/DesktopHeader';
 import { HomeView } from './components/HomeView';
 import { MarketplaceView } from './components/MarketplaceView';
 import { ServicesView } from './components/ServicesView';
@@ -60,35 +62,14 @@ function AppContent() {
     onboardingSession?.uid === user?.uid &&
     onboardingSession?.completed === true;
 
-  const pendingThisSession =
-    onboardingSession?.uid === user?.uid &&
-    onboardingSession?.completed === false;
-
   const needsOnboarding =
     !!user &&
     !user.isAnonymous &&
     !completedThisSession &&
-    (pendingThisSession ||
-      (currentProfileReady && profile?.hasCompletedOnboarding === false));
+    currentProfileReady &&
+    profile?.hasCompletedOnboarding === false;
 
   const showOnboarding = previewOnboarding || needsOnboarding;
-
-  // Remember a pending onboarding session once the profile has loaded, so the
-  // flow is not re-triggered on every render while it is in progress.
-  useEffect(() => {
-    if (
-      user &&
-      !user.isAnonymous &&
-      currentProfileReady &&
-      profile?.hasCompletedOnboarding === false &&
-      onboardingSession?.uid !== user.uid
-    ) {
-      setOnboardingSession({
-        uid: user.uid,
-        completed: false,
-      });
-    }
-  }, [user, currentProfileReady, profile?.hasCompletedOnboarding, onboardingSession?.uid]);
 
   useProfileSelfHealing();
   const { isAdmin: isAdminUser } = useAdminStatus();
@@ -410,20 +391,42 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-bg selection:bg-brand/10">
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={activeTab + (profile?.isWorkerMode ? '-worker' : '-customer')}
-          layoutId="active-view-container"
-          initial={{ opacity: 0, x: 10 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -10 }}
-          transition={{ duration: 0.2 }}
-        >
-          {renderView()}
-        </motion.div>
-      </AnimatePresence>
+    <div className="min-h-screen bg-bg dark:bg-slate-950 selection:bg-brand/10 flex flex-col">
+      {/* Desktop Sidebar Navigation (Visible >= md) */}
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onOpenReportModal={() => setShowReportModal(true)}
+      />
+
+      {/* Main Desktop Container Wrapper */}
+      <div className="flex-1 flex flex-col md:pl-64 lg:pl-72 transition-all">
+        {/* Desktop Sticky Header */}
+        <DesktopHeader
+          unreadCount={0}
+          onOpenNotifications={() => {
+            window.dispatchEvent(new CustomEvent('open-notifications-modal'));
+          }}
+        />
+
+        {/* View Content */}
+        <div className="flex-1 w-full">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab + (profile?.isWorkerMode ? '-worker' : '-customer')}
+              layoutId="active-view-container"
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              {renderView()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
       
+      {/* Mobile Fixed Bottom Navigation (Visible < md) */}
       <Navigation activeTab={activeTab} setActiveTab={setActiveTab} />
       <GeminiAssistant />
       <GlobalVoiceCommand />
