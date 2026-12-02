@@ -191,16 +191,16 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
       </div>
 
       {/* Main Header Row */}
-      <header className="flex justify-between items-center mb-4 bg-white/85 backdrop-blur-md p-3 rounded-[32px] border border-slate-100 shadow-sm relative z-50">
+      <header className="flex justify-between items-center mb-4 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-3 rounded-[32px] border border-slate-100 dark:border-slate-800 shadow-sm relative z-50">
         {/* Toggle Mode */}
         <div className="flex items-center space-x-2 pl-1">
-          <button 
+          <button
             type="button"
             onClick={toggleWorkerMode}
             className={`flex items-center space-x-2.5 px-3.5 py-2.5 rounded-2xl border transition-all duration-300 shadow-sm ${
-              profile?.isWorkerMode 
-                ? 'bg-slate-900 border-slate-900 text-white ring-4 ring-brand/10' 
-                : 'bg-slate-50 hover:bg-slate-100 border-transparent text-slate-700'
+              profile?.isWorkerMode
+                ? 'bg-slate-900 border-slate-900 text-white ring-4 ring-brand/10 dark:bg-slate-950 dark:border-slate-800'
+                : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 border-transparent text-slate-700 dark:text-slate-200'
             }`}
           >
             {profile?.isWorkerMode ? (
@@ -216,20 +216,20 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
 
         {/* Brand or center label */}
         <div className="hidden sm:block text-center select-none pointer-events-none">
-          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 uppercase">UrbanNet</span>
+          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 dark:text-slate-200 uppercase">UrbanNet</span>
         </div>
 
         {/* Notifications Icon Button */}
         <div className="flex items-center pr-1">
-          <button 
+          <button
             type="button"
             onClick={onOpenNotifications}
-            className="relative p-2.5 bg-white hover:bg-slate-50 rounded-2xl shadow-sm border border-slate-100 active:scale-95 transition-all text-slate-700 font-extrabold"
+            className="relative p-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-750 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 active:scale-95 transition-all text-slate-700 dark:text-slate-300 font-extrabold"
             title="Open Notifications Center"
           >
-            <Bell size={18} className={unreadCount > 0 ? 'text-indigo-600 fill-indigo-50' : 'text-slate-500'} />
+            <Bell size={18} className={unreadCount > 0 ? 'text-indigo-600 fill-indigo-50 dark:text-indigo-400' : 'text-slate-500'} />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-indigo-600 text-white font-black text-[8px] w-5 h-5 flex items-center justify-center rounded-full border border-white">
+              <span className="absolute -top-1 -right-1 bg-indigo-600 text-white font-black text-[8px] w-5 h-5 flex items-center justify-center rounded-full border border-white dark:border-slate-900">
                 {unreadCount}
               </span>
             )}
@@ -248,7 +248,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
             onFocus={() => setIsDropdownFocused(true)}
             onBlur={() => setTimeout(() => setIsDropdownFocused(false), 200)}
             placeholder="Search anything... e.g. Electrician, Chair, Taxi"
-            className="w-full pl-11 pr-24 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all font-bold text-xs text-slate-800"
+            className="w-full pl-11 pr-24 py-3.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm focus:ring-2 focus:ring-slate-900 dark:focus:ring-indigo-500 focus:outline-none transition-all font-bold text-xs text-slate-800 dark:text-slate-100"
           />
           <button
             type="submit"
