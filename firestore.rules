@@ -55,18 +55,6 @@ service cloud.firestore {
         return request.auth.token.get('phone_number', null);
       }
 
-      // TEMPORARY until real SMS phone verification lands with the parked
-      // root-app merge: the live app's sign-up requires a mobile number but
-      // its demo OTP does not set a verified phone claim, so accept a
-      // plausible number as-is (shape mirrors the sign-up form's own
-      // validation). Tighten back to verifiedPhone()-only when Firebase
-      // Phone Auth is live.
-      function mobileNumberIsAcceptable() {
-        let m = incoming().get('mobileNumber', '');
-        return m in ['', verifiedPhone()] ||
-               (m is string && m.matches('^\\+?[0-9][0-9\\s().-]{5,18}$'));
-      }
-
       function isValidUser(data) {
         return data.keys().hasAll(['uid', 'email', 'username', 'createdAt']) &&
                data.uid == userId &&
@@ -106,32 +94,7 @@ service cloud.firestore {
                (!('featured' in data) || data.featured is bool) &&
                (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
                (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2048 && data.photoURL.matches('https://.*'))) &&
-               (!('hasCompletedTour' in data) || data.hasCompletedTour is bool) &&
-               (!('contactPreferences' in data) || (
-                 data.contactPreferences is map &&
-                 data.contactPreferences.keys().hasAll(['preferredMethod', 'serviceUpdates', 'communityUpdates', 'productNews']) &&
-                 data.contactPreferences.keys().hasOnly(['preferredMethod', 'serviceUpdates', 'communityUpdates', 'productNews']) &&
-                 data.contactPreferences.preferredMethod in ['email', 'sms', 'both'] &&
-                 data.contactPreferences.serviceUpdates is bool &&
-                 data.contactPreferences.communityUpdates is bool &&
-                 data.contactPreferences.productNews is bool
-               )) &&
-               (!('onboardingRole' in data) || data.onboardingRole in ['service_provider', 'community_member']) &&
-               (!('neighborhood' in data) || (
-                 data.neighborhood is map &&
-                 data.neighborhood.keys().hasAll(['name', 'radiusKm']) &&
-                 data.neighborhood.keys().hasOnly(['name', 'radiusKm']) &&
-                 data.neighborhood.name is string &&
-                 data.neighborhood.name.size() > 0 &&
-                 data.neighborhood.name.size() <= 100 &&
-                 data.neighborhood.radiusKm is number &&
-                 data.neighborhood.radiusKm >= 1 &&
-                 data.neighborhood.radiusKm <= 50
-               )) &&
-               (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
-               (!('hasCompletedOnboarding' in data) ||
-                 data.hasCompletedOnboarding == false ||
-                 data.keys().hasAll(['onboardingRole', 'neighborhood']));
+               (!('hasCompletedTour' in data) || data.hasCompletedTour is bool);
       }
 
       // Fields a user may set on their OWN profile at sign-up. Trust fields
@@ -143,8 +106,7 @@ service cloud.firestore {
           'isWorker', 'isWorkerMode', 'workerType', 'hourlyRate', 'bio',
           'mobileNumber', 'dateOfBirth', 'gender', 'avatarUrl',
           'rewardsPoints', 'referralCode', 'carbonSavingsKg', 'earnedBadges',
-          'loginCount', 'createdAt', 'appLanguage', 'darkMode',
-          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
+          'loginCount', 'createdAt', 'appLanguage', 'darkMode'
         ]);
       }
 
@@ -182,7 +144,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                     isValidUser(incoming()) &&
                     isAllowedCreateKeys(incoming()) &&
-                    mobileNumberIsAcceptable() &&
+                    incoming().get('mobileNumber', '') in ['', verifiedPhone()] &&
                     incoming().createdAt == request.time &&
                     incoming().get('rewardsPoints', 0) <= 100;
 
@@ -200,10 +162,9 @@ service cloud.firestore {
           'quietHoursEnd', 'accessibilityFontScale', 'accessibilityHighContrast',
           'darkMode', 'skills', 'verificationPhoto', 'loginCount',
           'workHistory', 'pastProjects', 'certifications', 'hasUploadedDocs',
-          'displayName', 'photoURL', 'hasCompletedTour', 'email',
-          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
+          'displayName', 'photoURL', 'hasCompletedTour', 'email'
         ]) &&
-        (!changed().hasAny(['mobileNumber']) || mobileNumberIsAcceptable()) &&
+        (!changed().hasAny(['mobileNumber']) || incoming().mobileNumber == verifiedPhone()) &&
         pointsChangeIsSafe() &&
         loginCountIsSafe() &&
         verificationIsSafe() &&
@@ -271,7 +232,7 @@ service cloud.firestore {
       function isValidItem(data) {
         return data.keys().hasAll(['sellerId', 'title', 'price', 'isFree', 'status', 'createdAt']) &&
                data.sellerId == request.auth.uid &&
-               data.title is string && data.title.size() <= 200 &&
+               data.title is string && data.title.size() <= 100 &&
                data.price is number && (data.isFree ? data.price == 0 : data.price >= 0) &&
                data.status in ['available', 'sold', 'deleted', 'pending_pickup', 'delivered', 'pending'] &&
                data.createdAt is timestamp &&
@@ -574,52 +535,10 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---------- 20. Activity logs ----------
-    // Any signed-in user may append (workers log reel publishes, the admin
-    // panel logs actions); only admins may read. Appending must stay open
-    // to non-admins or the worker reel-publish log write fails.
+    // ---------- 20. Admin-only data ----------
     match /activity_logs/{logId} {
-      allow create: if isSignedIn();
-      allow read: if isAdmin();
+      allow read, create: if isAdmin();
       allow update, delete: if false;
-    }
-
-    // ---------- 23. Worker showcase: reels, posts & work photos ----------
-    // The Showcase tab and WorkerView reels read and write these. Writes are
-    // owner-scoped (workerId must be the caller's uid); anyone signed in may
-    // add or remove exactly one like on a reel.
-    match /worker_reels/{reelId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
-                    incoming().workerId == request.auth.uid &&
-                    incoming().createdAt == request.time &&
-                    (!('title' in incoming()) || incoming().title is string) &&
-                    (!('description' in incoming()) || incoming().description is string);
-      allow update: if (isOwner(resource.data.workerId) &&
-                    changed().hasOnly(['title', 'description', 'mediaUrl', 'thumbnailUrl', 'beforeImageUrl', 'afterImageUrl', 'location', 'durationMinutes', 'clientSavings', 'toolsUsed', 'tags', 'viewsCount', 'likesCount', 'bookmarksCount', 'tradeCategory', 'mediaType', 'updatedAt'])) ||
-                    (isSignedIn() && changed().hasOnly(['likesCount']) &&
-                     incoming().likesCount is number &&
-                     (incoming().likesCount - existing().get('likesCount', 0) == 1 ||
-                      incoming().likesCount - existing().get('likesCount', 0) == -1));
-      allow delete: if isOwner(resource.data.workerId);
-    }
-
-    match /worker_posts/{postId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
-                    incoming().workerId == request.auth.uid &&
-                    incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
-    }
-
-    match /work_photos/{photoId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
-                    incoming().workerId == request.auth.uid &&
-                    incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
     }
     match /admin/{docId} {
       allow read, write: if isAdmin();
