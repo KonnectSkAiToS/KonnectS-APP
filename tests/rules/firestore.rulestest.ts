@@ -56,19 +56,31 @@ describe('users', () => {
     await assertSucceeds(getDocs(collection(as('root', { admin: true }), 'users')));
   });
 
-  it('only accepts a mobile number that matches the SMS-verified phone claim', async () => {
+  it('accepts a plausible mobile number while SMS verification is pending (temporary)', async () => {
     await seedUser('alice');
     const ref = doc(as('alice'), 'users', 'alice');
-    await assertFails(updateDoc(ref, { mobileNumber: '+447700900123' }));
+    // TEMPORARY: until real SMS phone verification lands with the parked
+    // root-app merge, a plausible number is accepted without a verified
+    // phone claim (the live app's demo OTP sets none). Restore the
+    // verified-claim-only assertions when Firebase Phone Auth is live.
+    await assertSucceeds(updateDoc(ref, { mobileNumber: '+447700900123' }));
+    await assertFails(updateDoc(ref, { mobileNumber: 'not-a-number' }));
     const verified = doc(as('alice', { phone_number: '+447700900123' }), 'users', 'alice');
     await assertSucceeds(updateDoc(verified, { mobileNumber: '+447700900123' }));
-    await assertFails(updateDoc(verified, { mobileNumber: '+447700900999' }));
   });
 
-  it('allows creating a profile with the verified phone number only', async () => {
+  it('allows creating a profile with a plausible mobile number (temporary)', async () => {
     const base = { uid: 'alice', email: 'alice@example.com', username: 'alice', createdAt: serverTimestamp() };
-    await assertFails(setDoc(doc(as('alice'), 'users', 'alice'), { ...base, mobileNumber: '+447700900123' }));
-    await assertSucceeds(setDoc(doc(as('alice', { phone_number: '+447700900123' }), 'users', 'alice'), { ...base, mobileNumber: '+447700900123' }));
+    // TEMPORARY allowance — see the update test above.
+    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'), { ...base, mobileNumber: '+447700900123' }));
+    await assertFails(setDoc(doc(as('bob'), 'users', 'bob'), {
+      uid: 'bob', email: 'bob@example.com', username: 'bob',
+      createdAt: serverTimestamp(), mobileNumber: 'not-a-number',
+    }));
+    await assertSucceeds(setDoc(doc(as('carol', { phone_number: '+447700900123' }), 'users', 'carol'), {
+      uid: 'carol', email: 'carol@example.com', username: 'carol',
+      createdAt: serverTimestamp(), mobileNumber: '+447700900123',
+    }));
   });
 
   it('creates your own plain profile', async () => {
