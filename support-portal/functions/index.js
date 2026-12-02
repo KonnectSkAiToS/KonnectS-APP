@@ -1,7 +1,9 @@
 // `cd functions && npm i firebase-functions firebase-admin`, then `firebase deploy --only functions`
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin'); admin.initializeApp();
-const db = admin.firestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3'), opts = { region: 'europe-west2' };
+const { getFirestore } = require('firebase-admin/firestore');
+const DATABASE_ID = 'ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3';
+const db = getFirestore(DATABASE_ID), opts = { region: 'europe-west2' };
 
 async function isSuperAdmin(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');

@@ -43,5 +43,16 @@
         ]
       }
     ]
-  }
+  },
+  "functions": [
+    {
+      "source": "support-portal/functions",
+      "codebase": "support",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.local"
+      ]
+    }
+  ]
 }
