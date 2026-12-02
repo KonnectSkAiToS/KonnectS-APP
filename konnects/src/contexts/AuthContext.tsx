@@ -3,13 +3,39 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
+
+// Firestore rejects `undefined` field values, so drop them before writing.
+function stripUndefined<T extends Record<string, any>>(obj: T): T {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as T;
+}
+
+// Demo accounts / simulated logins are for development only. Enable explicitly in other builds.
+const isDemoModeEnabled = () =>
+  Boolean((import.meta as any).env?.DEV) || (import.meta as any).env?.VITE_ENABLE_DEMO_ACCOUNTS === 'true';
+const isSimulatedLoginDisabled = () => (import.meta as any).env?.VITE_DISABLE_SIMULATED_LOGIN === 'true';
+
+// Per-device random credentials for the simulated/guest sign-in (no shared, guessable password).
+function getSimulatedCredentials(provider: string): { email: string; pass: string } {
+  const key = `konnects_sim_cred_${provider}`;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved) return JSON.parse(saved);
+  } catch { /* fall through to generating fresh credentials */ }
+  const suffix = Math.random().toString(36).slice(2, 10);
+  const cred = {
+    email: `${provider}-${suffix}@konnects.dev`,
+    pass: `Sim-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 8)}!`,
+  };
+  try { localStorage.setItem(key, JSON.stringify(cred)); } catch { /* storage unavailable */ }
+  return cred;
+}
 
 export const MOCK_PROFILES_MAP: Record<string, any> = {
   'alex.rivera@konnects.co.uk': {
@@ -241,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const signingUpRef = useRef(false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
 
   // Sync profile details to Supabase upon any local update or change
@@ -272,12 +299,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const docSnap = await getDoc(docRef);
             
-            if (!docSnap.exists()) {
+            if (!docSnap.exists() && !signingUpRef.current) {
               try {
                 const emailKey = (user.email || '').toLowerCase().trim();
-                const mockFields = MOCK_PROFILES_MAP[emailKey] || {};
+                // Demo personas only exist in development / when explicitly enabled.
+                const mockFields = isDemoModeEnabled() ? (MOCK_PROFILES_MAP[emailKey] || {}) : {};
                 
-                const newProfile: UserProfile = {
+                // Trust fields (rating, reviewCount, verification) are never client-writable,
+                // and Firestore rejects undefined values — strip both so a returning
+                // user's missing profile can actually be created.
+                const newProfile = stripUndefined({
                   uid: user.uid,
                   email: user.email || '',
                   username: mockFields.username || user.displayName || user.email?.split('@')[0] || 'User',
@@ -288,16 +319,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   isWorkerMode: mockFields.isWorkerMode || false,
                   workerType: mockFields.workerType,
                   hourlyRate: mockFields.hourlyRate,
-                  rating: mockFields.rating,
-                  reviewCount: mockFields.reviewCount,
                   bio: mockFields.bio,
                   mobileNumber: mockFields.mobileNumber || '',
                   rewardsPoints: 100,
                   referralCode: Math.random().toString(36).substring(7).toUpperCase(),
                   carbonSavingsKg: 0,
                   earnedBadges: [],
+                  hasCompletedOnboarding: false,
                   createdAt: serverTimestamp(),
-                };
+                }) as unknown as UserProfile;
                 await setDoc(docRef, newProfile);
               } catch (error) {
                 console.warn("[AuthContext] Async profile auto-creation failed (possibly offline or read-only/rules block):", error);
@@ -508,7 +538,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'david.okafor@konnects.co.uk'
       ].includes(resolvedEmail);
 
-      if (isDemoAccount) {
+      // Demo personas are only auto-registered in development builds (or when explicitly enabled),
+      // so nobody can claim a "verified-looking" demo identity on a production deployment.
+      if (isDemoAccount && isDemoModeEnabled()) {
         try {
           await signInWithEmailAndPassword(auth, resolvedEmail, pass);
         } catch (authErr: any) {
@@ -529,6 +561,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const emailSignUp = async (data: Partial<UserProfile>, pass: string) => {
     if (!data.email) return;
+    // Stops onAuthStateChanged from auto-creating a bare profile (username from the email) before this one is written.
+    signingUpRef.current = true;
     try {
       const result = await createUserWithEmailAndPassword(auth, data.email, pass);
       const user = result.user;
@@ -559,6 +593,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       throw error;
+    } finally {
+      signingUpRef.current = false;
     }
   };
 
@@ -571,8 +607,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const simulateOAuthSignIn = async (providerName: string) => {
-    const email = `${providerName.toLowerCase()}-tester@konnects.dev`;
-    const pass = `${providerName.charAt(0).toUpperCase() + providerName.slice(1)}Tester123!`;
+    if (!isDemoModeEnabled() || isSimulatedLoginDisabled()) {
+      throw new Error('Simulated sign-in is disabled in this build.');
+    }
+    // Unique random credentials per device: there is no shared, guessable "tester" password.
+    const { email, pass } = getSimulatedCredentials(providerName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'guest');
     const username = providerName.toLowerCase() === 'guest' ? 'Guest Explorer' : `${providerName.charAt(0).toUpperCase() + providerName.slice(1)} Tester`;
     
     try {

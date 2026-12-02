@@ -17,6 +17,11 @@ import { haptics } from '../utils/haptics';
 const SHOW_DEMO_OTP =
   Boolean((import.meta as any).env?.DEV) || (import.meta as any).env?.VITE_SHOW_DEMO_OTP === 'true';
 
+// Guest / simulated sign-in buttons are development-only (or explicitly enabled for testers).
+// Production shows only real sign-in methods.
+const SHOW_SIMULATED_LOGIN =
+  Boolean((import.meta as any).env?.DEV) || (import.meta as any).env?.VITE_ENABLE_DEMO_ACCOUNTS === 'true';
+
 // Demo code generator (the OTP step is a simulation; see SHOW_DEMO_OTP above)
 const generateOtpCode = () => Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -65,7 +70,7 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
 type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'verify-account' | 'otp-verification';
 
 export function LoginView() {
-  const { signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword } = useAuth();
+  const { user, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword } = useAuth();
   const [mode, setMode] = useState<AuthMode>('gateway');
   const [showPass, setShowPass] = useState(false);
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
@@ -83,7 +88,7 @@ export function LoginView() {
     otpRef.current = next;
     setOtpDigits(next);
   };
-  const [generatedOtp, setGeneratedOtp] = useState<string>('849201');
+  const [generatedOtp, setGeneratedOtp] = useState<string>('');
   const [resendCountdown, setResendCountdown] = useState<number>(30);
 
   // Custom added biometric & terms states
@@ -163,10 +168,12 @@ export function LoginView() {
       setBiometricStatus('success');
       setTimeout(async () => {
         try {
-          const savedEmail = localStorage.getItem('lastUserEmail') || 'customer@konnects.co.uk';
-          const savedPass = localStorage.getItem('lastUserPass') || 'password123';
-          
-          await emailSignIn(savedEmail, savedPass);
+          // Biometrics can only unlock an existing signed-in session. There is no
+          // stored-password fallback: passwords are never kept in localStorage.
+          localStorage.removeItem('lastUserPass');
+          if (!user) {
+            throw new Error('No active session to unlock.');
+          }
           setShowBiometricModal(false);
           setBiometricStatus('idle');
           haptics.success();
@@ -215,7 +222,8 @@ export function LoginView() {
 
         await emailSignIn(finalEmail, formData.password);
         localStorage.setItem('lastUserEmail', finalEmail);
-        localStorage.setItem('lastUserPass', formData.password);
+        // Never store the password. Remove any copy saved by an older build.
+        localStorage.removeItem('lastUserPass');
       } else if (mode === 'signup') {
         if (!SHOW_DEMO_OTP) {
           throw new Error("Account creation with a verification code isn't available on this site yet.");
@@ -318,7 +326,7 @@ export function LoginView() {
       if (!SHOW_DEMO_OTP) {
         throw new Error("Verification codes can't be delivered on this site yet, so the account can't be created.");
       }
-      if (enteredCode !== generatedOtp && enteredCode !== '123456' && enteredCode !== '849201') {
+      if (!generatedOtp || enteredCode !== generatedOtp) {
         throw new Error("Invalid OTP code. Please check the code and try again.");
       }
       localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
@@ -471,6 +479,7 @@ export function LoginView() {
               </div>
 
               <div className="space-y-4">
+                {SHOW_SIMULATED_LOGIN && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -499,6 +508,7 @@ export function LoginView() {
                   </div>
                   <span className="text-lg font-black text-white group-hover:translate-x-1 transition-transform">→</span>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -561,7 +571,7 @@ export function LoginView() {
                           >
                             Enable In Console →
                           </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
+                          {SHOW_SIMULATED_LOGIN && (error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -749,7 +759,7 @@ export function LoginView() {
                           >
                             Enable In Console →
                           </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
+                          {SHOW_SIMULATED_LOGIN && (error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
                             <button
                               type="button"
                               onClick={async () => {
