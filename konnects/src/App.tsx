@@ -48,6 +48,7 @@ import {
   isBlockedStatus,
   useAdminStatus,
 } from "./features/admin";
+import { EmailVerificationGate } from "./features/auth/EmailVerificationGate";
 
 type Tab =
   | "home"
@@ -416,6 +417,15 @@ function AppContent() {
       />
     );
   }
+
+  if (
+  profile?.uid === user.uid &&
+  profile.requiresEmailVerification &&
+  !user.emailVerified
+) {
+  return <EmailVerificationGate user={user} />;
+}
+
   if (showOnboarding) {
     if (!profile || profile.uid !== user.uid) {
       return (
