@@ -43,6 +43,7 @@ neighborhood?: {
 
 /** Set only after onboarding choices are successfully saved. */
 hasCompletedOnboarding?: boolean;
+requiresEmailVerification?: boolean;
   /** Set by admins: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked' */
   moderationStatus?: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked';
   moderationNotes?: string;

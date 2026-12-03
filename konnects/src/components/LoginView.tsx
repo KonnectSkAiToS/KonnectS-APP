@@ -225,9 +225,6 @@ export function LoginView() {
         // Never store the password. Remove any copy saved by an older build.
         localStorage.removeItem('lastUserPass');
       } else if (mode === 'signup') {
-        if (!SHOW_DEMO_OTP) {
-          throw new Error("Account creation with a verification code isn't available on this site yet.");
-        }
         if (signupStep === 1) {
           // Step 1 only validates the account details, then moves on to the profile step.
           if (!isValidEmail(formData.email)) {
@@ -260,19 +257,18 @@ export function LoginView() {
         if (formData.password !== formData.confirmPassword) {
           throw new Error("Passwords do not match");
         }
-        if (otpChannel === 'mobile' && !formData.mobileNumber) {
-          throw new Error("Please enter your mobile phone number to receive the verification SMS OTP.");
-        }
-        if (otpChannel === 'email' && !formData.email) {
-          throw new Error("Please enter your email address to receive the verification OTP.");
-        }
-
-        // Generate 6-digit OTP for user verification
-        const newCode = generateOtpCode();
-        setGeneratedOtp(newCode);
-        updateOtp(['', '', '', '', '', '']);
-        setResendCountdown(30);
-        setMode('otp-verification');
+        await emailSignUp(
+          {
+            email: formData.email.trim(),
+            username: formData.username.trim(),
+            firstName: formData.firstName.trim(),
+            lastName: formData.lastName.trim(),
+            mobileNumber: formData.mobileNumber.trim(),
+            dateOfBirth: formData.dob,
+            gender: formData.gender,
+          },
+          formData.password
+        );
         haptics.success();
         return;
       } else if (mode === 'forgot') {
@@ -861,9 +857,9 @@ export function LoginView() {
                 </p>
               </div>
 
-              {signupStep === 1 && !SHOW_DEMO_OTP && (
-                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-amber-800">
-                  Sign-up with email or SMS verification isn't available yet. Please use Google or Apple below, or check back soon.
+              {signupStep === 1 && (
+                <div role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-indigo-800">
+                  We’ll email you a verification link after you create your account.
                 </div>
               )}
 
@@ -947,8 +943,12 @@ export function LoginView() {
                     </div>
                   </div>
 
+                  <p className="text-left text-xs text-slate-600">
+                    We’ll send a verification link to {formData.email}.
+                  </p>
+
                   {/* OTP DELIVERY PREFERENCE SELECTOR */}
-                  <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200/80 space-y-2 text-left">
+                  {/* <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200/80 space-y-2 text-left">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
                         Send Verification OTP Code To:
@@ -991,7 +991,7 @@ export function LoginView() {
                         ? `OTP code will be sent via SMS text message to ${formData.mobileNumber || 'your mobile phone'}`
                         : `OTP code will be sent via email message to ${formData.email || 'your email address'}`}
                     </p>
-                  </div>
+                  </div> */}
 
                   {/* Terms: plain rows, no heavy box */}
                   <div className="space-y-3 text-left">
@@ -1052,10 +1052,10 @@ export function LoginView() {
 
               <button 
                 type="submit" 
-                disabled={loading || !SHOW_DEMO_OTP}
+                disabled={loading}
                 className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/10 active:scale-95 transition-all text-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {loading ? 'Processing...' : signupStep === 1 ? 'Continue' : 'Continue to OTP Verification'}
+                {loading ? 'Processing...' : signupStep === 1 ? 'Continue' : 'Create account'}
               </button>
 
               <p className="text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest pt-2">
