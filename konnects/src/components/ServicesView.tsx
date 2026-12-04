@@ -1604,7 +1604,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
 
                   <div className="flex space-x-2">
                     <button 
-                      onClick={() => setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id })}
+                      onClick={() => { if (requireAccount()) setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id }); }}
                       disabled={bookingStatus !== 'idle'}
                       className="flex-1 py-3 bg-slate-900 border border-transparent hover:bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all flex items-center justify-center space-x-1.5 shadow-sm"
                     >

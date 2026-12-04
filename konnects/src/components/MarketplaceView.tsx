@@ -1062,7 +1062,7 @@ export function MarketplaceView() {
             )}
           </button>
           <button 
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => { if (requireAccount()) setShowCreateModal(true); }}
             className="p-3 bg-slate-900 text-white rounded-2xl shadow-lg active:scale-95 transition-all"
           >
             <Plus size={20} />
