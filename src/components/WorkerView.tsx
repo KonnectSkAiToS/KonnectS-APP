@@ -15,6 +15,7 @@ import { Check, X, Clock, MapPin, PoundSterling, Bell, MessageSquare, ToggleLeft
 import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
 import { AdminDashboard } from './AdminDashboard';
+import { WorkerReelsModule } from './WorkerReelsModule';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
@@ -88,7 +89,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
 
   // Subtabbing and Pro Toolkit states
-  const [subTab, setSubTab] = useState<'requests' | 'history' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax' | 'admin'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'history' | 'reels' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax' | 'admin'>('requests');
   const [quoteDistance, setQuoteDistance] = useState<number>(5);
   const [quoteHours, setQuoteHours] = useState<number>(2);
   const [quoteIsFreeNear, setQuoteIsFreeNear] = useState<boolean>(false);
@@ -1510,6 +1511,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         {[
           { id: 'requests', label: 'Orders' },
           { id: 'history', label: 'Work' },
+          { id: 'reels', label: 'Reels 🎬' },
           { id: 'bills', label: 'Bills' },
           { id: 'crm', label: 'CRM' },
           { id: 'earnings_tax', label: 'HMRC & Tax' },
@@ -1660,6 +1662,29 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
               </div>
             </div>
           ))}
+        </section>
+      )}
+
+      {subTab === 'reels' && (
+        <section className="mb-10 space-y-4">
+          <div className="p-4 bg-gradient-to-r from-indigo-900 to-slate-900 rounded-3xl text-white flex items-center justify-between shadow-md">
+            <div>
+              <span className="text-[9px] uppercase font-black tracking-widest text-indigo-300 block">Dedicated Separate Space</span>
+              <h4 className="text-xs font-black text-white mt-0.5">Showcase Space: Reels, Work Pics & Post Area</h4>
+              <p className="text-[10px] text-slate-350 mt-0.5">Explore the dedicated public space accessible from bottom navigation and header.</p>
+            </div>
+            <button
+              onClick={() => {
+                if ((window as any).__navigateTab) {
+                  (window as any).__navigateTab('showcase');
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-white text-slate-900 font-black text-[10px] uppercase tracking-wider shrink-0 active:scale-95 transition-all cursor-pointer border-none"
+            >
+              Open Full Space &rarr;
+            </button>
+          </div>
+          <WorkerReelsModule />
         </section>
       )}
 
@@ -2519,6 +2544,13 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'admin' && (
         <section className="mb-10 animate-fade-in text-left">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-admin-panel'))}
+            className="mb-4 w-full cursor-pointer rounded-2xl bg-slate-900 px-4 py-3 text-xs font-black uppercase tracking-widest text-white shadow-md active:scale-95"
+          >
+            Open admin panel
+          </button>
           <AdminDashboard />
         </section>
       )}

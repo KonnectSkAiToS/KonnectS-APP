@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { collection, query, where, getDocs, orderBy, doc, updateDoc, arrayRemove, onSnapshot, serverTimestamp, addDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { PhoneVerification } from './PhoneVerification';
+import { useAdminStatus } from '../features/admin';
 
 import { ServiceBooking, MarketplaceItem, WorkerType } from '../types';
 import { QuickSOS } from './QuickSOS';
@@ -27,6 +28,7 @@ const generateUniqueExportId = () => 'data-export-' + Date.now();
 
 export function ProfileView() {
   const { user, profile, logout, googleAccessToken, signIn, toggleWorkerMode: authToggleWorkerMode } = useAuth();
+  const { isAdmin } = useAdminStatus();
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<SubView>('main');
   const [history, setHistory] = useState<ServiceBooking[]>([]);
@@ -903,6 +905,7 @@ Your transaction is secured with ISO-27001 standard.
     { icon: Settings, label: t('profile.title').includes('Profile') ? 'Appearance & Theme' : 'থিম সেটিংস', value: 'appearance', color: 'bg-violet-50 text-violet-600' },
     { icon: Settings, label: t('profile.title').includes('Profile') ? 'App Settings' : 'অ্যাপ সেটিংস', value: 'settings', color: 'bg-slate-50 text-slate-600' },
     { icon: Share2, label: t('profile.title').includes('Profile') ? 'Invite Friends' : 'বন্ধুদের আমন্ত্রণ জানান', value: 'invite', color: 'bg-emerald-50 text-emerald-600' },
+    ...(isAdmin ? [{ icon: ShieldCheck, label: 'Admin Panel', value: 'open_admin', color: 'bg-slate-900 text-white' }] : []),
   ];
   const menuDescriptions: Record<string, string> = {
    swap_dashboard: 'Review community item and service exchanges',
@@ -1492,6 +1495,8 @@ Your transaction is secured with ISO-27001 standard.
                    onClick={() => {
                      if (item.value === 'launch_tour') {
                        window.dispatchEvent(new CustomEvent('launch-guided-tour'));
+                     } else if (item.value === 'open_admin') {
+                       window.dispatchEvent(new CustomEvent('open-admin-panel'));
                      } else if (item.value === 'feedback_trigger') {
                        setShowFeedbackModal(true);
                      } else {

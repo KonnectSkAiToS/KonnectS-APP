@@ -1346,11 +1346,18 @@ export function MarketplaceView() {
                     }
                   </p>
                   {tab === 'browse' && (searchTerm || showFilters) && (
-                    <button 
-                      onClick={() => { setSearchTerm(''); setLocationSearch(''); setSellerSearch(''); setActiveFilter('all'); setShowFilters(false); }}
-                      className="mt-6 text-[10px] font-black text-brand uppercase tracking-widest border-b border-brand"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchTerm('');
+                        setLocationSearch('');
+                        setSellerSearch('');
+                        setActiveFilter('all');
+                        setShowFilters(false);
+                      }}
+                      className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-[10px] font-black uppercase tracking-wider text-white transition-colors hover:bg-indigo-700"
                     >
-                      Clear All Filters
+                      Clear Filters
                     </button>
                   )}
                 </div>

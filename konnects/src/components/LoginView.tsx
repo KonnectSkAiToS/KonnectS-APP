@@ -17,6 +17,11 @@ import { haptics } from '../utils/haptics';
 const SHOW_DEMO_OTP =
   Boolean((import.meta as any).env?.DEV) || (import.meta as any).env?.VITE_SHOW_DEMO_OTP === 'true';
 
+// Guest / simulated sign-in buttons are development-only (or explicitly enabled for testers).
+// Production shows only real sign-in methods.
+const SHOW_SIMULATED_LOGIN =
+  Boolean((import.meta as any).env?.DEV) || (import.meta as any).env?.VITE_ENABLE_DEMO_ACCOUNTS === 'true';
+
 // Demo code generator (the OTP step is a simulation; see SHOW_DEMO_OTP above)
 const generateOtpCode = () => Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -65,7 +70,7 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
 type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'verify-account' | 'otp-verification';
 
 export function LoginView() {
-  const { signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword } = useAuth();
+  const { user, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword } = useAuth();
   const [mode, setMode] = useState<AuthMode>('gateway');
   const [showPass, setShowPass] = useState(false);
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
@@ -83,7 +88,7 @@ export function LoginView() {
     otpRef.current = next;
     setOtpDigits(next);
   };
-  const [generatedOtp, setGeneratedOtp] = useState<string>('849201');
+  const [generatedOtp, setGeneratedOtp] = useState<string>('');
   const [resendCountdown, setResendCountdown] = useState<number>(30);
 
   // Custom added biometric & terms states
@@ -163,10 +168,12 @@ export function LoginView() {
       setBiometricStatus('success');
       setTimeout(async () => {
         try {
-          const savedEmail = localStorage.getItem('lastUserEmail') || 'customer@konnects.co.uk';
-          const savedPass = localStorage.getItem('lastUserPass') || 'password123';
-          
-          await emailSignIn(savedEmail, savedPass);
+          // Biometrics can only unlock an existing signed-in session. There is no
+          // stored-password fallback: passwords are never kept in localStorage.
+          localStorage.removeItem('lastUserPass');
+          if (!user) {
+            throw new Error('No active session to unlock.');
+          }
           setShowBiometricModal(false);
           setBiometricStatus('idle');
           haptics.success();
@@ -215,11 +222,9 @@ export function LoginView() {
 
         await emailSignIn(finalEmail, formData.password);
         localStorage.setItem('lastUserEmail', finalEmail);
-        localStorage.setItem('lastUserPass', formData.password);
+        // Never store the password. Remove any copy saved by an older build.
+        localStorage.removeItem('lastUserPass');
       } else if (mode === 'signup') {
-        if (!SHOW_DEMO_OTP) {
-          throw new Error("Account creation with a verification code isn't available on this site yet.");
-        }
         if (signupStep === 1) {
           // Step 1 only validates the account details, then moves on to the profile step.
           if (!isValidEmail(formData.email)) {
@@ -252,19 +257,18 @@ export function LoginView() {
         if (formData.password !== formData.confirmPassword) {
           throw new Error("Passwords do not match");
         }
-        if (otpChannel === 'mobile' && !formData.mobileNumber) {
-          throw new Error("Please enter your mobile phone number to receive the verification SMS OTP.");
-        }
-        if (otpChannel === 'email' && !formData.email) {
-          throw new Error("Please enter your email address to receive the verification OTP.");
-        }
-
-        // Generate 6-digit OTP for user verification
-        const newCode = generateOtpCode();
-        setGeneratedOtp(newCode);
-        updateOtp(['', '', '', '', '', '']);
-        setResendCountdown(30);
-        setMode('otp-verification');
+        await emailSignUp(
+          {
+            email: formData.email.trim(),
+            username: formData.username.trim(),
+            firstName: formData.firstName.trim(),
+            lastName: formData.lastName.trim(),
+            mobileNumber: formData.mobileNumber.trim(),
+            dateOfBirth: formData.dob,
+            gender: formData.gender,
+          },
+          formData.password
+        );
         haptics.success();
         return;
       } else if (mode === 'forgot') {
@@ -318,7 +322,7 @@ export function LoginView() {
       if (!SHOW_DEMO_OTP) {
         throw new Error("Verification codes can't be delivered on this site yet, so the account can't be created.");
       }
-      if (enteredCode !== generatedOtp && enteredCode !== '123456' && enteredCode !== '849201') {
+      if (!generatedOtp || enteredCode !== generatedOtp) {
         throw new Error("Invalid OTP code. Please check the code and try again.");
       }
       localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
@@ -471,6 +475,7 @@ export function LoginView() {
               </div>
 
               <div className="space-y-4">
+                {SHOW_SIMULATED_LOGIN && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -499,6 +504,7 @@ export function LoginView() {
                   </div>
                   <span className="text-lg font-black text-white group-hover:translate-x-1 transition-transform">→</span>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -561,7 +567,7 @@ export function LoginView() {
                           >
                             Enable In Console →
                           </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
+                          {SHOW_SIMULATED_LOGIN && (error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -749,7 +755,7 @@ export function LoginView() {
                           >
                             Enable In Console →
                           </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
+                          {SHOW_SIMULATED_LOGIN && (error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
                             <button
                               type="button"
                               onClick={async () => {
@@ -851,9 +857,9 @@ export function LoginView() {
                 </p>
               </div>
 
-              {signupStep === 1 && !SHOW_DEMO_OTP && (
-                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-amber-800">
-                  Sign-up with email or SMS verification isn't available yet. Please use Google or Apple below, or check back soon.
+              {signupStep === 1 && (
+                <div role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-indigo-800">
+                  We’ll email you a verification link after you create your account.
                 </div>
               )}
 
@@ -937,8 +943,12 @@ export function LoginView() {
                     </div>
                   </div>
 
+                  <p className="text-left text-xs text-slate-600">
+                    We’ll send a verification link to {formData.email}.
+                  </p>
+
                   {/* OTP DELIVERY PREFERENCE SELECTOR */}
-                  <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200/80 space-y-2 text-left">
+                  {/* <div className="p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200/80 space-y-2 text-left">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">
                         Send Verification OTP Code To:
@@ -981,7 +991,7 @@ export function LoginView() {
                         ? `OTP code will be sent via SMS text message to ${formData.mobileNumber || 'your mobile phone'}`
                         : `OTP code will be sent via email message to ${formData.email || 'your email address'}`}
                     </p>
-                  </div>
+                  </div> */}
 
                   {/* Terms: plain rows, no heavy box */}
                   <div className="space-y-3 text-left">
@@ -1042,10 +1052,10 @@ export function LoginView() {
 
               <button 
                 type="submit" 
-                disabled={loading || !SHOW_DEMO_OTP}
+                disabled={loading}
                 className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/10 active:scale-95 transition-all text-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                {loading ? 'Processing...' : signupStep === 1 ? 'Continue' : 'Continue to OTP Verification'}
+                {loading ? 'Processing...' : signupStep === 1 ? 'Continue' : 'Create account'}
               </button>
 
               <p className="text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest pt-2">

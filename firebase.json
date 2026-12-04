@@ -1,10 +1,17 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "database": "ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3"
   },
   "storage": {
     "rules": "storage.rules"
   },
+  "functions": [
+    {
+      "source": "support-portal/functions",
+      "codebase": "support"
+    }
+  ],
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

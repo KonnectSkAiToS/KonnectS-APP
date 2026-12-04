@@ -348,7 +348,29 @@ export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModa
       };
 
       // Submit directly to 'feedback' collection
-      await addDoc(collection(db, 'feedback'), issuePayload);
+      const feedbackRef = await addDoc(collection(db, 'feedback'), issuePayload);
+
+      // Also open a support ticket so the Support Portal's Tickets tab shows this report.
+      // Photos stay on the feedback document (a ticket is a small text record) and the ticket links to it.
+      // The report is already saved above, so a failure here must not make the user retry.
+      if (auth.currentUser) {
+        try {
+          await addDoc(collection(db, 'support_tickets'), {
+            userId: auth.currentUser.uid,
+            kind: 'bug',
+            category,
+            subject: issuePayload.subject,
+            message: description.trim().slice(0, 4000),
+            status: 'Open',
+            createdAt: serverTimestamp(),
+            feedbackId: feedbackRef.id,
+            activeTab,
+            photoCount: photos.length
+          });
+        } catch (ticketErr) {
+          console.warn('Support ticket creation skipped:', ticketErr);
+        }
+      }
 
       // Also log an entry to activity_logs so the admin team live feed immediately alerts admins
       try {

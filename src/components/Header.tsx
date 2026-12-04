@@ -194,7 +194,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
       <header className="app-card relative z-50 mb-4 flex items-center justify-between gap-3 p-3 backdrop-blur-md sm:p-4">
         {/* Toggle Mode */}
         <div className="flex items-center space-x-2 pl-1">
-          <button 
+          <button
             type="button"
             onClick={toggleWorkerMode}
             className={`flex items-center space-x-2.5 px-3.5 py-2.5 rounded-2xl border transition-all duration-300 shadow-sm ${
@@ -216,20 +216,20 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
 
         {/* Brand or center label */}
         <div className="hidden sm:block text-center select-none pointer-events-none">
-          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 uppercase">UrbanNet</span>
+          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 dark:text-slate-200 uppercase">UrbanNet</span>
         </div>
 
         {/* Notifications Icon Button */}
         <div className="flex items-center pr-1">
-          <button 
+          <button
             type="button"
             onClick={onOpenNotifications}
             className="app-icon-button relative h-11 w-11 active:scale-95"
             title="Open Notifications Center"
           >
-            <Bell size={18} className={unreadCount > 0 ? 'text-indigo-600 fill-indigo-50' : 'text-slate-500'} />
+            <Bell size={18} className={unreadCount > 0 ? 'text-indigo-600 fill-indigo-50 dark:text-indigo-400' : 'text-slate-500'} />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-indigo-600 text-white font-black text-[8px] w-5 h-5 flex items-center justify-center rounded-full border border-white">
+              <span className="absolute -top-1 -right-1 bg-indigo-600 text-white font-black text-[8px] w-5 h-5 flex items-center justify-center rounded-full border border-white dark:border-slate-900">
                 {unreadCount}
               </span>
             )}

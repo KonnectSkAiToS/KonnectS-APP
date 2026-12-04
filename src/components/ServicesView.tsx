@@ -27,6 +27,7 @@ import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { getReviewSummary } from '../services/geminiService';
 import { Camera } from 'lucide-react';
+import { EmptyState } from './ui';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -1321,17 +1322,18 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         )}
 
         {!isNearbyView && visibleProfessionals.length === 0 ? (
-          <div className="p-8 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-200/80">
-            <Briefcase size={28} className="text-slate-300 mx-auto mb-3" />
-            <h4 className="font-extrabold text-xs text-slate-800 uppercase tracking-wide">No Workers Matching Find Query</h4>
-            <p className="text-[10px] text-slate-400 font-medium leading-relaxed max-w-xs mx-auto mt-1">Try resetting the tab category or tap the "All Skills" list to choose a standard vetted role.</p>
-            <button 
-              onClick={() => { setActiveSector('all'); setSearchQuery(''); }}
-              className="mt-4 px-4 py-2 bg-indigo-600 text-white font-black text-[9px] uppercase tracking-widest rounded-xl"
-            >
-              Reset Filters
-            </button>
-          </div>
+          <EmptyState
+            icon={<Briefcase size={28} />}
+            title="No Workers Matching Query"
+            description="Try resetting the category filter or choose from all standard vetted trades."
+            action={{
+              label: 'Reset Filters',
+              onClick: () => {
+                setActiveSector('all');
+                setSearchQuery('');
+              },
+            }}
+          />
         ) : !isNearbyView ? (
           loading ? (
             <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">

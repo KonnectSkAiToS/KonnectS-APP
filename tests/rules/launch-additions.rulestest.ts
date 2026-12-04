@@ -1,0 +1,256 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp,
+  setDoc, Timestamp, updateDoc, writeBatch,
+} from 'firebase/firestore';
+
+// Covers the launch rules additions: onboarding fields on /users, contact
+// preferences, the worker showcase collections, activity_logs appends, the
+// items title limit, and the support-portal grants the portal sign-in needs.
+// Run with: npm run test:rules (needs the Firestore emulator / Java).
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-konnects',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+  });
+});
+afterAll(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+
+const as = (uid: string, claims: Record<string, unknown> = {}) =>
+  env.authenticatedContext(uid, { email: `${uid}@example.com`, ...claims }).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+const seed = (fn: (db: any) => Promise<unknown>) =>
+  env.withSecurityRulesDisabled(async (ctx) => { await fn(ctx.firestore()); });
+
+const seedUser = (uid: string, extra: Record<string, unknown> = {}) =>
+  seed((db) => setDoc(doc(db, 'users', uid), {
+    uid, email: `${uid}@example.com`, username: uid,
+    createdAt: Timestamp.now(), rewardsPoints: 10, isWorker: false, ...extra,
+  }));
+
+// ================= SIGN-UP + ONBOARDING =================
+describe('sign-up and onboarding fields', () => {
+  it('accepts the live sign-up profile create (hasCompletedOnboarding: false)', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'), {
+      uid: 'alice', email: 'alice@example.com', username: 'alice',
+      firstName: 'Alice', lastName: '', fullName: 'Alice',
+      rewardsPoints: 0, carbonSavingsKg: 0, earnedBadges: [],
+      referralCode: 'ABC123', isWorker: false,
+      hasCompletedOnboarding: false, createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('accepts the live sign-up create with an unverified mobile number (temporary allowance)', async () => {
+    // Mirrors the live konnects/ emailSignUp payload: the form requires a
+    // mobile number, but the demo OTP sets no verified phone claim.
+    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'), {
+      uid: 'alice', email: 'alice@example.com', username: 'alice',
+      firstName: 'Alice', lastName: '', fullName: 'Alice',
+      dateOfBirth: '', gender: '', mobileNumber: '+447700900123',
+      rewardsPoints: 0, carbonSavingsKg: 0, earnedBadges: [],
+      referralCode: 'ABC123', isWorker: false,
+      hasCompletedOnboarding: false, createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects a sign-up create with a malformed mobile number', async () => {
+    await assertFails(setDoc(doc(as('alice'), 'users', 'alice'), {
+      uid: 'alice', email: 'alice@example.com', username: 'alice',
+      mobileNumber: 'not-a-number',
+      rewardsPoints: 0, carbonSavingsKg: 0, earnedBadges: [],
+      referralCode: 'ABC123', isWorker: false,
+      hasCompletedOnboarding: false, createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('lets the owner set a plausible mobile number by update', async () => {
+    await seedUser('alice');
+    await assertSucceeds(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      mobileNumber: '+44 7700 900123',
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('lets the owner save onboarding choices', async () => {
+    await seedUser('alice', { hasCompletedOnboarding: false });
+    await assertSucceeds(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      onboardingRole: 'service_provider',
+      neighborhood: { name: 'Hoxton', radiusKm: 5 },
+      hasCompletedOnboarding: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects an unknown onboarding role', async () => {
+    await seedUser('alice', { hasCompletedOnboarding: false });
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      onboardingRole: 'superuser',
+      neighborhood: { name: 'Hoxton', radiusKm: 5 },
+      hasCompletedOnboarding: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects completing onboarding without a role and neighborhood', async () => {
+    await seedUser('alice', { hasCompletedOnboarding: false });
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      hasCompletedOnboarding: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('rejects an out-of-range neighborhood radius', async () => {
+    await seedUser('alice', { hasCompletedOnboarding: false });
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      onboardingRole: 'community_member',
+      neighborhood: { name: 'Hoxton', radiusKm: 500 },
+      hasCompletedOnboarding: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('does not let another user write onboarding fields', async () => {
+    await seedUser('alice', { hasCompletedOnboarding: false });
+    await assertFails(updateDoc(doc(as('bob'), 'users', 'alice'), {
+      onboardingRole: 'community_member',
+      neighborhood: { name: 'Hoxton', radiusKm: 5 },
+      hasCompletedOnboarding: true,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('accepts valid contact preferences and rejects malformed ones', async () => {
+    await seedUser('alice');
+    await assertSucceeds(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      contactPreferences: {
+        preferredMethod: 'email', serviceUpdates: true,
+        communityUpdates: false, productNews: false,
+      },
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      contactPreferences: { preferredMethod: 'pigeon' },
+      updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
+// ================= WORKER SHOWCASE =================
+describe('worker showcase collections', () => {
+  const seedReel = (id: string, workerId = 'wanda') =>
+    seed((db) => setDoc(doc(db, 'worker_reels', id), {
+      workerId, title: 'Boiler swap', likesCount: 3, createdAt: Timestamp.now(),
+    }));
+
+  it('lets a worker create their own reel, post and work photo', async () => {
+    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), {
+      workerId: 'wanda', title: 'Boiler swap', createdAt: serverTimestamp(),
+    }));
+    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_posts'), {
+      workerId: 'wanda', body: 'Now booking May', createdAt: serverTimestamp(),
+    }));
+    await assertSucceeds(addDoc(collection(as('wanda'), 'work_photos'), {
+      workerId: 'wanda', mediaUrl: 'https://example.com/a.jpg', createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('blocks creating showcase content as someone else', async () => {
+    await assertFails(addDoc(collection(as('mallory'), 'worker_reels'), {
+      workerId: 'wanda', title: 'Fake', createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('lets signed-in users read reels but not anonymous users', async () => {
+    await seedReel('r1');
+    await assertSucceeds(getDoc(doc(as('bob'), 'worker_reels', 'r1')));
+    await assertFails(getDoc(doc(anon(), 'worker_reels', 'r1')));
+  });
+
+  it('allows exactly one like at a time from other users', async () => {
+    await seedReel('r1');
+    await assertSucceeds(updateDoc(doc(as('bob'), 'worker_reels', 'r1'), { likesCount: 4 }));
+    await assertFails(updateDoc(doc(as('bob'), 'worker_reels', 'r1'), { likesCount: 9 }));
+  });
+
+  it('only lets the owner delete a reel', async () => {
+    await seedReel('r1');
+    await assertFails(deleteDoc(doc(as('bob'), 'worker_reels', 'r1')));
+    await assertSucceeds(deleteDoc(doc(as('wanda'), 'worker_reels', 'r1')));
+  });
+});
+
+// ================= ACTIVITY LOGS =================
+describe('activity_logs', () => {
+  it('lets signed-in users append but only admins read', async () => {
+    await assertSucceeds(addDoc(collection(as('wanda'), 'activity_logs'), {
+      action: 'reel_published', timestamp: serverTimestamp(),
+    }));
+    await assertFails(getDocs(collection(as('wanda'), 'activity_logs')));
+    await assertSucceeds(getDocs(collection(as('root', { admin: true }), 'activity_logs')));
+    await assertFails(addDoc(collection(anon(), 'activity_logs'), { action: 'x' }));
+  });
+});
+
+// ================= ITEMS TITLE LIMIT =================
+describe('items title limit', () => {
+  it('accepts a 150-character listing title', async () => {
+    await seedUser('alice');
+    await assertSucceeds(addDoc(collection(as('alice'), 'items'), {
+      sellerId: 'alice', title: 'x'.repeat(150), price: 10, isFree: false,
+      status: 'available', createdAt: serverTimestamp(),
+    }));
+  });
+});
+
+// ================= SUPPORT PORTAL GRANTS =================
+describe('support portal access', () => {
+  const seedAgent = (uid: string) =>
+    seed((db) => setDoc(doc(db, 'support_agents', uid), { email: `${uid}@example.com` }));
+
+  it('lets an agent read their own support_agents doc (portal sign-in check)', async () => {
+    await seedAgent('nataraj');
+    await assertSucceeds(getDoc(doc(as('nataraj'), 'support_agents', 'nataraj')));
+    await assertFails(getDoc(doc(as('mallory'), 'support_agents', 'nataraj')));
+    await assertFails(getDocs(collection(as('nataraj'), 'support_agents')));
+  });
+
+  it('lets a user open a ticket and an agent resolve it with an audit entry', async () => {
+    await seedAgent('nataraj');
+    const ticketRef = doc(as('alice'), 'support_tickets', 't1');
+    await assertSucceeds(setDoc(ticketRef, {
+      userId: 'alice', status: 'Open', kind: 'bug', createdAt: serverTimestamp(),
+    }));
+
+    const db = as('nataraj');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'support_audit_logs', 'log1'), {
+      agentId: 'nataraj', targetUserId: 'alice', actionTaken: 'resolve_ticket',
+      reason: 'Fixed', timestamp: serverTimestamp(),
+    });
+    batch.update(doc(db, 'support_tickets', 't1'), {
+      status: 'Resolved', lastSupportAuditId: 'log1', updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('blocks an agent ticket update without the audit entry', async () => {
+    await seedAgent('nataraj');
+    await seed((db) => setDoc(doc(db, 'support_tickets', 't1'), {
+      userId: 'alice', status: 'Open', kind: 'bug', createdAt: Timestamp.now(),
+    }));
+    await assertFails(updateDoc(doc(as('nataraj'), 'support_tickets', 't1'), {
+      status: 'Resolved', updatedAt: serverTimestamp(),
+    }));
+  });
+});

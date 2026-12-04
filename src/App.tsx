@@ -13,6 +13,7 @@ import { MarketplaceView } from './components/MarketplaceView';
 import { ServicesView } from './components/ServicesView';
 import { RidesView } from './components/RidesView';
 import { ProfileView } from './components/ProfileView';
+import { ShowcaseSpaceView } from './components/ShowcaseSpaceView';
 import { WorkspaceHub } from './components/WorkspaceHub';
 import { LoginView } from './components/LoginView';
 import { WorkerView } from './components/WorkerView';
@@ -33,11 +34,20 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { applyAppearanceTheme, applyFontScale, getAppearanceTheme, getFontScale } from './theme';
+import { OnboardingFlow } from './features/auth/OnboardingFlow';
+import {
+  AccountBlockedScreen,
+  AdminPanelHost,
+  isBlockedStatus,
+  useAdminStatus,
+} from './features/admin';
+import { useProfileSelfHealing } from './features/profile';
 
-type Tab = 'home' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
+type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
 const tabPaths: Record<Tab, string> = {
   home: '/home',
+  showcase: '/showcase',
   marketplace: '/marketplace',
   services: '/services',
   rides: '/rides',
@@ -47,6 +57,7 @@ const tabPaths: Record<Tab, string> = {
 
 const pathTabs: Record<string, Tab> = {
   '/home': 'home',
+  '/showcase': 'showcase',
   '/marketplace': 'marketplace',
   '/services': 'services',
   '/rides': 'rides',
@@ -78,6 +89,33 @@ function AppContent() {
       console.warn(e);
     }
   }, [navigate]);
+
+  const [previewOnboarding, setPreviewOnboarding] = useState(
+    () => new URLSearchParams(window.location.search).get('onboarding') === '1',
+  );
+
+  const [onboardingSession, setOnboardingSession] = useState<{
+    uid: string;
+    completed: boolean;
+  } | null>(null);
+
+  const currentProfileReady = !!user && !!profile && profile.uid === user.uid;
+
+  const completedThisSession =
+    onboardingSession?.uid === user?.uid &&
+    onboardingSession?.completed === true;
+
+  const needsOnboarding =
+    !!user &&
+    !user.isAnonymous &&
+    !completedThisSession &&
+    currentProfileReady &&
+    profile?.hasCompletedOnboarding === false;
+
+  const showOnboarding = previewOnboarding || needsOnboarding;
+
+  useProfileSelfHealing();
+  const { isAdmin: isAdminUser } = useAdminStatus();
 
   const [chattingWith, setChattingWith] = useState<{ id: string; name: string } | null>(null);
   const [toastNotification, setToastNotification] = useState<NotificationItem | null>(null);
@@ -145,6 +183,8 @@ function AppContent() {
 
   // Handle tour popup trigger for first-time logged in OR guest users
   useEffect(() => {
+    // Don't pop the tour over the onboarding flow.
+    if (showOnboarding) return;
     const tourUserId = user?.uid || 'guest_user';
     const isCompleted = localStorage.getItem(`urbanNet_tour_completed_${tourUserId}`) === 'true';
     const forceAlways = localStorage.getItem('konnects_auto_tour_on_start') === 'true';
@@ -153,7 +193,7 @@ function AppContent() {
       const handle = setTimeout(() => setShowGuidedTour(true), 1200);
       return () => clearTimeout(handle);
     }
-  }, [user]);
+  }, [user, showOnboarding]);
 
   const [isLowBattery, setIsLowBattery] = useState(false);
 
@@ -264,6 +304,50 @@ function AppContent() {
   if (!user) {
     return <LoginView />;
   }
+  if (isBlockedStatus(profile?.moderationStatus) && !isAdminUser) {
+    return (
+      <AccountBlockedScreen
+        status={profile?.moderationStatus}
+        reason={profile?.moderationNotes}
+      />
+    );
+  }
+  if (showOnboarding) {
+    if (!profile || profile.uid !== user.uid) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6 text-slate-900 dark:bg-slate-950 dark:text-white">
+          <p role="status">
+            Waiting for your profile. If this continues, check your connection
+            and refresh.
+          </p>
+        </main>
+      );
+    }
+
+    return (
+      <OnboardingFlow
+        key={user.uid}
+        initialChoices={{
+          role: profile.onboardingRole,
+          neighborhoodName: profile.neighborhood?.name,
+          radiusKm: profile.neighborhood?.radiusKm,
+        }}
+        onComplete={() => {
+          setOnboardingSession({
+            uid: user.uid,
+            completed: true,
+          });
+
+          const url = new URL(window.location.href);
+          url.searchParams.delete('onboarding');
+          window.history.replaceState(window.history.state, '', url);
+
+          setActiveTab('profile');
+          setPreviewOnboarding(false);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10">
@@ -289,6 +373,10 @@ function AppContent() {
                 ? <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab="home" />
                 : <HomeView onNavigateReferral={() => setActiveTab('profile')} />}
             />
+            <Route
+              path="/showcase"
+              element={<ShowcaseSpaceView onChat={(id, name) => setChattingWith({ id, name })} />}
+            />
             <Route path="/marketplace" element={<MarketplaceView />} />
             <Route
               path="/services"
@@ -303,11 +391,11 @@ function AppContent() {
           </Routes>
         </motion.div>
       </AnimatePresence>
-      
       <GeminiAssistant />
       <GlobalVoiceCommand />
       <DeveloperHUD />
       <ConflictResolutionModal />
+      <AdminPanelHost />
 
       {/* Floating Report Issue Trigger */}
       <div className="fixed right-6 bottom-40 z-[45]">

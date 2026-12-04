@@ -4,10 +4,17 @@
  */
 
 export type WorkerType = 'plumber' | 'mechanic' | 'doctor' | 'electrician' | 'cleaner' | 'cab_owner' | 'security' | 'other';
-export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'in_progress';
+export type VerificationStatus = 'unverified' | 'pending' | 'verified' | 'rejected' | 'in_progress';
 export type ItemStatus = 'available' | 'sold' | 'deleted' | 'pending_pickup' | 'delivered';
 export type ItemCondition = 'new' | 'used_good' | 'used_fair' | 'parts';
 export type ServiceStatus = 'requested' | 'accepted' | 'completed' | 'cancelled';
+
+export interface ContactPreferences {
+  preferredMethod: "email" | "sms" | "both";
+  serviceUpdates: boolean;
+  communityUpdates: boolean;
+  productNews: boolean;
+}
 
 export interface UserProfile {
   uid: string;
@@ -67,6 +74,26 @@ export interface UserProfile {
   loginCount?: number;
   updatedAt?: any;
   moderationState?: 'Warning' | 'Temporary Block' | 'Permanent Block' | 'Active';
+  /** Profile picture download URL (Firebase Storage: profile_pictures/{uid}) */
+  photoURL?: string;
+  displayName?: string;
+  /** True once the user has finished or skipped the guided tour (synced across devices) */
+  hasCompletedTour?: boolean;
+  /** User's chosen intent; does not grant provider verification. */
+  onboardingRole?: 'service_provider' | 'community_member';
+
+  /** Preferred neighborhood, separate from live GPS location. */
+  neighborhood?: {
+    name: string;
+    radiusKm: number;
+  };
+
+  /** Set only after onboarding choices are successfully saved. */
+  hasCompletedOnboarding?: boolean;
+  /** Set by admins: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked' */
+  moderationStatus?: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked';
+  moderationNotes?: string;
+  contactPreferences?: ContactPreferences;
   createdAt: any;
 }
 

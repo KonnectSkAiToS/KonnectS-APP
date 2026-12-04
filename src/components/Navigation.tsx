@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, Store, Wrench, CarFront, UserRound, ShieldCheck, CircleAlert, Cloud, ChevronDown } from 'lucide-react';
+import { Home, Store, Wrench, CarFront, UserRound, ShieldCheck, CircleAlert, Cloud, ChevronDown, Film, Briefcase } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { Language } from '../contexts/LanguageContext';
@@ -13,7 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
-type Tab = 'home' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
+type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
 interface NavigationProps {
   activeTab: Tab;
@@ -49,7 +49,9 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     window.addEventListener('offline', handleOffline);
     window.addEventListener('sw_sync_started', handleCustomSync);
     window.addEventListener('supabase-sync-updated', handleHybridSync);
-    if (!navigator.onLine) setSyncStatus('offline');
+    if (!navigator.onLine) {
+      Promise.resolve().then(() => setSyncStatus('offline'));
+    }
 
     return () => {
       window.removeEventListener('online', handleOnline);
@@ -121,7 +123,12 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   };
 
   const tabs: { id: Tab; icon: typeof Home; label: string }[] = [
-    { id: 'home', icon: Home, label: t('nav.home') },
+    {
+      id: 'home',
+      icon: profile?.isWorkerMode ? Briefcase : Home,
+      label: profile?.isWorkerMode ? 'Worker Pro' : t('nav.home'),
+    },
+    { id: 'showcase', icon: Film, label: 'Showcase' },
     { id: 'marketplace', icon: Store, label: t('nav.marketplace') },
     { id: 'services', icon: Wrench, label: t('nav.services') },
     { id: 'rides', icon: CarFront, label: t('nav.rides') },
@@ -203,7 +210,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
           }`
           : `relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors ${
             isActive ? 'text-brand' : 'text-slate-400'
-          }`}
+          } min-h-[44px] min-w-[44px] touch-manipulation`}
         id={`nav-${variant}-btn-${tab.id}`}
       >
         <Icon size={isDesktop ? 18 : 21} strokeWidth={isActive ? 2.5 : 2} />
@@ -276,7 +283,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         </div>
       </nav>
 
-      <nav aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
+      <nav role="navigation" aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
         <div className="relative mx-auto flex h-[4.5rem] max-w-xl items-center px-2">
           <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
             {renderSyncIndicator()}

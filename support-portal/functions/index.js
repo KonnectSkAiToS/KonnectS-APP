@@ -1,7 +1,9 @@
 // `cd functions && npm i firebase-functions firebase-admin`, then `firebase deploy --only functions`
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin'); admin.initializeApp();
-const db = admin.firestore(), opts = { region: 'europe-west2' };
+const { getFirestore } = require('firebase-admin/firestore');
+// admin.firestore() takes an app, not a database ID. getFirestore() is how you reach a named database.
+const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3'), opts = { region: 'europe-west2' };
 
 async function isSuperAdmin(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');

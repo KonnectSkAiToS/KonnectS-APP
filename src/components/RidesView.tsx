@@ -15,6 +15,7 @@ import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { logSyncEvent } from '../services/dbSyncService';
+import { ListSkeleton } from './ui';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -1159,20 +1160,7 @@ export function RidesView() {
 
               <div className="space-y-2.5">
                 {loading ? (
-                  <div className="space-y-2.5">
-                    {[1, 2, 3].map((val) => (
-                      <div key={val} className="p-4 bg-white rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between animate-pulse">
-                        <div className="flex items-center space-x-3.5">
-                          <div className="w-11 h-11 bg-slate-100 rounded-2xl shrink-0" />
-                          <div className="space-y-2">
-                            <div className="h-3 bg-slate-100 rounded-full w-24" />
-                            <div className="h-2.5 bg-slate-50 rounded-full w-14" />
-                          </div>
-                        </div>
-                        <div className="h-6 bg-slate-100 rounded-lg w-10 shrink-0" />
-                      </div>
-                    ))}
-                  </div>
+                  <ListSkeleton count={3} />
                 ) : (
                   sortedDrivers.map((driver) => (
                     <div 
