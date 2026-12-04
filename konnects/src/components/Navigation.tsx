@@ -21,7 +21,7 @@ interface NavigationProps {
 
 export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { t } = useLanguage();
-  const { profile } = useAuth();
+  const { profile, requireAccount } = useAuth();
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
   
   // Real-time Cloud Sync & SOS long press states
@@ -104,6 +104,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   };
 
   const sendSosToFirestore = async (lat: number, lng: number) => {
+    if (!requireAccount()) return;
     try {
       await addDoc(collection(db, 'safety_alerts'), {
         userId: profile?.uid || 'anonymous',

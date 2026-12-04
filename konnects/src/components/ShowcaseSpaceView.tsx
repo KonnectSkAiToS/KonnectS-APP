@@ -53,7 +53,7 @@ const generateUniqueId = (prefix: string): string => {
 const getCurrentIsoString = (): string => new Date().toISOString();
 
 export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSpaceViewProps) {
-  const { profile } = useAuth();
+  const { profile, requireAccount } = useAuth();
   
   // The primary 3 spaces requested by user
   const [activeSpace, setActiveSpace] = useState<'reels' | 'pics' | 'posts'>(initialSpace);
@@ -568,6 +568,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Submit Handler
   const handlePublish = async (e: React.FormEvent) => {
+    if (!requireAccount()) return;
     e.preventDefault();
     if (!titleInput.trim()) {
       setErrorMsg('Please enter a title');

@@ -10,7 +10,7 @@ interface QuickSOSProps {
 }
 
 export function QuickSOS({ compact = false }: QuickSOSProps) {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [sosName, setSosName] = useState(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem('konnects_sos_name') || '';
@@ -54,6 +54,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
 
   // Start Panic Button countdown sequence
   const triggerPanic = useCallback(() => {
+    if (!requireAccount()) return;
     if (!isConfigured) {
       setShowConfigModal(true);
       return;

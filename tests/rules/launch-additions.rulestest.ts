@@ -254,3 +254,73 @@ describe('support portal access', () => {
     }));
   });
 });
+
+// ================= GUEST (ANONYMOUS) BROWSING =================
+// Guests use Firebase Anonymous Auth: they may READ public surfaces but
+// every write requires a real, non-anonymous account (isRealUser()).
+describe('guest browsing (anonymous auth)', () => {
+  const asGuest = (uid = 'guest1') =>
+    env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+
+  it('lets a guest read marketplace items and the worker directory', async () => {
+    await seed((db) => setDoc(doc(db, 'items', 'item1'), {
+      sellerId: 'alice', title: 'Bike', price: 50, isFree: false,
+      status: 'available', createdAt: Timestamp.now(),
+    }));
+    await seed((db) => setDoc(doc(db, 'public_profiles', 'alice'), {
+      uid: 'alice', username: 'alice', displayName: 'Alice',
+    }));
+    await assertSucceeds(getDoc(doc(asGuest(), 'items', 'item1')));
+    await assertSucceeds(getDocs(collection(asGuest(), 'public_profiles')));
+  });
+
+  it('blocks a guest from creating a profile', async () => {
+    await assertFails(setDoc(doc(asGuest(), 'users', 'guest1'), {
+      uid: 'guest1', email: 'guest1@example.com', username: 'guest1',
+      rewardsPoints: 0, carbonSavingsKg: 0, earnedBadges: [],
+      referralCode: 'GST123', isWorker: false,
+      hasCompletedOnboarding: false, createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('blocks a guest from creating a listing even with a seeded profile', async () => {
+    await seedUser('guest1');
+    await assertFails(addDoc(collection(asGuest(), 'items'), {
+      sellerId: 'guest1', title: 'Guest bike', price: 10, isFree: false,
+      status: 'available', createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('blocks guest offers, chats, bookings, SOS, reviews and tickets', async () => {
+    await seedUser('guest1');
+    await assertFails(addDoc(collection(asGuest(), 'offers'), {
+      buyerId: 'guest1', sellerId: 'alice', itemId: 'item1', amount: 5,
+      status: 'pending', createdAt: serverTimestamp(),
+    }));
+    await assertFails(addDoc(collection(asGuest(), 'chats'), {
+      senderId: 'guest1', recipientId: 'alice', text: 'hi',
+      timestamp: serverTimestamp(),
+    }));
+    await assertFails(addDoc(collection(asGuest(), 'bookings'), {
+      customerId: 'guest1', serviceType: 'cleaner', status: 'pending',
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(addDoc(collection(asGuest(), 'sos_alerts'), {
+      userId: 'guest1', status: 'active', createdAt: serverTimestamp(),
+    }));
+    await assertFails(addDoc(collection(asGuest(), 'reviews'), {
+      userId: 'guest1', providerId: 'alice', rating: 5, comment: 'great',
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(addDoc(collection(asGuest(), 'support_tickets'), {
+      userId: 'guest1', status: 'Open', kind: 'bug', createdAt: serverTimestamp(),
+    }));
+  });
+
+  it('blocks a guest from liking a reel', async () => {
+    await seed((db) => setDoc(doc(db, 'worker_reels', 'reel1'), {
+      workerId: 'alice', likesCount: 3, createdAt: Timestamp.now(),
+    }));
+    await assertFails(updateDoc(doc(asGuest(), 'worker_reels', 'reel1'), { likesCount: 4 }));
+  });
+});

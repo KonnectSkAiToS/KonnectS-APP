@@ -92,7 +92,7 @@ const SEEDED_PROFESSIONALS = [
 ];
 
 export function ServicesView({ onChat }: { onChat: (id: string, name: string) => void }) {
-  const { user } = useAuth();
+  const { user, requireAccount } = useAuth();
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'booking' | 'success'>('idle');
   const [selectedService, setSelectedService] = useState<{name: string, price: number, proName?: string, proId?: string} | null>(null);
   const [loading, setLoading] = useState(true);
@@ -552,6 +552,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   };
 
   const handleConfirmVoiceBooking = async () => {
+    if (!requireAccount()) return;
     if (!voiceParsedBooking || !user?.uid) return;
     setBookingStatus('booking');
     
@@ -632,6 +633,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isMapPicking, setIsMapPicking] = useState<'pickup' | 'dropoff' | null>(null);
 
   const handleBookNow = async () => {
+    if (!requireAccount()) return;
     if (!user?.uid || !selectedService) return;
     setBookingStatus('booking');
     

@@ -56,7 +56,7 @@ export function MarketplaceItemCard({
   const [currentImg, setCurrentImg] = useState(0);
   const images = item.images && item.images.length > 0 ? item.images : [null];
 
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [isHovered, setIsHovered] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
 
@@ -255,7 +255,7 @@ export function MarketplaceItemCard({
   }, [user?.uid, item.id]);
 
   const saveCurrentArPlacement = async (customScale = arScale, customRotate = arRotate, customOffset = arDragOffset) => {
-    if (!user?.uid) return;
+    if (!user?.uid || !requireAccount()) return;
     const docId = `${user.uid}_${item.id}`;
     const pathForWrite = 'ar_library';
     try {
@@ -274,7 +274,7 @@ export function MarketplaceItemCard({
   };
 
   const toggleSaveToArLibrary = async () => {
-    if (!user?.uid) return;
+    if (!user?.uid || !requireAccount()) return;
     const docId = `${user.uid}_${item.id}`;
     const pathForWrite = 'ar_library';
     try {

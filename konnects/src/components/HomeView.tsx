@@ -33,7 +33,7 @@ const tipIconsMap: Record<string, any> = {
 };
 
 export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => void }) {
-  const { profile, toggleWorkerMode: authToggleWorkerMode } = useAuth();
+  const { profile, toggleWorkerMode: authToggleWorkerMode, requireAccount } = useAuth();
   const [proTips, setProTips] = useState<any[]>([]);
   const [loadingTips, setLoadingTips] = useState(true);
   const [safetyAlerts, setSafetyAlerts] = useState([
@@ -2546,6 +2546,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                         <button
                           type="button"
                           onClick={() => {
+                            if (!requireAccount()) return;
                             haptics.heavy();
                             const current = localStorage.getItem('user_local_assists_count') ? Number(localStorage.getItem('user_local_assists_count')) : 16;
                             const newVal = current + 1;

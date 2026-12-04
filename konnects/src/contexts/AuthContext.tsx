@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
@@ -259,6 +259,16 @@ interface AuthContextType {
   emailSignUp: (data: Partial<UserProfile>, pass: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
+  // Guest browsing: anonymous session that can view everything public but
+  // must complete a real sign-in before any action (create, chat, book...).
+  isGuest: boolean;
+  enterGuestMode: () => Promise<void>;
+  requireAccount: () => boolean;
+  signInPromptOpen: boolean;
+  dismissSignInPrompt: () => void;
+  authEntryMode: 'signup' | 'login' | null;
+  openAuth: (mode: 'signup' | 'login') => void;
+  closeAuth: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -269,6 +279,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const signingUpRef = useRef(false);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
+  const [signInPromptOpen, setSignInPromptOpen] = useState(false);
+  const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
+
+  const isGuest = Boolean(user?.isAnonymous);
+
+  // Guest browsing: an anonymous Firebase session. Guests can view all
+  // public surfaces (the rules allow anonymous reads) but every action
+  // routes through requireAccount() and prompts for a real sign-in.
+  const enterGuestMode = async () => {
+    try {
+      await signInAnonymously(auth);
+    } catch (err: any) {
+      if (err?.code === 'auth/operation-not-allowed') {
+        throw new Error('Guest browsing is not switched on yet. Please create an account or log in.');
+      }
+      throw err;
+    }
+  };
+
+  const requireAccount = (): boolean => {
+    if (user && !user.isAnonymous) return true;
+    setSignInPromptOpen(true);
+    return false;
+  };
+
+  const dismissSignInPrompt = () => setSignInPromptOpen(false);
+
+  const openAuth = (mode: 'signup' | 'login') => {
+    setSignInPromptOpen(false);
+    setAuthEntryMode(mode);
+  };
+
+  const closeAuth = () => setAuthEntryMode(null);
+
+  // Once a real (non-anonymous) account signs in, close any auth overlay.
+  useEffect(() => {
+    if (user && !user.isAnonymous) {
+      setAuthEntryMode(null);
+      setSignInPromptOpen(false);
+    }
+  }, [user]);
 
   // Sync profile details to Supabase upon any local update or change
   useEffect(() => {
@@ -279,7 +330,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Handle seamless dual auth session registration and automatic cache migration
   useEffect(() => {
-    if (user) {
+    if (user && !user.isAnonymous) {
       ensureDualAuthSession(user.email || '', user.uid);
       migrateLocalCacheToSupabase(user.uid);
     }
@@ -299,7 +350,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const docSnap = await getDoc(docRef);
             
-            if (!docSnap.exists() && !signingUpRef.current) {
+            if (!docSnap.exists() && !signingUpRef.current && !user.isAnonymous) {
               try {
                 const emailKey = (user.email || '').toLowerCase().trim();
                 // Demo personas only exist in development / when explicitly enabled.
@@ -439,6 +490,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleWorkerMode = async () => {
+    if (!requireAccount()) return;
     const currentMode = !!profile?.isWorkerMode;
     const nextMode = !currentMode;
     await updateProfile({
@@ -667,7 +719,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, logout }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
     </AuthContext.Provider>
   );

@@ -69,9 +69,9 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
 
 type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'verify-account' | 'otp-verification';
 
-export function LoginView() {
-  const { user, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword } = useAuth();
-  const [mode, setMode] = useState<AuthMode>('gateway');
+export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | 'login'; onClose?: () => void } = {}) {
+  const { user, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode } = useAuth();
+  const [mode, setMode] = useState<AuthMode>(initialMode ?? 'gateway');
   const [showPass, setShowPass] = useState(false);
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
@@ -447,6 +447,15 @@ export function LoginView() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6">
+      {onClose && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="mb-4 self-start rounded-xl bg-white px-4 py-2 text-[11px] font-extrabold uppercase tracking-widest text-slate-600 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+        >
+          ← Back to browsing
+        </button>
+      )}
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -475,7 +484,6 @@ export function LoginView() {
               </div>
 
               <div className="space-y-4">
-                {SHOW_SIMULATED_LOGIN && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -483,9 +491,9 @@ export function LoginView() {
                     setLoading(true);
                     setError(null);
                     try {
-                      await simulateOAuthSignIn('guest');
+                      await enterGuestMode();
                     } catch (err: any) {
-                      setError(err.message || 'Failed to enter demo mode');
+                      setError(err.message || 'Failed to enter guest mode');
                     } finally {
                       setLoading(false);
                     }
@@ -499,12 +507,11 @@ export function LoginView() {
                     </div>
                     <div>
                       <p className="font-black text-xs uppercase tracking-wider text-white">Explore Home Screen as Guest</p>
-                      <p className="text-[10px] text-emerald-100 font-bold">Instant demo access — no password needed</p>
+                      <p className="text-[10px] text-emerald-100 font-bold">Browse everything — sign in when you want to act</p>
                     </div>
                   </div>
                   <span className="text-lg font-black text-white group-hover:translate-x-1 transition-transform">→</span>
                 </button>
-                )}
 
                 <button
                   type="button"

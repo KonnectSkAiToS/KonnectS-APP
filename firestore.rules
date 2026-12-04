@@ -9,6 +9,16 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
+    // Guest browsing uses Firebase Anonymous Auth: anonymous sessions may
+    // READ public surfaces (every isSignedIn() read below includes them)
+    // but every write/action requires a real, non-anonymous account.
+    function isAnonymousUser() {
+      return isSignedIn() &&
+             request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function isRealUser() {
+      return isSignedIn() && !isAnonymousUser();
+    }
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
@@ -129,6 +139,7 @@ service cloud.firestore {
                  data.neighborhood.radiusKm <= 50
                )) &&
                (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
+               (!('requiresEmailVerification' in data) || data.requiresEmailVerification is bool) &&
                (!('hasCompletedOnboarding' in data) ||
                  data.hasCompletedOnboarding == false ||
                  data.keys().hasAll(['onboardingRole', 'neighborhood']));
@@ -144,7 +155,8 @@ service cloud.firestore {
           'mobileNumber', 'dateOfBirth', 'gender', 'avatarUrl',
           'rewardsPoints', 'referralCode', 'carbonSavingsKg', 'earnedBadges',
           'loginCount', 'createdAt', 'appLanguage', 'darkMode',
-          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
+          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
+          'requiresEmailVerification'
         ]);
       }
 
@@ -179,14 +191,14 @@ service cloud.firestore {
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin();
 
-      allow create: if isOwner(userId) &&
+      allow create: if isRealUser() && isOwner(userId) &&
                     isValidUser(incoming()) &&
                     isAllowedCreateKeys(incoming()) &&
                     mobileNumberIsAcceptable() &&
                     incoming().createdAt == request.time &&
                     incoming().get('rewardsPoints', 0) <= 100;
 
-      allow update: if (
+      allow update: if isRealUser() && (
         isOwner(userId) &&
         changed().hasOnly([
           'username', 'firstName', 'lastName', 'fullName', 'mobileNumber', 'avatarUrl',
@@ -230,7 +242,7 @@ service cloud.firestore {
                key.size() <= 300;
       }
       // Create a new key, or re-write one you already own. You can never take over someone else's key.
-      allow create: if isSignedIn() && isValidIndexEntry(incoming());
+      allow create: if isRealUser() && isValidIndexEntry(incoming());
       allow update: if isOwner(existing().uid) && isValidIndexEntry(incoming());
       allow delete: if isOwner(existing().uid);
     }
@@ -262,7 +274,7 @@ service cloud.firestore {
 
       allow get: if isSignedIn();
       allow list: if isSignedIn() && request.query.limit <= 100;
-      allow create, update: if isOwner(userId) && isValidPublicProfile(incoming());
+      allow create, update: if isRealUser() && isOwner(userId) && isValidPublicProfile(incoming());
       allow delete: if isOwner(userId);
     }
 
@@ -282,7 +294,7 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && notBlocked() && isValidItem(incoming()) && incoming().createdAt == request.time;
+      allow create: if isRealUser() && notBlocked() && isValidItem(incoming()) && incoming().createdAt == request.time;
       // Only the seller may update, only whitelisted fields, always re-validated.
       allow update: if (
                       isOwner(existing().sellerId) &&
@@ -311,7 +323,7 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && (isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId));
-      allow create: if isSignedIn() && notBlocked() &&
+      allow create: if isRealUser() && notBlocked() &&
                     incoming().buyerId == request.auth.uid &&
                     incoming().sellerId != request.auth.uid &&
                     isValidOffer(incoming()) &&
@@ -342,7 +354,7 @@ service cloud.firestore {
         resource.data.senderId == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
       );
-      allow create: if isSignedIn() && isValidMessage(incoming()) && incoming().timestamp == request.time;
+      allow create: if isRealUser() && isValidMessage(incoming()) && incoming().timestamp == request.time;
     }
 
     // ---------- 4. Bookings ----------
@@ -363,12 +375,12 @@ service cloud.firestore {
                      isOwner(resource.data.get('workerId', '')) ||
                      isWorkerUser();
 
-      allow create: if isSignedIn() && notBlocked() &&
+      allow create: if isRealUser() && notBlocked() &&
                     incoming().customerId == request.auth.uid &&
                     isValidBooking(incoming()) &&
                     incoming().createdAt == request.time;
 
-      allow update: if isSignedIn() &&
+      allow update: if isRealUser() &&
                     isValidBooking(incoming()) &&
                     incoming().customerId == existing().customerId &&
                     (
@@ -405,8 +417,8 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && isValidArSnapshot(incoming()) && incoming().timestamp == request.time;
-      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isRealUser() && isValidArSnapshot(incoming()) && incoming().timestamp == request.time;
+      allow delete: if isRealUser() && existing().userId == request.auth.uid;
     }
 
     // ---------- 6. AR library placements ----------
@@ -423,15 +435,15 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && isValidArLibraryPlacement(incoming()) && incoming().savedAt == request.time;
-      allow update: if isSignedIn() && existing().userId == request.auth.uid && isValidArLibraryPlacement(incoming()) && incoming().savedAt == request.time;
-      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isRealUser() && isValidArLibraryPlacement(incoming()) && incoming().savedAt == request.time;
+      allow update: if isRealUser() && existing().userId == request.auth.uid && isValidArLibraryPlacement(incoming()) && incoming().savedAt == request.time;
+      allow delete: if isRealUser() && existing().userId == request.auth.uid;
     }
 
     // ---------- 7. SOS alerts ----------
     // Must be signed in and tied to the caller's own uid (no anonymous spam).
     match /sos_alerts/{alertId} {
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().userId == request.auth.uid &&
                     incoming().keys().size() <= 20;
       allow read: if isOwner(resource.data.userId) || isAdmin();
@@ -441,7 +453,7 @@ service cloud.firestore {
     // ---------- 8. Reviews ----------
     match /reviews/{reviewId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().userId == request.auth.uid &&
                     incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
                     incoming().comment is string && incoming().comment.size() <= 1000 &&
@@ -461,27 +473,27 @@ service cloud.firestore {
     // ---------- 10. Contractor CRM (private to the contractor) ----------
     match /contractor_crm/{crmId} {
       allow read, delete: if isOwner(resource.data.contractorId);
-      allow create: if isSignedIn() && incoming().contractorId == request.auth.uid;
+      allow create: if isRealUser() && incoming().contractorId == request.auth.uid;
       allow update: if isOwner(existing().contractorId) && incoming().contractorId == existing().contractorId;
     }
 
     // ---------- 12. HMRC logs (private to the worker) ----------
     match /hmrc_logs/{logId} {
       allow read, delete: if isOwner(resource.data.workerId);
-      allow create: if isSignedIn() && incoming().workerId == request.auth.uid;
+      allow create: if isRealUser() && incoming().workerId == request.auth.uid;
       allow update: if isOwner(existing().workerId) && incoming().workerId == existing().workerId;
     }
 
     // ---------- 14. Discussions ----------
     match /discussions/{discussionId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().authorId == request.auth.uid &&
                     incoming().title is string && incoming().title.size() <= 200 &&
                     incoming().content is string && incoming().content.size() <= 5000 &&
                     incoming().createdAt == request.time;
       // Anyone signed in may add ONE reply or ONE reaction at a time; nothing else.
-      allow update: if isSignedIn() &&
+      allow update: if isRealUser() &&
                     changed().hasOnly(['replies', 'reactions']) &&
                     (!changed().hasAny(['reactions']) ||
                       (incoming().reactions is number && incoming().reactions - existing().get('reactions', 0) <= 1 && incoming().reactions >= 0)) &&
@@ -493,7 +505,7 @@ service cloud.firestore {
     // ---------- 15. Safety alerts ----------
     match /safety_alerts/{alertId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     (!('userId' in incoming()) || incoming().userId == request.auth.uid);
       allow update, delete: if isAdmin();
     }
@@ -501,9 +513,9 @@ service cloud.firestore {
     // ---------- 16. Community pulse ----------
     match /community_pulse/{pulseId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn();
+      allow create: if isRealUser();
       // Support (+1) and RSVP (add/remove one entry) only.
-      allow update: if isSignedIn() &&
+      allow update: if isRealUser() &&
                     changed().hasOnly(['supportersCount', 'rsvpedUsers']) &&
                     (!changed().hasAny(['supportersCount']) ||
                       (incoming().supportersCount is number && incoming().supportersCount - existing().get('supportersCount', 0) == 1)) &&
@@ -517,7 +529,7 @@ service cloud.firestore {
     // ---------- 17. Community chats ----------
     match /community_chats/{chatId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().senderId == request.auth.uid &&
                     incoming().text is string && incoming().text.size() <= 1000 &&
                     incoming().timestamp == request.time;
@@ -526,7 +538,7 @@ service cloud.firestore {
 
     // ---------- 18. Feedback (write-only for users, readable by admins) ----------
     match /feedback/{feedbackId} {
-      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      allow create: if isRealUser() && incoming().userId == request.auth.uid;
       allow read: if isAdmin();
       allow update: if isAdmin() && changed().hasOnly(['status', 'resolvedBy', 'updatedAt']);
       allow delete: if false;
@@ -534,7 +546,7 @@ service cloud.firestore {
 
     // ---------- 19. Audit logs (append-only, admin-readable) ----------
     match /audit_logs/{logId} {
-      allow create: if isSignedIn();
+      allow create: if isRealUser();
       allow read: if isAdmin();
       allow update, delete: if false;
     }
@@ -548,7 +560,7 @@ service cloud.firestore {
     // ---------- 22. Volunteer hours (owner logs, admin approves) ----------
     match /volunteer_hours/{entryId} {
       allow read: if isOwner(resource.data.userId) || isAdmin();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().keys().hasOnly(['userId', 'charityName', 'hours', 'note', 'status', 'createdAt']) &&
                     incoming().userId == request.auth.uid &&
                     incoming().charityName is string && incoming().charityName.size() <= 200 &&
@@ -579,7 +591,7 @@ service cloud.firestore {
     // panel logs actions); only admins may read. Appending must stay open
     // to non-admins or the worker reel-publish log write fails.
     match /activity_logs/{logId} {
-      allow create: if isSignedIn();
+      allow create: if isRealUser();
       allow read: if isAdmin();
       allow update, delete: if false;
     }
@@ -590,14 +602,14 @@ service cloud.firestore {
     // add or remove exactly one like on a reel.
     match /worker_reels/{reelId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time &&
                     (!('title' in incoming()) || incoming().title is string) &&
                     (!('description' in incoming()) || incoming().description is string);
       allow update: if (isOwner(resource.data.workerId) &&
                     changed().hasOnly(['title', 'description', 'mediaUrl', 'thumbnailUrl', 'beforeImageUrl', 'afterImageUrl', 'location', 'durationMinutes', 'clientSavings', 'toolsUsed', 'tags', 'viewsCount', 'likesCount', 'bookmarksCount', 'tradeCategory', 'mediaType', 'updatedAt'])) ||
-                    (isSignedIn() && changed().hasOnly(['likesCount']) &&
+                    (isRealUser() && changed().hasOnly(['likesCount']) &&
                      incoming().likesCount is number &&
                      (incoming().likesCount - existing().get('likesCount', 0) == 1 ||
                       incoming().likesCount - existing().get('likesCount', 0) == -1));
@@ -606,7 +618,7 @@ service cloud.firestore {
 
     match /worker_posts/{postId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time;
       allow update: if isOwner(resource.data.workerId);
@@ -615,7 +627,7 @@ service cloud.firestore {
 
     match /work_photos/{photoId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() &&
+      allow create: if isRealUser() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time;
       allow update: if isOwner(resource.data.workerId);
@@ -659,7 +671,7 @@ service cloud.firestore {
     }
 
     match /support_tickets/{id} {
-      allow create: if isSignedIn() && incoming().userId == request.auth.uid && incoming().status == 'Open' &&
+      allow create: if isRealUser() && incoming().userId == request.auth.uid && incoming().status == 'Open' &&
         incoming().kind in ['bug', 'scam', 'dispute'] && incoming().createdAt == request.time;
       allow read: if isSupport() || isOwner(resource.data.userId);
       allow update: if isSupport() && changed().hasOnly(['status', 'assignedTo', 'updatedAt', 'lastSupportAuditId']) &&
