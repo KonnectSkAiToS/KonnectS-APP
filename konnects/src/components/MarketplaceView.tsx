@@ -54,7 +54,7 @@ import { Testimonials } from './Testimonials';
 import { LazyImage } from './LazyImage';
 
 export function MarketplaceView() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [items, setItems] = useState<MarketplaceItem[]>([]);
   const [activeFilter, setActiveFilter] = useState('all');
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -336,6 +336,7 @@ export function MarketplaceView() {
   const filters = ['all', 'food', 'clothing', 'electronics', 'furniture', 'other'];
 
   const handleCreateListing = async () => {
+    if (!requireAccount()) return;
     if (!newTitle.trim()) {
       alert("Please provide a title for what you are selling!");
       return;
@@ -893,6 +894,7 @@ export function MarketplaceView() {
   };
 
   const handleMakeOffer = async () => {
+    if (!requireAccount()) return;
     if (!offerModalItem || !user) return;
     if (!offerPrice || Number(offerPrice) <= 0) return;
 
@@ -916,6 +918,7 @@ export function MarketplaceView() {
   };
 
   const toggleSave = async (itemId: string) => {
+    if (!requireAccount()) return;
     if (!user || !profile) return;
     const isSaved = profile.savedItems?.includes(itemId);
     try {
@@ -1670,6 +1673,7 @@ export function MarketplaceView() {
 
                     <button
                       onClick={() => {
+                        if (!requireAccount()) return;
                         haptics.heavy();
                         const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
                         const shippingCostVal = shippingMethod === 'individual' 
@@ -1725,7 +1729,7 @@ export function MarketplaceView() {
                     isSaved={profile?.savedItems?.includes(item.id)}
                     onSave={() => toggleSave(item.id)}
                     onAddToCart={() => addToCart(item)}
-                    onMakeOffer={() => setOfferModalItem(item)}
+                    onMakeOffer={() => { if (requireAccount()) setOfferModalItem(item); }}
                     onUpdateStatus={(st: any) => updateStatus(item.id, st)}
                     onAddPhoto={() => handleUpdateImages(item.id)}
                     onOpenAiStudio={() => setInspectingItemForAi(item)}

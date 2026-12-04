@@ -45,7 +45,7 @@ const INITIAL_COMMUNITY_MESSAGES: Record<string, { id: string, senderId: string,
 };
 
 export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) {
-  const { user, profile } = useAuth() as any;
+  const { user, profile, requireAccount } = useAuth() as any;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversations, setConversations] = useState<any[]>([]);
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
@@ -379,6 +379,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   };
 
   const handleSend = async () => {
+    if (!requireAccount()) return;
     if (!input.trim() || !user?.uid || !activeRecipient || isSending) return;
     
     setIsSending(true);

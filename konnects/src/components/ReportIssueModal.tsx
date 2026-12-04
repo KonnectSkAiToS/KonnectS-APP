@@ -9,6 +9,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { haptics } from '../utils/haptics';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ReportIssueModalProps {
   isOpen: boolean;
@@ -25,6 +26,7 @@ interface EvidencePhoto {
 }
 
 export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModalProps) {
+  const { requireAccount } = useAuth();
   const [category, setCategory] = useState<'ui_ux' | 'database_sync' | 'performance' | 'other'>('ui_ux');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -310,6 +312,7 @@ export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModa
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
+    if (!requireAccount()) return;
     e.preventDefault();
     if (!description.trim()) {
       haptics.heavy();

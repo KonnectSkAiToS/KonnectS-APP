@@ -25,7 +25,7 @@ const DRIVER_COORDINATES: Record<string, { lat: number, lng: number }> = {
 };
 
 export function RidesView() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [offlineProgress, setOfflineProgress] = useState<number | null>(null);
   const [isOfflineMapCached, setIsOfflineMapCached] = useState(() => {
     return localStorage.getItem('konnect_map_precached') === 'true';
@@ -405,6 +405,7 @@ export function RidesView() {
 
   // Handle Finding Nearby Drivers simulation
   const handleFindDrivers = () => {
+    if (!requireAccount()) return;
     if (!destination.trim()) {
       setSearchError('Please specify a destination to find matching drivers.');
       return;
@@ -484,6 +485,7 @@ export function RidesView() {
   }, [step, selectedDriver, destination]);
 
   const handleScheduleRide = () => {
+    if (!requireAccount()) return;
     if (!pickup.trim() || !destination.trim()) {
       setSearchError('Define pickup and destination first.');
       return;

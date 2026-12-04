@@ -49,7 +49,7 @@ interface TestimonialsProps {
 }
 
 export function Testimonials({ providerId, providerName, productId, productName, onReviewAdded }: TestimonialsProps) {
-  const { profile } = useAuth();
+  const { profile, requireAccount } = useAuth();
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
@@ -106,6 +106,7 @@ export function Testimonials({ providerId, providerName, productId, productName,
   }, [fetchReviews]);
 
   const handleSubmitReview = async (e: React.FormEvent) => {
+    if (!requireAccount()) return;
     e.preventDefault();
     if (!comment.trim()) return;
 

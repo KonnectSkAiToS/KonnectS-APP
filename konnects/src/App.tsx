@@ -60,7 +60,12 @@ type Tab =
   | "workspace";
 
 function AppContent() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, isGuest, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
+
+  // Guests browse freely; opening a chat is an action and needs an account.
+  const openChat = (id: string, name: string) => {
+    if (requireAccount()) setChattingWith({ id, name });
+  };
   const [previewOnboarding, setPreviewOnboarding] = useState(
     () => new URLSearchParams(window.location.search).get("onboarding") === "1",
   );
@@ -292,7 +297,7 @@ function AppContent() {
 
   // Hook up booking & ride status update listeners and 15m schedule checker in background
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid || user.isAnonymous) return;
 
     // In battery saver mode, we disable non-critical background polling / real-time updates
     if (isLowBattery) {
@@ -463,6 +468,30 @@ function AppContent() {
     );
   }
 
+  const guestAccountCta = (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-4 p-6 text-center">
+      <h2 className="text-xl font-black tracking-tight">You're browsing as a guest</h2>
+      <p className="max-w-sm text-sm text-slate-500">
+        Create a free account to save items, chat with sellers and workers,
+        book services and manage your profile.
+      </p>
+      <div className="flex gap-3">
+        <button
+          onClick={() => openAuth("signup")}
+          className="rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
+        >
+          Create account
+        </button>
+        <button
+          onClick={() => openAuth("login")}
+          className="rounded-xl bg-slate-100 px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-slate-700 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+        >
+          Log in
+        </button>
+      </div>
+    </div>
+  );
+
   const renderView = () => {
     if (
       profile?.isWorkerMode &&
@@ -470,7 +499,7 @@ function AppContent() {
     ) {
       return (
         <WorkerView
-          onChat={(id, name) => setChattingWith({ id, name })}
+          onChat={openChat}
           activeTab={activeTab}
         />
       );
@@ -482,20 +511,22 @@ function AppContent() {
       case "showcase":
         return (
           <ShowcaseSpaceView
-            onChat={(id, name) => setChattingWith({ id, name })}
+            onChat={openChat}
           />
         );
       case "marketplace":
         return <MarketplaceView />;
       case "services":
         return (
-          <ServicesView onChat={(id, name) => setChattingWith({ id, name })} />
+          <ServicesView onChat={openChat} />
         );
       case "rides":
         return <RidesView />;
       case "profile":
+        if (isGuest) return guestAccountCta;
         return <ProfileView />;
       case "workspace":
+        if (isGuest) return guestAccountCta;
         return <WorkspaceHub />;
       default:
         return <HomeView />;
@@ -504,6 +535,19 @@ function AppContent() {
 
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10">
+      {isGuest && (
+        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+          <p className="text-[11px] font-bold leading-tight">
+            You're browsing as a guest — sign in to buy, book, chat and more.
+          </p>
+          <button
+            onClick={() => openAuth("signup")}
+            className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+          >
+            Sign in
+          </button>
+        </div>
+      )}
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab + (profile?.isWorkerMode ? "-worker" : "-customer")}
@@ -524,6 +568,46 @@ function AppContent() {
       <ConflictResolutionModal />
       <MobileNumberGate />
       <AdminPanelHost />
+
+      {/* Guest action gate: browsing is free, actions need an account */}
+      {signInPromptOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Sign in to continue">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <h2 className="text-lg font-black tracking-tight text-slate-900">Create a free account to continue</h2>
+            <p className="text-sm text-slate-500">
+              You're browsing as a guest. Sign in to buy, sell, book services,
+              chat and save your favourites.
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={() => openAuth("signup")}
+                className="w-full rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Create account
+              </button>
+              <button
+                onClick={() => openAuth("login")}
+                className="w-full rounded-xl bg-slate-100 px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-slate-700 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Log in
+              </button>
+              <button
+                onClick={dismissSignInPrompt}
+                className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
+              >
+                Keep browsing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full sign-in / sign-up overlay for guests completing an account */}
+      {authEntryMode && (
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg">
+          <LoginView initialMode={authEntryMode} onClose={closeAuth} />
+        </div>
+      )}
 
       {/* Floating Report Issue Trigger */}
       <div className="fixed right-6 bottom-40 z-45">

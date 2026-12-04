@@ -8,8 +8,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Send, X, User, Sparkles } from 'lucide-react';
 import { askAI } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
+import { useAuth } from '../contexts/AuthContext';
 
 export function GeminiAssistant() {
+  const { requireAccount } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [showScheduler, setShowScheduler] = useState(false);
   const [messages, setMessages] = useState<{ role: 'ai' | 'user'; text: string }[]>([
@@ -57,6 +59,7 @@ export function GeminiAssistant() {
   }, [messages, isTyping]);
 
   const handleSend = async () => {
+    if (!requireAccount()) return;
     if (!input.trim()) return;
     
     const userMsg = input.trim();
