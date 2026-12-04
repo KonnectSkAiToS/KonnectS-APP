@@ -3,17 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { Navigation } from './components/Navigation';
-import { Sidebar } from './components/layout/Sidebar';
-import { DesktopHeader } from './components/layout/DesktopHeader';
 import { HomeView } from './components/HomeView';
 import { MarketplaceView } from './components/MarketplaceView';
 import { ServicesView } from './components/ServicesView';
 import { RidesView } from './components/RidesView';
 import { ProfileView } from './components/ProfileView';
+import { ShowcaseSpaceView } from './components/ShowcaseSpaceView';
 import { WorkspaceHub } from './components/WorkspaceHub';
 import { LoginView } from './components/LoginView';
 import { WorkerView } from './components/WorkerView';
@@ -33,7 +33,7 @@ import { initBackgroundSync } from './services/backgroundSyncManager';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from './lib/firebase';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ShowcaseSpaceView } from './components/ShowcaseSpaceView';
+import { applyAppearanceTheme, applyFontScale, getAppearanceTheme, getFontScale } from './theme';
 import { OnboardingFlow } from './features/auth/OnboardingFlow';
 import {
   AccountBlockedScreen,
@@ -45,8 +45,51 @@ import { useProfileSelfHealing } from './features/profile';
 
 type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
+const tabPaths: Record<Tab, string> = {
+  home: '/home',
+  showcase: '/showcase',
+  marketplace: '/marketplace',
+  services: '/services',
+  rides: '/rides',
+  profile: '/profile',
+  workspace: '/workspace',
+};
+
+const pathTabs: Record<string, Tab> = {
+  '/home': 'home',
+  '/showcase': 'showcase',
+  '/marketplace': 'marketplace',
+  '/services': 'services',
+  '/rides': 'rides',
+  '/profile': 'profile',
+  '/workspace': 'workspace',
+};
+
+function getPreferredHomePath() {
+  try {
+    const savedTab = localStorage.getItem('user_default_home_tab') || localStorage.getItem('urbanNet_default_tab');
+    const savedPath = Object.entries(tabPaths).find(([tab]) => tab === savedTab)?.[1];
+    if (savedPath) return savedPath;
+  } catch (error) {
+    console.warn(error);
+  }
+  return tabPaths.home;
+}
+
 function AppContent() {
   const { user, profile, loading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab = pathTabs[location.pathname.replace(/\/+$/, '') || '/'] || 'home';
+  const setActiveTab = useCallback((tab: Tab) => {
+    navigate(tabPaths[tab]);
+    try {
+      localStorage.setItem('user_default_home_tab', tab);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, [navigate]);
+
   const [previewOnboarding, setPreviewOnboarding] = useState(
     () => new URLSearchParams(window.location.search).get('onboarding') === '1',
   );
@@ -73,26 +116,6 @@ function AppContent() {
 
   useProfileSelfHealing();
   const { isAdmin: isAdminUser } = useAdminStatus();
-  const [activeTab, setActiveTabState] = useState<Tab>(() => {
-    try {
-      const saved = localStorage.getItem('user_default_home_tab') || localStorage.getItem('urbanNet_default_tab');
-      if (saved && ['home', 'showcase', 'marketplace', 'services', 'rides', 'profile', 'workspace'].includes(saved)) {
-        return saved as Tab;
-      }
-    } catch (e) {
-      console.warn(e);
-    }
-    return 'home';
-  });
-
-  const setActiveTab = (tab: Tab) => {
-    setActiveTabState(tab);
-    try {
-      localStorage.setItem('user_default_home_tab', tab);
-    } catch (e) {
-      console.warn(e);
-    }
-  };
 
   const [chattingWith, setChattingWith] = useState<{ id: string; name: string } | null>(null);
   const [toastNotification, setToastNotification] = useState<NotificationItem | null>(null);
@@ -110,77 +133,45 @@ function AppContent() {
 
   useEffect(() => {
     (window as any).__activeTab = activeTab;
-    (window as any).__navigateTab = (tab: Tab) => {
+    (window as any).__navigateTab = setActiveTab;
+    (window as any).__setDefaultHomeTab = setActiveTab;
+    (window as any).__setGlobalSearchTerm = (tab: Tab, term: string) => {
+      (window as any).__globalSearchTerm = term;
       setActiveTab(tab);
+      window.dispatchEvent(new CustomEvent('global-search', { detail: { tab, term } }));
     };
-    (window as any).__setDefaultHomeTab = (tab: Tab) => {
-      setActiveTab(tab);
+    (window as any).__openSupportChat = () => {
+      setChattingWith({ id: 'support_moderator_1', name: 'Support Moderator' });
     };
-  }, [activeTab]);
+  }, [activeTab, setActiveTab]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   // Sync and apply layout parameters
   useEffect(() => {
-    const applyAllThemes = () => {
-      const selectedTheme = localStorage.getItem('appearance_theme') || 'light';
-      
-      // Temporarily inject a CSS style block to force a smooth transition on body, backgrounds, and text
-      let style = document.getElementById('theme-transition-style');
-      if (!style) {
-        style = document.createElement('style');
-        style.id = 'theme-transition-style';
-        document.head.appendChild(style);
-      }
-      style.innerHTML = `
-        *, *::before, *::after {
-          transition: background-color 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important,
-                      border-color 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important,
-                      color 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important,
-                      box-shadow 0.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
-        }
-      `;
-
-      // Clean previous classes
-      document.documentElement.classList.remove('dark', 'high-contrast', 'eye-protection');
-      
-      if (selectedTheme === 'dark') {
-        document.documentElement.classList.add('dark');
-      } else if (selectedTheme === 'high-contrast') {
-        document.documentElement.classList.add('high-contrast');
-      } else if (selectedTheme === 'eye-protection') {
-        document.documentElement.classList.add('eye-protection');
-      } else if (selectedTheme === 'system') {
-        const prefdark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (prefdark) {
-          document.documentElement.classList.add('dark');
-        }
-      }
-
-      // Remove the transition style block after the animation completes to prevent layout transition lag on hover
-      setTimeout(() => {
-        const styleToRemove = document.getElementById('theme-transition-style');
-        if (styleToRemove) {
-          styleToRemove.remove();
-        }
-      }, 500);
+    const handleThemeChange = () => applyAppearanceTheme(getAppearanceTheme());
+    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleSystemThemeChange = () => {
+      if (getAppearanceTheme() === 'system') handleThemeChange();
     };
-
-    applyAllThemes();
-
-    // Listen to theme changes from SettingsEditor
-    const handleThemeChange = () => {
-      applyAllThemes();
-    };
-
+    handleThemeChange();
     window.addEventListener('appearance_theme_updated', handleThemeChange);
-    return () => window.removeEventListener('appearance_theme_updated', handleThemeChange);
+    systemTheme.addEventListener('change', handleSystemThemeChange);
+    return () => {
+      window.removeEventListener('appearance_theme_updated', handleThemeChange);
+      systemTheme.removeEventListener('change', handleSystemThemeChange);
+    };
   }, []);
 
   useEffect(() => {
-    const scale = profile?.accessibilityFontScale || localStorage.getItem('accessibilityFontScale') || 'normal';
-    let size = '16px';
-    if (scale === 'large') size = '18.5px';
-    else if (scale === 'xlarge') size = '21px';
-    document.documentElement.style.fontSize = size;
+    const applyScale = () => applyFontScale(getFontScale(
+      localStorage.getItem('accessibilityFontScale') || profile?.accessibilityFontScale || null
+    ));
+    applyScale();
+    window.addEventListener('accessibility_font_scale_updated', applyScale);
+    return () => window.removeEventListener('accessibility_font_scale_updated', applyScale);
   }, [profile?.accessibilityFontScale]);
 
   // Global custom event listener to re-launch tour from Settings or Profile
@@ -291,21 +282,6 @@ function AppContent() {
     };
   }, []);
 
-  useEffect(() => {
-    (window as any).__navigateTab = (tab: Tab) => {
-      setActiveTab(tab);
-    };
-    (window as any).__setGlobalSearchTerm = (tab: Tab, term: string) => {
-      (window as any).__globalSearchTerm = term;
-      setActiveTab(tab);
-      window.dispatchEvent(new CustomEvent('global-search', { detail: { tab, term } }));
-    };
-    (window as any).__openSupportChat = () => {
-      setChattingWith({ id: 'support_moderator_1', name: 'Support Moderator' });
-    };
-  }, []);
-
-
   if (loading && !forceLoaded) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-100 dark:bg-slate-950 transition-colors duration-200 p-6 select-none font-sans">
@@ -373,61 +349,48 @@ function AppContent() {
     );
   }
 
-  const renderView = () => {
-    if (profile?.isWorkerMode && (activeTab === 'home' || activeTab === 'services')) {
-      return <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab={activeTab} />;
-    }
-
-    switch (activeTab) {
-      case 'home': return <HomeView onNavigateReferral={() => setActiveTab('profile')} />;
-      case 'showcase': return <ShowcaseSpaceView onChat={(id, name) => setChattingWith({ id, name })} />;
-      case 'marketplace': return <MarketplaceView />;
-      case 'services': return <ServicesView onChat={(id, name) => setChattingWith({ id, name })} />;
-      case 'rides': return <RidesView />;
-      case 'profile': return <ProfileView />;
-      case 'workspace': return <WorkspaceHub />;
-      default: return <HomeView />;
-    }
-  };
-
   return (
-    <div className="min-h-screen bg-bg dark:bg-slate-950 selection:bg-brand/10 flex flex-col">
-      {/* Desktop Sidebar Navigation (Visible >= md) */}
-      <Sidebar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        onOpenReportModal={() => setShowReportModal(true)}
-      />
-
-      {/* Main Desktop Container Wrapper */}
-      <div className="flex-1 flex flex-col md:pl-64 lg:pl-72 transition-all">
-        {/* Desktop Sticky Header */}
-        <DesktopHeader
-          unreadCount={0}
-          onOpenNotifications={() => {
-            window.dispatchEvent(new CustomEvent('open-notifications-modal'));
-          }}
-        />
-
-        {/* View Content */}
-        <div className="flex-1 w-full">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab + (profile?.isWorkerMode ? '-worker' : '-customer')}
-              layoutId="active-view-container"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -10 }}
-              transition={{ duration: 0.2 }}
-            >
-              {renderView()}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
-      
-      {/* Mobile Fixed Bottom Navigation (Visible < md) */}
+    <div className="min-h-screen bg-bg selection:bg-brand/10">
       <Navigation activeTab={activeTab} setActiveTab={setActiveTab} />
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeTab + (profile?.isWorkerMode ? '-worker' : '-customer')}
+          layoutId="active-view-container"
+          initial={{ opacity: 0, x: 10 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -10 }}
+          transition={{ duration: 0.2 }}
+          className="pb-24 lg:pb-0"
+        >
+          <Routes location={location}>
+            <Route
+              path="/"
+              element={<Navigate to={getPreferredHomePath()} replace />}
+            />
+            <Route
+              path="/home"
+              element={profile?.isWorkerMode
+                ? <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab="home" />
+                : <HomeView onNavigateReferral={() => setActiveTab('profile')} />}
+            />
+            <Route
+              path="/showcase"
+              element={<ShowcaseSpaceView onChat={(id, name) => setChattingWith({ id, name })} />}
+            />
+            <Route path="/marketplace" element={<MarketplaceView />} />
+            <Route
+              path="/services"
+              element={profile?.isWorkerMode
+                ? <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab="services" />
+                : <ServicesView onChat={(id, name) => setChattingWith({ id, name })} />}
+            />
+            <Route path="/rides" element={<RidesView />} />
+            <Route path="/profile" element={<ProfileView />} />
+            <Route path="/workspace" element={<WorkspaceHub />} />
+            <Route path="*" element={<Navigate to={tabPaths.home} replace />} />
+          </Routes>
+        </motion.div>
+      </AnimatePresence>
       <GeminiAssistant />
       <GlobalVoiceCommand />
       <DeveloperHUD />
@@ -530,7 +493,9 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <LanguageProvider>
-          <AppContent />
+          <BrowserRouter>
+            <AppContent />
+          </BrowserRouter>
         </LanguageProvider>
       </AuthProvider>
     </ErrorBoundary>

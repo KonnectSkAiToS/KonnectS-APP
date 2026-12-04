@@ -27,7 +27,7 @@ import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { getReviewSummary } from '../services/geminiService';
 import { Camera } from 'lucide-react';
-import { EmptyState, ListSkeleton } from './ui';
+import { EmptyState } from './ui';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -757,18 +757,18 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   }, [activeSector, searchQuery, filterToday, filterTopRated, filterDistance, hiddenProIds, liveWorkers, profile?.location]);
 
   return (
-    <div className="pb-24 pt-6 px-4 max-w-md mx-auto min-h-screen">
+    <div className="app-page mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8">
       <header className="mb-6 flex justify-between items-start">
         <div>
-          <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">Verified Services</h1>
-          <p className="text-slate-500 text-[10px] font-black uppercase tracking-widest leading-none">Workers Near You • Shoreditch</p>
+          <h1 className="app-page-title mb-1">Verified Services</h1>
+          <p className="app-page-description text-2xs font-semibold uppercase tracking-widest">Workers Near You · Shoreditch</p>
         </div>
         <button 
           onClick={() => {
             haptics.medium();
             setShowQRScanner(true);
           }}
-          className="p-3 bg-white border border-slate-100 rounded-2xl shadow-sm text-slate-600 active:scale-95 transition-all flex items-center justify-center cursor-pointer hover:bg-slate-50"
+          className="app-icon-button h-11 w-11 cursor-pointer active:scale-95"
           title="Scan Voucher QR"
         >
           <Camera size={20} />
@@ -838,13 +838,13 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       )}
 
       {/* Right to Work security banner */}
-      <div className="mb-6 p-4 bg-slate-900 rounded-[28px] text-white flex items-center space-x-4 shadow-xl shadow-indigo-650/15 border border-indigo-500/20">
-        <div className="p-3 bg-white/10 text-indigo-400 rounded-2xl">
+      <div className="mb-6 flex items-center space-x-4 rounded-[28px] border border-slate-100 bg-white p-4 text-slate-800 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-white">
+        <div className="rounded-2xl bg-indigo-50 p-3 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400">
           <Shield size={22} className="animate-pulse" />
         </div>
         <div>
-          <h4 className="font-extrabold text-[11px] uppercase tracking-wider">TFL & UK Right-to-Work Vetted</h4>
-          <p className="text-[9px] text-slate-400 font-semibold leading-relaxed">All active London service workers have undergone verified document audits and background checks.</p>
+          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">TFL & UK Right-to-Work Vetted</h4>
+          <p className="text-[9px] font-semibold leading-relaxed text-slate-600 dark:text-slate-400">All active London service workers have undergone verified document audits and background checks.</p>
         </div>
       </div>
 
@@ -862,7 +862,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
               }
             }}
             placeholder="Search roles like Nurse, AI Engineer..."
-            className="w-full pl-11 pr-32 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-indigo-600 focus:outline-none focus:border-red-50 font-bold text-xs text-slate-800"
+            className="app-field w-full py-3.5 pl-11 pr-32 text-sm font-medium outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
           />
           <button
             type="button"
@@ -1030,7 +1030,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       </div>
 
       {/* Sectors Interactive Grid of Icons */}
-      <div className="grid grid-cols-3 gap-3.5 mb-6">
+      <div className="mb-6 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
         {SECTORS.map((sector) => {
           const Icon = sector.icon;
           const isActive = activeSector === sector.id;
@@ -1305,7 +1305,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                       onChat(selectedMapPro.id, selectedMapPro.name);
                       setSelectedMapPro(null);
                     }}
-                    className="p-2.5 bg-slate-880 hover:bg-slate-700 text-slate-200 rounded-xl transition-colors"
+                    className="rounded-xl bg-slate-100 p-2.5 text-slate-700 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     <MessageSquare size={13} />
                   </button>
@@ -1336,11 +1336,31 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
           />
         ) : !isNearbyView ? (
           loading ? (
-            <div className="space-y-4">
-              <ListSkeleton count={3} />
+            <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
+              {[1, 2, 3].map((val) => (
+                <div key={val} className="p-5 bg-white rounded-3xl border border-slate-100/70 flex items-start space-x-4 animate-pulse">
+                  <div className="w-12 h-12 bg-slate-100 rounded-2xl flex-shrink-0" />
+                  <div className="flex-1 space-y-3">
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1.5 w-full">
+                        <div className="h-3.5 bg-slate-100 rounded-full w-2/5" />
+                        <div className="h-2.5 bg-slate-50 rounded-full w-1/4" />
+                      </div>
+                      <div className="h-5 bg-slate-100 rounded-full w-12" />
+                    </div>
+                    <div className="flex justify-between items-center pt-2.5 border-t border-slate-50">
+                      <div className="h-3 bg-slate-100 rounded-full w-1/3" />
+                      <div className="flex space-x-1.5">
+                        <div className="h-7 bg-slate-50 rounded-lg w-12" />
+                        <div className="h-7 bg-slate-50 rounded-lg w-8" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
-            <div className="space-y-3.5">
+            <div className="space-y-3.5 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
               {visibleProfessionals.map((pro, index) => (
                 <WorkerCard
                   key={pro.id}
@@ -1895,7 +1915,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                   
                   <button
                     onClick={handleConfirmVoiceBooking}
-                    className="w-full mt-2 py-2.5 bg-emerald-600 hover:bg-emerald-750 text-white font-black text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5"
+                    className="w-full mt-2 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center justify-center gap-1.5"
                   >
                     <CheckCircle2 size={12} /> Confirm Appointment
                   </button>

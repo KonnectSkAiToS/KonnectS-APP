@@ -1120,7 +1120,7 @@ export function SettingsEditor() {
             <div>
               <span className="text-sm font-black block text-slate-900 dark:text-white">Display Theme</span>
               <span className="text-[10px] text-slate-405 block font-bold uppercase tracking-wider mb-2.5 mt-0.5">Toggle light, dark, system, high contrast or warm eye protection shades</span>
-              <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2 rounded-2xl dark:bg-slate-900">
+              <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-muted p-2">
                 {[
                   { label: 'Light Mode', value: 'light' as const },
                   { label: 'Dark Mode', value: 'dark' as const },
@@ -1130,6 +1130,8 @@ export function SettingsEditor() {
                 ].map((themOpt) => (
                   <button
                     key={themOpt.value}
+                    type="button"
+                    aria-pressed={appearanceMode === themOpt.value}
                     onClick={() => {
                       haptics.light();
                       setAppearanceMode(themOpt.value);
@@ -1137,10 +1139,10 @@ export function SettingsEditor() {
                       window.dispatchEvent(new Event('appearance_theme_updated'));
                       triggerSaveNotification(`Appearance set to ${themOpt.label}.`);
                     }}
-                    className={`py-2.5 px-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                    className={`rounded-xl px-2.5 py-3 text-xs font-semibold transition-all cursor-pointer ${
                       appearanceMode === themOpt.value
-                        ? 'bg-slate-950 text-white dark:bg-indigo-650'
-                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-350 dark:hover:bg-slate-800'
+                        ? 'bg-brand text-white shadow-sm dark:text-slate-950'
+                        : 'text-muted hover:bg-surface'
                     }`}
                   >
                     {themOpt.label}
@@ -1152,7 +1154,7 @@ export function SettingsEditor() {
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
               <span className="text-sm font-black block text-slate-900 dark:text-white">Default Landing / Home Page</span>
               <span className="text-[10px] text-slate-405 block font-bold uppercase tracking-wider mb-2.5 mt-0.5">Select which view screen opens by default when starting the app</span>
-              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-1.5 rounded-2xl dark:bg-slate-900">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-surface-muted p-1.5">
                 {[
                   { label: 'Home View', value: 'home' },
                   { label: 'Marketplace', value: 'marketplace' },
@@ -1187,7 +1189,7 @@ export function SettingsEditor() {
             <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
               <span className="text-sm font-black block text-slate-900 dark:text-white">Text Font Size scale</span>
               <span className="text-[10px] text-slate-405 block font-bold uppercase tracking-wider mb-2.5 mt-0.5">Adjust relative layout text scale to improve legibility</span>
-              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-1.5 rounded-2xl dark:bg-slate-900">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-surface-muted p-1.5">
                 {[
                   { label: 'Normal scale', value: 'normal' as const },
                   { label: 'Large scale', value: 'large' as const },
@@ -1195,7 +1197,15 @@ export function SettingsEditor() {
                 ].map((scOpt) => (
                   <button
                     key={scOpt.value}
-                    onClick={() => { haptics.light(); setTextSize(scOpt.value); triggerSaveNotification(`Layout font elements scaled to ${scOpt.label}`); }}
+                    type="button"
+                    aria-pressed={textSize === scOpt.value}
+                    onClick={() => {
+                      haptics.light();
+                      setTextSize(scOpt.value);
+                      localStorage.setItem('accessibilityFontScale', scOpt.value);
+                      window.dispatchEvent(new Event('accessibility_font_scale_updated'));
+                      triggerSaveNotification(`Layout font elements scaled to ${scOpt.label}`);
+                    }}
                     className={`py-2 px-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                       textSize === scOpt.value
                         ? 'bg-slate-950 text-white dark:bg-indigo-650'

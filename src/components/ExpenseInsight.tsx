@@ -7,6 +7,7 @@ import { haptics } from '../utils/haptics';
 
 interface ExpenseInsightProps {
   history?: ServiceBooking[];
+  profileLayout?: boolean;
 }
 
 interface AlternativeOption {
@@ -20,7 +21,7 @@ interface AlternativeOption {
   applied: boolean;
 }
 
-export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
+export function ExpenseInsight({ history = [], profileLayout = false }: ExpenseInsightProps) {
   const [totalSpent, setTotalSpent] = useState(0);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<string>('');
@@ -131,7 +132,7 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
     .reduce((sum, alt) => sum + alt.potentialSaving, 0);
 
   return (
-    <div className="p-6 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[32px] text-left space-y-5 shadow-sm">
+    <div className={`home-dashboard-expense-insight p-5 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[32px] text-left space-y-4 shadow-sm${profileLayout ? ' profile-expense' : ''}`}>
       <div className="flex justify-between items-start flex-row">
         <div>
           <span className="text-[9px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-0.5 rounded border border-indigo-100/40 dark:border-indigo-900">
@@ -157,10 +158,10 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
           <p className="text-[10px] uppercase font-black tracking-widest text-slate-400">Recharts Aggregating Ledger Logs...</p>
         </div>
       ) : (
-        <div className="space-y-4 animate-fade-in select-none">
+        <div className="home-dashboard-expense-content space-y-4 animate-fade-in select-none">
           
           {/* Expenditure Summary Row */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="home-dashboard-expense-summary grid grid-cols-2 gap-3">
             <div className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-2xl">
               <span className="text-[8.5px] uppercase font-black tracking-widest text-slate-400 block mb-0.5">Aggregate Outlay</span>
               <span className="text-lg font-black font-mono text-slate-900 dark:text-white">£{totalSpent.toFixed(2)}</span>
@@ -174,7 +175,7 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
           </div>
 
           {/* Recharts Visual Data Integration */}
-          <div className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-2xl">
+          <div className="home-dashboard-expense-chart p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-2xl">
             <div className="flex justify-between items-center mb-2">
               <span className="text-[9px] uppercase font-black tracking-widest text-slate-400">Expenditure Category Mix</span>
               <span className="text-[8.5px] font-bold text-slate-400 dark:text-slate-500 font-mono">RECHARTS ENGINE</span>
@@ -216,7 +217,7 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
           </div>
 
           {/* AI Cognitive Accountant Text Box */}
-          <div className="p-4 bg-violet-50/50 dark:bg-violet-950/25 border border-violet-100/40 dark:border-violet-900/40 rounded-2xl flex items-start gap-2.5">
+          <div className="home-dashboard-expense-note p-4 bg-violet-50/50 dark:bg-violet-950/25 border border-violet-100/40 dark:border-violet-900/40 rounded-2xl flex items-start gap-2.5">
             <Sparkles size={16} className="text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
             <div>
               <span className="text-[9px] uppercase font-black tracking-widest text-violet-700 dark:text-violet-300 block">AI Auditor Recommendation</span>
@@ -227,7 +228,7 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
           </div>
 
           {/* Interactive Budget-Friendly Alternatives Section */}
-          <div className="space-y-2.5 pt-1">
+          <div className="home-dashboard-expense-alternatives space-y-2.5 pt-1">
             <div className="flex items-center justify-between">
               <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-900 dark:text-white flex items-center gap-1">
                 <BadgePercent size={14} className="text-emerald-500" />

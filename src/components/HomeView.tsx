@@ -862,7 +862,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
       initial="hidden"
       animate="show"
       exit="hidden"
-      className="max-w-md mx-auto h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] overflow-hidden flex flex-col pt-3 px-4 pb-2 w-full"
+      className="app-page mx-auto flex min-h-screen w-full max-w-7xl flex-col overflow-x-hidden px-4 pb-4 pt-5 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8"
     >
       {showFetch && <FetchView onBack={() => setShowFetch(false)} />}
       {showCharity && <CharityView onBack={() => setShowCharity(false)} />}
@@ -886,7 +886,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   Smart Scheduler Slots
                 </h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowRescheduleModal(false)}
                 className="w-8 h-8 rounded-full bg-slate-50 flex items-center justify-center border border-slate-100 text-slate-400 hover:text-slate-600 cursor-pointer"
               >
@@ -954,13 +954,13 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
         unreadCount={notifications.filter(n => !n.isRead).length} 
       />
 
-      {/* Scrollable container that confines the dashboard view within exactly one screen */}
-      <div className="flex-1 overflow-y-auto no-scrollbar space-y-4 pb-14 select-none">
+      {/* Dashboard content flows naturally across screen sizes. */}
+      <div className="flex-1 space-y-4 pb-14 select-none lg:space-y-3">
         {profile?.isWorkerMode ? (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-8">
           <section>
-             <h2 className="text-2xl font-black text-slate-900 mb-2">Worker Dashboard</h2>
-             <p className="text-xs text-slate-500 font-bold uppercase tracking-widest opacity-60">Live Job Requests Nearby</p>
+             <h2 className="app-page-title mb-2">Worker Dashboard</h2>
+             <p className="app-page-description font-semibold uppercase tracking-widest">Live Job Requests Nearby</p>
           </section>
 
           {/* Quick Stats */}
@@ -976,24 +976,24 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
           </div>
 
           {/* New Job Alert Widget */}
-          <section className="bg-slate-900 rounded-[40px] p-8 text-white relative overflow-hidden shadow-2xl shadow-indigo-500/20">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[32px] p-6 text-slate-900 dark:text-white relative overflow-hidden shadow-sm">
              <div className="absolute top-0 right-0 p-8 opacity-10">
                 <Briefcase size={80} />
              </div>
              <h3 className="text-xl font-bold mb-4 relative z-10">New Job Request!</h3>
-             <div className="bg-white/10 rounded-2xl p-4 backdrop-blur-md mb-6 border border-white/10">
+             <div className="bg-slate-50 dark:bg-white/10 rounded-2xl p-4 backdrop-blur-md mb-5 border border-slate-200 dark:border-white/10">
                 <div className="flex items-center space-x-3 mb-2">
                    <div className="w-8 h-8 bg-brand rounded-lg flex items-center justify-center">
                       <LifeBuoy size={16} />
                    </div>
                    <p className="font-bold text-sm">Emergency Plumbing</p>
                 </div>
-                <div className="flex items-center space-x-2 text-xs text-slate-300">
+                <div className="flex items-center space-x-2 text-xs text-slate-600 dark:text-slate-300">
                    <MapPin size={12} />
                    <span>0.8 miles away • Camden</span>
                 </div>
              </div>
-             <button className="w-full py-4 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[11px] shadow-lg shadow-brand/30 active:scale-95 transition-all">
+             <button className="w-full py-3 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[11px] shadow-lg shadow-brand/30 active:scale-95 transition-all">
                 View & Bid on Job
              </button>
           </section>
@@ -1028,76 +1028,113 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
           {/* Personalized, Time-of-day-aware AI Greeting & Contextual Recommendations */}
           <motion.div
-            whileHover={{ scale: 0.98 }}
-            className="relative bg-gradient-to-br from-slate-900 via-slate-950 to-indigo-950 rounded-[32px] p-6 mb-8 overflow-hidden text-white group shadow-xl border border-indigo-500/20"
+            whileHover={{ y: -2 }}
+            className="relative mb-5 overflow-hidden rounded-[28px] border border-indigo-300/20 bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-950 p-5 text-white shadow-xl shadow-indigo-950/15 sm:p-6 lg:mb-4 lg:min-h-[250px] lg:p-7"
           >
-            <div className="absolute -right-4 -top-4 w-36 h-36 bg-indigo-500/20 rounded-full blur-3xl group-hover:bg-indigo-500/30 transition-colors"></div>
-            <div className="relative z-10 space-y-4 text-left">
-              <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-indigo-400 bg-indigo-500/20 px-2.5 py-1 rounded-lg border border-indigo-500/30">
-                  ⚡ Smart Greeting
-                </span>
-                <h2 className="text-2xl font-black mt-2 leading-tight">
-                  {(() => {
-                    const hr = new Date().getHours();
-                    const username = profile?.username || 'User';
-                    if (hr < 12) return `Good morning, ${username}! 🌅`;
-                    if (hr < 17) return `Good afternoon, ${username}! ☀️`;
-                    if (hr < 21) return `Good evening, ${username}! 🌇`;
-                    return `Good night, ${username}! 🌌`;
-                  })()}
-                </h2>
-                <p className="text-slate-400 text-xs font-semibold leading-relaxed mt-1">
-                  You have <span className="text-amber-400 font-extrabold">{profile?.rewardsPoints?.toLocaleString() || 0}</span> reward points available to redeem.
-                </p>
-              </div>
+            <div className="absolute -right-10 -top-16 h-64 w-64 rounded-full bg-indigo-400/20 blur-3xl" />
+            <div className="absolute bottom-0 right-1/4 h-40 w-40 rounded-full bg-violet-400/10 blur-3xl" />
+            <div className="relative z-10 grid gap-5 text-left lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.9fr)] lg:items-center lg:gap-8">
+              <div className="space-y-4">
+                <div>
+                  <span className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-widest text-indigo-100">
+                    ⚡ Smart Greeting
+                  </span>
+                  <h2 className="mt-2 text-2xl font-black leading-tight text-white sm:text-3xl lg:text-4xl">
+                    {(() => {
+                      const hr = new Date().getHours();
+                      const username = profile?.username || 'User';
+                      if (hr < 12) return `Good morning, ${username}! 🌅`;
+                      if (hr < 17) return `Good afternoon, ${username}! ☀️`;
+                      if (hr < 21) return `Good evening, ${username}! 🌇`;
+                      return `Good night, ${username}! 🌌`;
+                    })()}
+                  </h2>
+                  <p className="mt-1 text-xs font-semibold leading-relaxed text-indigo-100/85">
+                    Your neighborhood dashboard is ready. You have <span className="font-extrabold text-amber-300">{profile?.rewardsPoints?.toLocaleString() || 0}</span> reward points available to redeem.
+                  </p>
+                </div>
 
-              {/* Dynamic Contextual Suggestion Block */}
-              <div className="p-4 bg-white/5 rounded-2xl border border-white/10 text-xs space-y-2">
-                <span className="text-[8.5px] font-black uppercase tracking-widest text-amber-400 block">AI Suggestion for you:</span>
-                {activeRequests.length > 0 ? (
-                  <p className="text-slate-200 leading-normal font-medium">
-                    👉 You have an active booking for <span className="font-extrabold text-white">{activeRequests[0].serviceType}</span> at £{activeRequests[0].price || 25}. Keep track of your scheduling updates!
-                  </p>
-                ) : recommendations.length > 0 ? (
-                  <p className="text-slate-200 leading-normal font-medium">
-                    💡 Based on your recent local activity, we highly recommend booking <span className="font-extrabold text-white">{recommendations[0]?.serviceName}</span> by {recommendations[0]?.proName}!
-                  </p>
-                ) : (
-                  <p className="text-slate-200 leading-normal font-medium">
-                    ✨ Hoxton swap demand is peaking! Browse the local Marketplace to find verified neighborhood goods or list your unused items to earn bonus points.
-                  </p>
-                )}
-              </div>
+                {/* Dynamic Contextual Suggestion Block */}
+                <div className="space-y-2 rounded-2xl border border-white/10 bg-white/10 p-4 text-xs backdrop-blur-sm">
+                  <span className="block text-[8.5px] font-black uppercase tracking-widest text-amber-300">AI Suggestion for you:</span>
+                  {activeRequests.length > 0 ? (
+                    <p className="font-medium leading-normal text-white/85">
+                      👉 You have an active booking for <span className="font-extrabold text-white">{activeRequests[0].serviceType}</span> at £{activeRequests[0].price || 25}. Keep track of your scheduling updates!
+                    </p>
+                  ) : recommendations.length > 0 ? (
+                    <p className="font-medium leading-normal text-white/85">
+                      💡 Based on your recent local activity, we highly recommend booking <span className="font-extrabold text-white">{recommendations[0]?.serviceName}</span> by {recommendations[0]?.proName}!
+                    </p>
+                  ) : (
+                    <p className="font-medium leading-normal text-white/85">
+                      ✨ Hoxton swap demand is peaking! Browse the local Marketplace to find verified neighborhood goods or list your unused items to earn bonus points.
+                    </p>
+                  )}
+                </div>
 
-              <div className="flex items-center space-x-2">
-                <button 
-                  id="referral-invite-btn"
-                  onClick={() => onNavigateReferral?.()}
-                  className="bg-white hover:bg-slate-50 text-slate-950 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center space-x-2 active:scale-95 transition-all border-none cursor-pointer"
-                >
-                  <span>Invite & Earn 500pts</span>
-                  <ArrowRight size={14} />
-                </button>
-                <button 
-                  onClick={() => {
-                    haptics.light();
-                    alert("💡 Local AI Insight\n\nYour weekly local travel carbon footprint has reduced by 14% due to ridesharing options. Your favorite Shoreditch hub has 12 active listings available now!");
-                  }}
-                  className="bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center space-x-1.5 active:scale-95 transition-all border border-white/10 cursor-pointer"
-                >
-                  <span>AI Insight</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    id="referral-invite-btn"
+                    onClick={() => onNavigateReferral?.()}
+                    className="bg-indigo-600 hover:bg-indigo-700 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-950 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center space-x-2 active:scale-95 transition-all border-none cursor-pointer"
+                  >
+                    <span>Invite & Earn 500pts</span>
+                    <ArrowRight size={14} />
+                  </button>
+                  <button
+                    onClick={() => {
+                      haptics.light();
+                      alert("💡 Local AI Insight\n\nYour weekly local travel carbon footprint has reduced by 14% due to ridesharing options. Your favorite Shoreditch hub has 12 active listings available now!");
+                    }}
+                    className="flex items-center space-x-1.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+                  >
+                    <span>AI Insight</span>
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3" role="group" aria-label="Home overview metrics">
+                <div className="rounded-2xl border border-white/10 bg-white/10 p-3.5 backdrop-blur-sm sm:p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <span className="rounded-xl bg-amber-300/15 p-2 text-amber-200"><Award size={15} /></span>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-indigo-100/75">Rewards points</span>
+                  </div>
+                  <p className="text-xl font-black text-white sm:text-2xl">{profile?.rewardsPoints?.toLocaleString() || 0}</p>
+                  <p className="mt-0.5 text-[9px] font-semibold text-indigo-100/65">Available to redeem</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 p-3.5 backdrop-blur-sm sm:p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <span className="rounded-xl bg-emerald-300/15 p-2 text-emerald-200"><Clock size={15} /></span>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-indigo-100/75">Live requests</span>
+                  </div>
+                  <p className="text-xl font-black text-white sm:text-2xl">{activeRequests.length}</p>
+                  <p className="mt-0.5 text-[9px] font-semibold text-indigo-100/65">Bookings in progress</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 p-3.5 backdrop-blur-sm sm:p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <span className="rounded-xl bg-violet-300/15 p-2 text-violet-200"><Sparkles size={15} /></span>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-indigo-100/75">AI matches</span>
+                  </div>
+                  <p className="text-xl font-black text-white sm:text-2xl">{recommendations.length}</p>
+                  <p className="mt-0.5 text-[9px] font-semibold text-indigo-100/65">Local service suggestions</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-white/10 p-3.5 backdrop-blur-sm sm:p-4">
+                  <div className="mb-3 flex items-center gap-2">
+                    <span className="rounded-xl bg-sky-300/15 p-2 text-sky-200"><MapPin size={15} /></span>
+                    <span className="text-[9px] font-black uppercase tracking-wider text-indigo-100/75">Transit routes</span>
+                  </div>
+                  <p className="text-xl font-black text-white sm:text-2xl">{commuteInsights.length}</p>
+                  <p className="mt-0.5 text-[9px] font-semibold text-indigo-100/65">Nearby journey options</p>
+                </div>
               </div>
             </div>
           </motion.div>
 
           {/* Pro-Tips Horizontal Carousel using Gemini AI suggestions */}
-          <div className="mb-8">
+          <div className="mb-5 lg:mb-4">
             <div className="flex justify-between items-center mb-3">
               <div className="flex items-center gap-1.5">
                 <Sparkles size={14} className="text-indigo-600 dark:text-indigo-400 animate-pulse" />
-                <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pro AI-Guided Tips</h3>
+                <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Pro AI-Guided Quick Access</h3>
               </div>
               <span className="text-[7.5px] font-mono font-black text-indigo-505 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-md uppercase tracking-wider">
                 Gemini Powered
@@ -1105,20 +1142,20 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
             </div>
 
             {loadingTips ? (
-              <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
-                {[1, 2].map((i) => (
-                  <div key={i} className="min-w-[260px] max-w-[260px] h-32 bg-slate-50 dark:bg-slate-900 rounded-3xl p-4.5 border border-slate-100 dark:border-slate-850 animate-pulse shrink-0" />
+              <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar lg:grid lg:grid-cols-4 lg:overflow-visible">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="min-w-[260px] max-w-[260px] h-32 shrink-0 animate-pulse rounded-3xl border border-slate-100 bg-slate-50 p-4.5 dark:border-slate-850 dark:bg-slate-900 lg:min-w-0 lg:max-w-none lg:w-full" />
                 ))}
               </div>
             ) : (
-              <div className="flex gap-4 overflow-x-auto pb-2.5 no-scrollbar snap-x snap-mandatory font-sans">
+              <div className="flex gap-4 overflow-x-auto pb-2.5 no-scrollbar snap-x snap-mandatory font-sans lg:grid lg:grid-cols-4 lg:overflow-visible lg:snap-none">
                 {proTips.map((t, idx) => {
                   const IconComp = tipIconsMap[t.iconName] || Sparkles;
                   return (
                     <motion.div
                       key={idx}
                       whileHover={{ y: -2, scale: 1.01 }}
-                      className="min-w-[260px] max-w-[260px] bg-gradient-to-br from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-950/60 rounded-3xl p-4.5 border border-slate-100 dark:border-slate-800 shadow-xs shrink-0 flex flex-col justify-between snap-center transition-all duration-300"
+                      className="min-w-[260px] max-w-[260px] shrink-0 snap-center rounded-3xl border border-slate-100 bg-gradient-to-br from-white to-slate-50/50 p-4.5 shadow-xs transition-all duration-300 dark:border-slate-800 dark:from-slate-900 dark:to-slate-950/60 flex flex-col justify-between lg:min-w-0 lg:max-w-none lg:w-full"
                     >
                       <div className="flex items-start gap-3">
                         <div className="p-2 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 rounded-xl shrink-0 mt-0.5">
@@ -1144,7 +1181,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
           </div>
 
           {/* Segmented Control Bar */}
-          <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-2xl mb-8 border border-slate-150/40 dark:border-slate-800">
+          <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-2xl mb-6 lg:mb-5 border border-slate-150/40 dark:border-slate-800">
             <button
               onClick={() => setActiveSegment('overview')}
               className={`flex-1 py-3 text-[10.5px] font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer ${
@@ -1184,11 +1221,11 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -15 }}
-                className="space-y-8"
+                className="home-dashboard-grid"
               >
                 {/* Real-time Safety Alerts Banner */}
                 {safetyAlerts.filter(a => a.active).length > 0 && (
-                  <div className="space-y-2 mb-4 text-left">
+                  <div className="home-dashboard-span-full space-y-2 mb-4 text-left">
                     {safetyAlerts.filter(a => a.active).map((alert) => (
                       <motion.div
                         key={alert.id}
@@ -1230,14 +1267,14 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 )}
 
                 {/* Google Workspace Suite Quick Access Banner */}
-                <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-5 rounded-3xl border border-indigo-500/30 relative overflow-hidden shadow-sm text-left mb-6">
+                <div className="home-dashboard-span-8 bg-gradient-to-r from-indigo-50 via-white to-indigo-50 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 text-slate-900 dark:text-white p-5 rounded-3xl border border-indigo-100 dark:border-indigo-500/30 relative overflow-hidden shadow-sm text-left mb-6">
                   <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl -mr-10 -mt-10"></div>
-                  <div className="flex items-center space-x-2.5 text-indigo-400">
+                  <div className="flex items-center space-x-2.5 text-indigo-600 dark:text-indigo-400">
                     <Database size={14} className="animate-pulse" />
                     <span className="text-[9px] font-black uppercase tracking-widest">Administrative Integrations Suite</span>
                   </div>
-                  <h4 className="text-xs font-black tracking-tight text-white mt-1.5 uppercase">Launch Google Workspace Hub</h4>
-                  <p className="text-[10px] text-slate-350 leading-relaxed font-semibold mt-1 max-w-sm">
+                  <h4 className="text-xs font-black tracking-tight text-slate-900 dark:text-white mt-1.5 uppercase">Launch Google Workspace Hub</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed font-semibold mt-1 max-w-sm">
                     Access spreadsheets, presentations, scheduled conferences, class rosters, and task lists. Sync information in real-time.
                   </p>
                   <button
@@ -1247,7 +1284,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                         (window as any).__navigateTab('workspace');
                       }
                     }}
-                    className="mt-3 py-2 px-4 bg-white hover:bg-slate-100 text-slate-900 font-black text-[9px] uppercase tracking-wider rounded-xl transition-all border-none cursor-pointer active:scale-95"
+                    className="mt-3 py-2 px-4 bg-indigo-600 hover:bg-indigo-700 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-black text-[9px] uppercase tracking-wider rounded-xl transition-all border-none cursor-pointer active:scale-95"
                   >
                     Launch Workspace Hub &rarr;
                   </button>
@@ -1267,7 +1304,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   }}
                   initial="hidden"
                   animate="show"
-                  className="grid grid-cols-2 gap-4"
+                  className="home-dashboard-span-4 grid grid-cols-1 gap-3"
                 >
                   {/* Community Trends Card */}
                   <motion.div
@@ -1286,7 +1323,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                       haptics.light();
                       alert("📈 Shoreditch Swaps & Trends Info\n\nActive tags in London E1:\n- #BicycleTuneUp (+55%)\n- #EcoCleaning (+42%)\n- #FuseboxRepair (+30%)\n\nTip: Post a service listing matching these tags to gain a search ranking boost!");
                     }}
-                    className="p-5 bg-gradient-to-br from-indigo-50/80 to-purple-50/80 dark:from-slate-900 dark:to-purple-950/20 rounded-[32px] border border-indigo-100/40 dark:border-indigo-950/40 text-left flex flex-col justify-between h-48 relative overflow-hidden shadow-xs cursor-pointer transition-all duration-350"
+                    className="relative flex h-auto min-h-36 cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-indigo-100/40 bg-gradient-to-br from-indigo-50/80 to-purple-50/80 p-4 text-left shadow-xs transition-all duration-350 dark:border-indigo-950/40 dark:from-slate-900 dark:to-purple-950/20"
                   >
                     <div className="absolute top-0 right-0 p-4 opacity-12">
                       <TrendingUp size={48} className="text-indigo-600 dark:text-indigo-400" />
@@ -1323,7 +1360,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                         (window as any).__navigateTab('services');
                       }
                     }}
-                    className="p-5 bg-gradient-to-br from-emerald-50/80 to-teal-50/80 dark:from-slate-900 dark:to-emerald-950/20 rounded-[32px] border border-emerald-100/40 dark:border-emerald-950/40 text-left flex flex-col justify-between h-48 relative overflow-hidden shadow-xs cursor-pointer transition-all duration-350"
+                    className="relative flex h-auto min-h-36 cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border border-emerald-100/40 bg-gradient-to-br from-emerald-50/80 to-teal-50/80 p-4 text-left shadow-xs transition-all duration-350 dark:border-emerald-950/40 dark:from-slate-900 dark:to-emerald-950/20"
                   >
                     <div className="absolute top-0 right-0 p-4 opacity-12">
                       <MapPin size={48} className="text-emerald-600 dark:text-emerald-400" />
@@ -1346,7 +1383,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 <motion.div
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="p-5 bg-gradient-to-br from-emerald-500/5 via-teal-500/5 to-slate-50 dark:from-slate-900 dark:to-emerald-950/20 rounded-[32px] border border-emerald-500/20 text-left space-y-4 shadow-sm"
+                  className="home-dashboard-span-6 space-y-4 rounded-[28px] border border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 via-teal-500/5 to-slate-50 p-5 text-left shadow-sm dark:from-slate-900 dark:to-emerald-950/20"
                 >
                   <div className="flex justify-between items-start">
                     <div>
@@ -1435,7 +1472,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   initial={{ opacity: 0, y: 15 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.15 }}
-                  className="p-6 bg-gradient-to-br from-indigo-50/40 via-white to-indigo-50/25 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/20 border border-indigo-150/45 dark:border-indigo-950/45 rounded-[36px] text-left space-y-3 shadow-sm relative overflow-hidden"
+                  className="home-dashboard-span-6 relative space-y-3 overflow-hidden rounded-[28px] border border-indigo-150/45 bg-gradient-to-br from-indigo-50/40 via-white to-indigo-50/25 p-5 text-left shadow-sm dark:border-indigo-950/45 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/20"
                 >
                   <div className="absolute top-0 right-0 p-4 opacity-5">
                     <LifeBuoy size={72} className="text-indigo-600 dark:text-indigo-400 rotate-12" />
@@ -1476,7 +1513,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   </div>
                 </motion.section>
                 {/* KonnectS Smart Activity Agenda & Weekly Calendar Strip */}
-                <section className="p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[32px] text-left space-y-4 shadow-sm">
+                <section className="home-dashboard-span-full space-y-4 rounded-[28px] border border-slate-100 bg-white p-5 text-left shadow-sm dark:border-slate-850 dark:bg-slate-950">
                   <div className="flex justify-between items-start">
                     <div>
                       <h3 className="font-extrabold text-sm text-slate-800 dark:text-white uppercase tracking-wider">
@@ -1489,7 +1526,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                     <button
                       onClick={handleSmartReschedule}
                       disabled={isRescheduling}
-                      className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all select-none cursor-pointer border-none shadow-md shadow-indigo-600/10 active:scale-95 disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all select-none cursor-pointer border-none shadow-md shadow-indigo-600/10 active:scale-95 disabled:opacity-50"
                     >
                       <Sparkles size={11} className={isRescheduling ? 'animate-spin' : 'animate-bounce'} />
                       <span>{isRescheduling ? 'Analysing...' : 'Smart Reschedule'}</span>
@@ -1546,7 +1583,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="mb-10"
+                className="home-dashboard-span-full mb-10"
               >
                   <div className="flex justify-between items-center mb-4">
                     <h3 className="font-bold text-lg tracking-tight">Active Requests</h3>
@@ -1579,7 +1616,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
 
            {/* 📍 Interactive Local Proximity Radar Widget */}
            {activeSegment === 'overview' && (
-              <section className="p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[36px] shadow-sm space-y-5 text-left">
+              <section className="home-dashboard-span-full p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[36px] shadow-sm space-y-5 text-left">
                 <div className="flex justify-between items-center flex-row">
                   <div>
                     <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">Community Proximity Radar</h3>
@@ -1844,11 +1881,11 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
 
            {/* 🚌 AI Commute Insights Grounded Widget */}
            {activeSegment === 'overview' && (
-              <section className="p-6 bg-slate-900 border border-slate-800 rounded-[36px] shadow-sm text-white space-y-4 text-left">
+              <section className="home-dashboard-span-full space-y-4 rounded-[28px] border border-slate-200 bg-white p-5 text-left text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex justify-between items-center flex-row">
                   <div>
-                    <h3 className="font-extrabold text-base tracking-tight text-white">AI Commute Insights</h3>
-                    <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest mt-0.5">Live Traffic Grounded Transit Planner</p>
+                    <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">AI Commute Insights</h3>
+                    <p className="text-[10px] text-indigo-600 dark:text-indigo-300 font-bold uppercase tracking-widest mt-0.5">Live Traffic Grounded Transit Planner</p>
                   </div>
                   <button 
                     onClick={() => { haptics.light(); fetchCommuteInsights(userLocationName); }}
@@ -1865,42 +1902,42 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between text-[9px] text-indigo-200 px-1 border-b border-slate-800 pb-2 flex-row">
+                    <div className="flex items-center justify-between text-[9px] text-slate-600 dark:text-indigo-200 px-1 border-b border-slate-200 dark:border-slate-800 pb-2 flex-row">
                       <span>Origin: 📍 <span className="font-bold">{userLocationName}</span></span>
-                      <span className="font-black bg-indigo-950 px-2 py-0.5 rounded text-indigo-400 uppercase tracking-widest font-mono text-[8px]">Google Search Active</span>
+                      <span className="font-black bg-indigo-50 dark:bg-indigo-950 px-2 py-0.5 rounded text-indigo-700 dark:text-indigo-400 uppercase tracking-widest font-mono text-[8px]">Google Search Active</span>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4">
                       {commuteInsights.map((insight, idx) => {
                         const isSevere = insight.trafficStatus.toLowerCase().includes('congest') || insight.trafficStatus.toLowerCase().includes('severe');
                         const isMinor = insight.trafficStatus.toLowerCase().includes('minor') || insight.trafficStatus.toLowerCase().includes('delayed') || insight.trafficStatus.toLowerCase().includes('slow');
                         
                         const statusColor = isSevere 
-                          ? 'bg-rose-500/15 text-rose-400' 
+                          ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400'
                           : isMinor 
-                            ? 'bg-amber-500/15 text-amber-400' 
-                            : 'bg-emerald-500/15 text-emerald-400';
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400';
 
                         return (
                           <div 
                             key={idx} 
-                            className="p-4 bg-slate-950 border border-slate-850 rounded-2xl flex flex-col justify-between space-y-3"
+                            className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl flex flex-col justify-between space-y-3"
                           >
                             <div className="flex justify-between items-start flex-row">
-                              <span className="text-xs font-black tracking-tight">{insight.destination}</span>
-                              <span className="text-sm font-black font-mono text-indigo-400">{insight.travelTime}</span>
+                              <span className="text-xs font-black tracking-tight text-slate-900 dark:text-white">{insight.destination}</span>
+                              <span className="text-sm font-black font-mono text-indigo-700 dark:text-indigo-400">{insight.travelTime}</span>
                             </div>
 
                             <div className="space-y-1">
                               <div className="flex items-center space-x-1.5 flex-row">
-                                <span className="text-[8px] bg-indigo-950 font-black text-indigo-300 px-1.5 py-0.5 rounded uppercase tracking-wider font-mono">
+                                <span className="text-[8px] bg-indigo-100 dark:bg-indigo-950 font-black text-indigo-700 dark:text-indigo-300 px-1.5 py-0.5 rounded uppercase tracking-wider font-mono">
                                   {insight.fastestMode}
                                 </span>
                                 <span className={`text-[8px] px-2 py-0.5 rounded uppercase font-black tracking-widest font-mono ${statusColor}`}>
                                   {insight.trafficStatus}
                                 </span>
                               </div>
-                              <p className="text-[10px] text-slate-400 leading-normal pt-1">{insight.routesDetails}</p>
+                              <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-normal pt-1">{insight.routesDetails}</p>
                             </div>
                           </div>
                         );
@@ -1916,7 +1953,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
            )}
 
            {/* ✨ Quick Task AI Suggestions Section */}
-          <section className="p-6 bg-gradient-to-br from-indigo-50/50 to-indigo-100/30 dark:from-slate-900/40 dark:to-slate-950/40 border border-indigo-100/40 dark:border-indigo-950/40 rounded-[36px] shadow-sm space-y-4">
+          <section className="home-dashboard-span-full p-6 bg-gradient-to-br from-indigo-50/50 to-indigo-100/30 dark:from-slate-900/40 dark:to-slate-950/40 border border-indigo-100/40 dark:border-indigo-950/40 rounded-[36px] shadow-sm space-y-4">
             <div className="flex justify-between items-center px-1 flex-row">
               <div>
                 <h3 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-2">
@@ -2013,7 +2050,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                               alert(`Local simulation: Registered booking request for ${rec.proName}`);
                             }
                           }}
-                          className="mt-1 px-3 py-1.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-750 text-white text-[8.5px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer border-none"
+                          className="mt-1 px-3 py-1.5 bg-indigo-600 dark:bg-indigo-650 hover:bg-indigo-700 dark:hover:bg-indigo-600 text-white text-[8.5px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer border-none"
                         >
                           Book Now
                         </button>
@@ -2029,6 +2066,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
             )}
           </section>
 
+          <div className="home-dashboard-masonry home-dashboard-span-full">
           {/* Customer Recent Activity Module */}
           <section className="mb-10">
             <h3 className="font-bold text-lg tracking-tight mb-4">Recent Activity</h3>
@@ -2564,6 +2602,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
               </button>
             </div>
           </section>
+          </div>
         </motion.div>
       )}
 
@@ -2573,7 +2612,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.98 }}
-          className="space-y-6 text-left"
+          className="home-dashboard-grid space-y-6 text-left"
         >
           <div className="p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[36px] shadow-sm space-y-2">
             <h3 className="font-extrabold text-xl font-sans tracking-tight text-slate-900 dark:text-white">Neighbourhood Board</h3>
@@ -2705,7 +2744,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                <button
                   type="button"
                   onClick={() => haptics.light()}
-                  className="flex-1 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-xl transition-all border-none bg-slate-900 text-white dark:bg-indigo-650 cursor-pointer"
+                  className="flex-1 py-1.5 text-[9px] font-black uppercase tracking-widest rounded-xl transition-all border-none bg-indigo-600 text-white dark:bg-indigo-650 cursor-pointer"
                >
                   📅 This Month
                </button>
@@ -2776,7 +2815,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                      window.dispatchEvent(notificationEvent);
                      alert("Excellent! You are verified to assist the next request near you. You have been awarded +5 Karma Points!");
                   }}
-                  className="w-full py-3 bg-[#111827] dark:bg-indigo-650 hover:bg-slate-850 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest border-none cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 shadow-md text-center"
+                  className="w-full py-3 bg-indigo-600 dark:bg-indigo-650 hover:bg-indigo-700 dark:hover:bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest border-none cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 shadow-md text-center"
                >
                   <Award size={14} />
                   Volunteer for neighborly support (+5 Karma)
@@ -2794,7 +2833,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -15 }}
-          className="space-y-6 text-left"
+          className="home-dashboard-grid space-y-6 text-left"
         >
           {/* Simple Budget Tracking Dashboard */}
           <section className="p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[36px] shadow-sm space-y-4">
