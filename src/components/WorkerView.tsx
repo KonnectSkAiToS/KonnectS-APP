@@ -740,12 +740,18 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
             bio: jobInfo.trim(),
             skills: skillsArray,
             verificationPhoto: capturedPhoto || null,
-            documents: prefJob === 'security' 
-              ? [certFile?.name, siaFile?.name, dbsFile?.name] 
+            // Firestore rejects arrays containing `undefined`, which silently failed the whole
+            // profile update when a document had not been attached yet.
+            documents: (prefJob === 'security'
+              ? [certFile?.name, siaFile?.name, dbsFile?.name]
               : [generalFile?.name]
+            ).filter((name): name is string => typeof name === 'string' && name.length > 0)
           });
         } catch (error) {
+          // Don't leave the user on a "100% complete" screen when nothing was saved.
           console.warn('Worker onboard update notice:', error);
+          setOnboardProgress(0);
+          alert('We could not save your worker profile. Check your connection and try again.');
         } finally {
           setIsSubmittingOnboard(false);
         }

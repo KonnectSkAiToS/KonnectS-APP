@@ -7,9 +7,12 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { askAI } from './geminiService';
 
+// NOTE: no `g` flag. A global regex keeps `lastIndex` between `.test()` calls, so the
+// same pattern would alternately match and miss on consecutive messages and let
+// personal details through. Non-global regexes are stateless here.
 const PII_REGEX = {
-  phone: /(\+44\s?7\d{3}|\b07\d{3})\s?\d{3}\s?\d{3}/g,
-  email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g
+  phone: /(\+44\s?7\d{3}|\b07\d{3})\s?\d{3}\s?\d{3}/,
+  email: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/
 };
 
 export async function sendMessageSafely(senderId: string, recipientId: string, text: string) {

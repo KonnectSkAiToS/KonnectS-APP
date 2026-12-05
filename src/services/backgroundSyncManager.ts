@@ -4,7 +4,7 @@
  */
 
 import { db } from '../lib/firebase';
-import { collection, doc, setDoc, deleteDoc, addDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getSyncQueue, removeFromSyncQueue } from '../utils/indexedDB';
 import { logSyncEvent } from './dbSyncService';
 import { batteryManager } from './batteryManager';
@@ -62,19 +62,25 @@ export async function processBackgroundSyncQueue() {
           
           if (payload.id && !payload.id.startsWith('temp-')) {
             docRef = doc(collectionRef, payload.id);
+            // `syncedAt` used to be written here as an ISO string. Security rules only allow a
+            // whitelisted set of fields on update, so the extra key made every queued update
+            // fail with permission-denied. Rules compare timestamps directly, so use the
+            // server value for `updatedAt` instead.
             await setDoc(docRef, {
               ...payload,
-              syncedAt: new Date().toISOString()
+              updatedAt: serverTimestamp()
             }, { merge: true });
           } else {
             // New doc
             const cleanPayload = { ...payload };
             if (cleanPayload.id) delete cleanPayload.id; // Let firestore auto-assign or use setDoc
             
+            // Rules require `createdAt` to be a timestamp equal to request.time; an ISO string
+            // failed validation, so offline-created records could never be reconciled.
             const newDoc = await addDoc(collectionRef, {
               ...cleanPayload,
-              createdAt: new Date().toISOString(),
-              syncedAt: new Date().toISOString()
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
             });
             console.log(`[BackgroundSync] Created new document in ${store} with ID ${newDoc.id}`);
           }

@@ -23,7 +23,6 @@ export function useFirestoreQuery<T>(build: () => Query | null, deps: unknown[],
       setState({ data: [], loading: false, error: null, source: 'cache' });
       return;
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setState(s => ({ ...s, loading: true }));
     return onSnapshot(
       q,
