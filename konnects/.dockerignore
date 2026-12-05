@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+*.md
+*.pdf
+public/KonnectS_Codebase.pdf
+src/tests
+**/*.test.ts
+**/*.test.tsx
