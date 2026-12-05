@@ -33,8 +33,16 @@ export async function audited(
 export function useLive(key: string, mk: () => Query | null) {
   const [rows, set] = useState<any[]>([]);
   useEffect(() => {
-    const q = mk(); if (!q) { set([]); return; }
+    const q = mk();
+    if (!q) {
+      // Clearing asynchronously: setting state directly inside an effect forces an extra
+      // render pass before paint. Also stops rows from a previous `key` leaking through.
+      const t = setTimeout(() => set([]), 0);
+      return () => clearTimeout(t);
+    }
     return onSnapshot(q, s => set(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => console.error(key, e));
+    // `mk` is deliberately excluded: `key` is the contract, and callers pass an inline factory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return rows;
 }

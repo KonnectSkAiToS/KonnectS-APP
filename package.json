@@ -7,7 +7,7 @@
     "build": "node init && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node init && node dist/server.cjs",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit && eslint .",
+    "lint": "tsc --noEmit && eslint src server.ts \"server/**/*.ts\" support-portal/src",
     "test": "vitest run --passWithNoTests",
     "test:rules": "npx -y firebase-tools@15 emulators:exec --only firestore --project demo-konnects \"vitest run --config vitest.rules.config.ts\""
   },

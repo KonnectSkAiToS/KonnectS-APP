@@ -4,7 +4,7 @@
  */
 
 import { APIProvider, Map, Marker } from '@vis.gl/react-google-maps';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, Navigation, MapPin, Briefcase, Zap, Info, ShieldAlert, Sliders, AlertTriangle } from 'lucide-react';
 import { db } from '../lib/firebase';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
@@ -48,26 +48,28 @@ export function MapView({ onBack }: { onBack: () => void }) {
     return () => unsubscribe();
   }, [profile?.uid]);
 
-  // Combined real/simulated bookings list
-  const mockBooking: ServiceBooking = {
-    id: 'sim-booking-plumber',
-    customerId: profile?.uid || 'user-123',
-    serviceType: 'Urgent Plumber',
-    description: 'Resolving bathroom pipe leakage',
-    status: 'accepted',
-    price: 38,
-    pickupLocation: {
-      lat: 51.5134,
-      lng: -0.1128,
-      address: 'Holborn, London'
-    },
-    expiresAt: null,
-    createdAt: null
-  };
-
-  const bookingsToDisplay = simulateDemo 
-    ? [...activeBookings, mockBooking]
-    : activeBookings;
+  // Combined real/simulated bookings list.
+  // Memoised: this array is a dependency of the worker-movement interval below, so
+  // rebuilding it on every render used to tear down and restart the timer continuously.
+  const bookingsToDisplay = useMemo(() => {
+    if (!simulateDemo) return activeBookings;
+    const mockBooking: ServiceBooking = {
+      id: 'sim-booking-plumber',
+      customerId: profile?.uid || 'user-123',
+      serviceType: 'Urgent Plumber',
+      description: 'Resolving bathroom pipe leakage',
+      status: 'accepted',
+      price: 38,
+      pickupLocation: {
+        lat: 51.5134,
+        lng: -0.1128,
+        address: 'Holborn, London'
+      },
+      expiresAt: null,
+      createdAt: null
+    };
+    return [...activeBookings, mockBooking];
+  }, [activeBookings, simulateDemo, profile?.uid]);
 
   // Real-time worker position simulation
   useEffect(() => {

@@ -754,7 +754,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
     }
 
     return base;
-  }, [activeSector, searchQuery, filterToday, filterTopRated, filterDistance, hiddenProIds, liveWorkers, profile?.location]);
+  }, [activeSector, searchQuery, filterToday, filterTopRated, filterDistance, hiddenProIds, liveWorkers, profile?.location, globalDist, globalRate, globalVer]);
 
   return (
     <div className="app-page mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8">
