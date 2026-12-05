@@ -290,6 +290,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const enterGuestMode = async () => {
     try {
       await signInAnonymously(auth);
+      // If the sign-in overlay is open (guest tapped Log in, then chose
+      // guest browsing again), close it and return to the app.
+      setAuthEntryMode(null);
     } catch (err: any) {
       if (err?.code === 'auth/operation-not-allowed') {
         throw new Error('Guest browsing is not switched on yet. Please create an account or log in.');
