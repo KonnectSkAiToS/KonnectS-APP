@@ -424,12 +424,12 @@ function AppContent() {
   }
 
   if (
-  profile?.uid === user.uid &&
-  profile.requiresEmailVerification &&
-  !user.emailVerified
-) {
-  return <EmailVerificationGate user={user} />;
-}
+    !user.isAnonymous &&
+    !user.emailVerified &&
+    user.providerData.some((provider) => provider.providerId === "password")
+  ) {
+    return <EmailVerificationGate user={user} />;
+  }
 
   if (showOnboarding) {
     if (!profile || profile.uid !== user.uid) {
@@ -447,7 +447,6 @@ function AppContent() {
       <OnboardingFlow
         key={user.uid}
         initialChoices={{
-          role: profile.onboardingRole,
           neighborhoodName: profile.neighborhood?.name,
           radiusKm: profile.neighborhood?.radiusKm,
         }}

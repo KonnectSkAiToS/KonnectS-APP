@@ -1263,6 +1263,7 @@ Your transaction is secured with ISO-27001 standard.
       value: "swap_dashboard",
       color: "bg-indigo-50 text-indigo-600",
     },
+    /* Rewards & Referrals is hidden until launch.
     {
       icon: Award,
       label: t("profile.title").includes("Profile")
@@ -1271,6 +1272,7 @@ Your transaction is secured with ISO-27001 standard.
       value: "rewards",
       color: "bg-amber-50 text-amber-600",
     },
+    */
     {
       icon: Mic,
       label: t("profile.title").includes("Profile")
