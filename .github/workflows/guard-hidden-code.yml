@@ -1,0 +1,25 @@
+# Fails any push or pull request that contains code hidden behind a long run of spaces.
+# This is how obfuscated malware was repeatedly added to init and eslint.config.js files: the real
+# line ends, then 100+ spaces, then the payload, so it is invisible in editors and diffs.
+name: Guard against hidden code
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  hidden-code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail on code hidden after a long run of spaces
+        run: |
+          hits=$(git grep -nIE '\S {40,}\S' -- . ':!*.md' ':!*.pdf' ':!package-lock.json' ':!*.lock' ':!*.svg' | cut -c1-160 || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::Found code hidden after a long run of spaces (lines above). Do not merge."
+            exit 1
+          fi
+          echo "No hidden code found."

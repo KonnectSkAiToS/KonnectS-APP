@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "konnects-2f4a5"
+  },
+  "targets": {
+    "konnects-2f4a5": {
+      "hosting": {
+        "app": [
+          "konnects1"
+        ],
+        "portal": [
+          "konnects-2f4a5"
+        ]
+      }
+    }
   }
 }
