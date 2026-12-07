@@ -2,6 +2,7 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { SplashGate } from './components/SplashScreen.tsx';
 import { auth } from './lib/firebase.ts';
 import { installApiAuth } from './lib/apiAuth.ts';
 import './index.css';
@@ -15,7 +16,9 @@ installApiAuth(async () => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <SplashGate>
+        <App />
+      </SplashGate>
     </ErrorBoundary>
   </StrictMode>,
 );
