@@ -33,13 +33,6 @@
       ],
       "rewrites": [
         {
-          "source": "/api/**",
-          "run": {
-            "serviceId": "konnects-api",
-            "region": "europe-west2"
-          }
-        },
-        {
           "source": "**",
           "destination": "/index.html"
         }
