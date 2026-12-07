@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { UserAvatar } from './UserAvatar';
+import { BrandLogo } from './BrandLogo';
 import { haptics } from '../utils/haptics';
 
 interface HeaderProps {
@@ -266,9 +267,9 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
           </div>
         </button>
 
-        {/* Center Title or Mode Badge */}
-        <div className="hidden md:flex items-center space-x-2 select-none pointer-events-none">
-          <span className="text-[10px] font-black tracking-[0.2em] text-slate-800 dark:text-slate-200 uppercase">UrbanNet</span>
+        {/* Brand mark: the hands emblem, centred in the header bar */}
+        <div className="flex items-center justify-center select-none pointer-events-none" aria-hidden="true">
+          <BrandLogo variant="emblem" className="h-11 w-14 rounded-2xl border border-[#EEE2D6]" alt="" />
         </div>
 
         {/* Action Controls: Mode Switch & Notifications */}

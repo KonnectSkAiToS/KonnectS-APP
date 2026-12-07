@@ -5,7 +5,6 @@ coverage/
 .DS_Store
 *.log
 !.env.example
-.env
 config.bat
 
 # also matches a node_modules symlink (the "node_modules/" form only matches directories)
