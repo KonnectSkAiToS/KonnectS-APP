@@ -418,6 +418,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
       // Automatic seamless fallback to simulated OAuth profile for Apple / Microsoft / unconfigured providers in dev/sandbox
       try {
+        if (provider === 'google') throw err;
         await simulateOAuthSignIn(provider);
         haptics.success();
         return;

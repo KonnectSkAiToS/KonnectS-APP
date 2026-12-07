@@ -130,9 +130,11 @@ export function ProfileOverview({
     radiusKm <= 50
       ? `Within ${radiusKm} km`
       : undefined;
+  /* Reward balance is hidden with the Community rewards card.
   const points = Number.isFinite(profile.rewardsPoints)
     ? Math.max(0, profile.rewardsPoints)
     : 0;
+  */
   const badges = [...new Set(profile.earnedBadges || [])];
 
   const badgeLevelIndex = BADGE_LEVELS.reduce(
@@ -311,7 +313,7 @@ export function ProfileOverview({
                 value: "verification",
                 icon: ShieldCheck,
               },
-              { label: "Rewards & badges", value: "rewards", icon: Award },
+              // { label: "Rewards & badges", value: "rewards", icon: Award },
               { label: "Account settings", value: "settings", icon: Settings },
             ].map(({ label, value, icon: Icon }) => (
               <button
@@ -403,7 +405,7 @@ export function ProfileOverview({
             </div>
           </section>
 
-          <div className="grid gap-6 xl:grid-cols-2">
+          <div className="grid gap-6">
             <section className={`${panel} p-5 sm:p-6`}>
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
                 {verified ? (
@@ -427,6 +429,7 @@ export function ProfileOverview({
               </button>
             </section>
 
+            {/* Community rewards is hidden until launch.
             <section className={`${panel} p-5 sm:p-6`}>
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
                 <Award size={22} />
@@ -450,6 +453,7 @@ export function ProfileOverview({
                 <ArrowUpRight size={16} />
               </button>
             </section>
+            */}
           </div>
 
           {false && (

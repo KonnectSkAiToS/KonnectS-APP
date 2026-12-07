@@ -6,7 +6,6 @@ export type OnboardingRole =
   | 'community_member';
 
 export interface OnboardingChoices {
-  role: OnboardingRole;
   neighborhoodName: string;
   radiusKm: number;
 }
@@ -18,13 +17,6 @@ export async function saveOnboarding(
 
   if (!user || user.isAnonymous) {
     throw new Error('Please sign in to save your onboarding choices.');
-  }
-
-  if (
-    choices.role !== 'service_provider' &&
-    choices.role !== 'community_member'
-  ) {
-    throw new Error('Choose how you want to use KonnectS.');
   }
 
   const name = choices.neighborhoodName.trim();
@@ -41,8 +33,8 @@ export async function saveOnboarding(
     throw new Error('Choose a radius between 1 and 50 kilometres.');
   }
 
+  await user.getIdToken(true);
   await updateDoc(doc(db, 'users', user.uid), {
-    onboardingRole: choices.role,
     neighborhood: {
       name,
       radiusKm: choices.radiusKm,

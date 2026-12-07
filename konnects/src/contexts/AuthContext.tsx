@@ -316,14 +316,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const closeAuth = () => setAuthEntryMode(null);
 
-  // Once a real (non-anonymous) account signs in, close any auth overlay.
-  useEffect(() => {
-    if (user && !user.isAnonymous) {
-      setAuthEntryMode(null);
-      setSignInPromptOpen(false);
-    }
-  }, [user]);
-
   // Sync profile details to Supabase upon any local update or change
   useEffect(() => {
     if (profile) {
@@ -344,6 +336,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       setUser(user);
+      if (user && !user.isAnonymous) {
+        setAuthEntryMode(null);
+        setSignInPromptOpen(false);
+      }
       
       if (user) {
         const docRef = doc(db, 'users', user.uid);
@@ -540,9 +536,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}`);
         }
       } else {
-        await updateDoc(docRef, {
-          loginCount: increment(1)
-        });
+        try {
+          await updateDoc(docRef, {
+            loginCount: increment(1)
+          });
+        } catch (error) {
+          console.warn('Could not update login count:', error);
+        }
       }
 
       if (providerName === 'google') {

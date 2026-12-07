@@ -12,6 +12,7 @@ export function EmailVerificationGate({ user }: { user: User }) {
     try {
       await reload(user);
       if (user.emailVerified) {
+        await user.getIdToken(true);
         window.location.reload();
       } else {
         setMessage('Your email is not verified yet. Open the link in your inbox, then check again.');
@@ -44,7 +45,7 @@ export function EmailVerificationGate({ user }: { user: User }) {
           We sent a verification link to <strong>{user.email}</strong>.
           Open the link before continuing to onboarding.
         </p>
-        {message && <p role="status" className="mt-4 text-sm">{message}</p>}
+        {message && <p role="status" className="mt-4 text-sm text-red-600">{message}</p>}
         <button
           type="button"
           onClick={checkVerification}
