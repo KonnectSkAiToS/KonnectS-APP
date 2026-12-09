@@ -4,6 +4,10 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Secrets: never commit real environment files (only the example is tracked)
+.env
+.env.*
 !.env.example
 config.bat
 
