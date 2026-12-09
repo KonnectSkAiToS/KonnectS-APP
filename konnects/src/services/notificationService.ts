@@ -164,28 +164,6 @@ export const startBookingNotificationListener = (userId: string) => {
   return unsubscribe;
 };
 
-// Help simulate transitions during ride matching requests
-export const listenToRideLocalChanges = () => {
-  const handleStorageChange = (e: StorageEvent) => {
-    if (e.key === 'urbanNet_activeRide' && e.newValue) {
-      try {
-        const ride = JSON.parse(e.newValue);
-        if (ride.step === 2) {
-          // searching radar
-          addNotification('ride', 'Searching for Rides', `UrbanNet radar matching drivers near "${ride.destination}"...`);
-        } else if (ride.step === 3) {
-          addNotification('ride', 'Driver Dispatched', `Alex M. (Tesla Model 3) has accepted your ride request. Current ETA: 2 mins.`);
-        }
-      } catch (err) {
-        console.error('Ride parsing error', err);
-      }
-    }
-  };
-
-  window.addEventListener('storage', handleStorageChange);
-  return () => window.removeEventListener('storage', handleStorageChange);
-};
-
 export interface ScheduledRide {
   id: string;
   destination: string;
@@ -194,8 +172,9 @@ export interface ScheduledRide {
   notified: boolean;
 }
 
-// Background scheduler that checks for scheduled rides and calculates dynamic departure suggestions
-// using simulated Google Maps Route Matrix, traffic volumes, and local weather forecasts.
+// Reminder for rides the user saved on this device. Rides are not live
+// yet, so this only reminds them of the time they saved — it does not
+// book a driver or estimate traffic.
 export const checkScheduledRides = () => {
   try {
     const raw = localStorage.getItem('konnects_scheduled_rides');
@@ -206,47 +185,10 @@ export const checkScheduledRides = () => {
 
     const modifiedRides = rides.map((ride) => {
       if (ride.notified) return ride;
-
-      const diffMs = ride.scheduledTime - now;
-      const diffMins = diffMs / 60000;
-
-      // 1. Google Maps Platform routing calculations:
-      // We calculate baseline travel duration corresponding to distance
-      const baseDurationMins = 15; 
-      
-      // 2. Google Maps Real-time Traffic Delays:
-      // Simulate peak hour congestion density
-      const trafficConditions = ['Light Congestion', 'Moderate Density', 'Heavy Gridlock'];
-      const trafficIndex = Math.floor((ride.scheduledTime % 30000) / 10000) % 3;
-      const trafficState = trafficConditions[trafficIndex];
-      const trafficDelayMins = trafficIndex === 2 ? 8 : trafficIndex === 1 ? 4 : 0;
-
-      // 3. Current Weather Hazards:
-      // High-precision meteorological delays
-      const weatherForecasts = ['Sunny & Dry', 'Wet Rain', 'Heavy Thunderstorm'];
-      const weatherIndex = Math.floor((ride.scheduledTime % 15000) / 5000) % 3;
-      const weatherState = weatherForecasts[weatherIndex];
-      const weatherDelayMins = weatherIndex === 2 ? 7 : weatherIndex === 1 ? 3 : 0;
-
-      // 4. Proposed early departure margin:
-      const totalSuggestedPriorMins = baseDurationMins + trafficDelayMins + weatherDelayMins;
-
-      // We proactively trigger departure suggestion when user falls within the revised departure warning window
-      const lowerLimit = totalSuggestedPriorMins;
-      const upperLimit = totalSuggestedPriorMins + 1.2;
-
-      if (diffMins > 0 && diffMins <= upperLimit && diffMins >= lowerLimit) {
-        let titleLine = '🚗 Proactive Departure Alert';
-        let messageText = '';
-
-        if (trafficDelayMins > 0 || weatherDelayMins > 0) {
-          titleLine = '⚠️ Dynamic Route Departure Warning';
-          messageText = `Google Maps recommends leaving now (revised to ${totalSuggestedPriorMins} mins early) for ride to "${ride.destination}". Preemptive traffic indicates "${trafficState}" & weather indicates "${weatherState}" (+${trafficDelayMins + weatherDelayMins}m total delays).`;
-        } else {
-          messageText = `Leave now for your scheduled ride from "${ride.pickup}" to "${ride.destination}"! Google Maps estimates clear roads (${baseDurationMins} mins travel time remaining).`;
-        }
-
-        addNotification('ride', titleLine, messageText);
+      const diffMins = (ride.scheduledTime - now) / 60000;
+      if (diffMins > 0 && diffMins <= 30) {
+        addNotification('ride', 'Saved ride reminder',
+          `You saved a ride to "${ride.destination}" for ${new Date(ride.scheduledTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Rides aren't live on KonnectS yet, so no driver is booked — please arrange your journey another way for now.`);
         updated = true;
         return { ...ride, notified: true };
       }

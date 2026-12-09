@@ -565,35 +565,7 @@ Your transaction is secured with ISO-27001 standard.
     const saved = localStorage.getItem("saved_labor_credits");
     return saved ? parseFloat(saved) : 24.5;
   });
-  const [pendingSwaps, setPendingSwaps] = useState([
-    {
-      id: "sw-1",
-      senderName: "Oliver T.",
-      location: "Shoreditch (0.2 mi)",
-      skill: "Electrical Repair",
-      hours: 3.0,
-      credits: 3.0,
-      date: "Today",
-    },
-    {
-      id: "sw-2",
-      senderName: "Hannah B.",
-      location: "Hoxton (0.5 mi)",
-      skill: "Gutter & Drain Clearing",
-      hours: 1.5,
-      credits: 1.5,
-      date: "Yesterday",
-    },
-    {
-      id: "sw-3",
-      senderName: "Marcus V.",
-      location: "Hackney (0.8 mi)",
-      skill: "Garden Pruning & Landscaping",
-      hours: 4.0,
-      credits: 4.0,
-      date: "2 days ago",
-    },
-  ]);
+  const [pendingSwaps, setPendingSwaps] = useState<any[]>([]);
   const [completedSwaps, setCompletedSwaps] = useState<
     Array<{
       id: string;
@@ -602,22 +574,7 @@ Your transaction is secured with ISO-27001 standard.
       credits: number;
       date: string;
     }>
-  >([
-    {
-      id: "csw-1",
-      name: "Zoe J.",
-      skill: "Furniture Flatpack Assembly",
-      credits: 2.0,
-      date: "04 June 2026",
-    },
-    {
-      id: "csw-2",
-      name: "Albert R.",
-      skill: "Lawn Mowing & Edging",
-      credits: 1.5,
-      date: "28 May 2026",
-    },
-  ]);
+  >([]);
 
   // Custom states for local user profile features
   const [privacyShieldActive, setPrivacyShieldActive] = useState<boolean>(
@@ -3271,72 +3228,20 @@ Your transaction is secured with ISO-27001 standard.
                         : "General Trade Skills"}
                     </h4>
                     <span className="text-[9px] font-mono font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-950/20 px-2 py-0.5 rounded-md">
-                      Verified Matches
+                      Community requests
                     </span>
                   </div>
 
                   {/* List dynamic matching offers based on verification credentials */}
                   <div className="space-y-2.5">
-                    {((): any[] => {
-                      const trade =
-                        (profile?.workerType as string) || "general";
-                      if (
-                        trade === "electrician" ||
-                        trade === "plumber" ||
-                        trade === "heating"
-                      ) {
-                        return [
-                          {
-                            title: "Radiator Bleeding assistance",
-                            requester: "Mick A.",
-                            reward: 1.5,
-                            location: "Old Street (0.3 mi)",
-                            urgent: true,
-                          },
-                          {
-                            title: "Fix under-sink double drain valve",
-                            requester: "Leanne P.",
-                            reward: 2.0,
-                            location: "Shoreditch Green (0.4 mi)",
-                            urgent: false,
-                          },
-                        ];
-                      } else if (trade === "cleaning" || trade === "assembly") {
-                        return [
-                          {
-                            title: "End-of-tenancy studio sanitise help",
-                            requester: "Fiona G.",
-                            reward: 3.5,
-                            location: "Hoxton Square (0.2 mi)",
-                            urgent: true,
-                          },
-                          {
-                            title: "Flatpack wardrobe back board fitting",
-                            requester: "Tom S.",
-                            reward: 2.5,
-                            location: "Pitfield St (0.5 mi)",
-                            urgent: false,
-                          },
-                        ];
-                      } else {
-                        return [
-                          {
-                            title: "Garden fence painting (10 panels)",
-                            requester: "Doreen M.",
-                            reward: 3.0,
-                            location: "Hackney Road (0.6 mi)",
-                            urgent: false,
-                          },
-                          {
-                            title: "Heavy box relocation into loft storage",
-                            requester: "Will B.",
-                            reward: 1.5,
-                            location: "Shoreditch High St (0.2 mi)",
-                            urgent: true,
-                          },
-                        ];
-                      }
-                    })().map((match, i) => (
+                    {([] as any[]).length === 0 && (
+                      <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-150/40 dark:border-slate-800 text-left">
+                        <p className="text-[11px] font-semibold text-slate-500 leading-relaxed">
+                          No skill matches yet. When neighbours post requests that fit your skills, they'll appear here.
+                        </p>
+                      </div>
+                    )}
+                    {([] as any[]).map((match, i) => (
                       <div
                         key={i}
                         className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-150/40 dark:border-slate-800 text-left flex items-center justify-between"

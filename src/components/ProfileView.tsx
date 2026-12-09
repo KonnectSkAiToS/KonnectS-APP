@@ -315,11 +315,7 @@ Your transaction is secured with ISO-27001 standard.
   const [inviteEmail, setInviteEmail] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
   const [inviteStatus, setInviteStatus] = useState<'idle' | 'sending' | 'success'>('idle');
-  const [referrals, setReferrals] = useState<Array<{ name: string; contact: string; status: 'Signed Up' | 'Completed Task' | 'Pending'; reward: string }>>([
-    { name: 'Charlotte W.', contact: 'charlotte@shoreditch.co.uk', status: 'Completed Task', reward: '£10.00 Discount Earned' },
-    { name: 'David K.', contact: 'david.k@london.edu', status: 'Signed Up', reward: 'Pending First Job' },
-    { name: 'Marcus Avery', contact: 'marcus.a@hackney.org', status: 'Pending', reward: 'Pending Sign-up' }
-  ]);
+  const [referrals, setReferrals] = useState<Array<{ name: string; contact: string; status: 'Signed Up' | 'Completed Task' | 'Pending'; reward: string }>>([]);
 
   // Saved Addresses State
   const [addresses, setAddresses] = useState<Array<{ id: string; label: string; address: string }>>(() => {
@@ -355,15 +351,8 @@ Your transaction is secured with ISO-27001 standard.
     const saved = localStorage.getItem('saved_labor_credits');
     return saved ? parseFloat(saved) : 24.5;
   });
-  const [pendingSwaps, setPendingSwaps] = useState([
-    { id: 'sw-1', senderName: 'Oliver T.', location: 'Shoreditch (0.2 mi)', skill: 'Electrical Repair', hours: 3.0, credits: 3.0, date: 'Today' },
-    { id: 'sw-2', senderName: 'Hannah B.', location: 'Hoxton (0.5 mi)', skill: 'Gutter & Drain Clearing', hours: 1.5, credits: 1.5, date: 'Yesterday' },
-    { id: 'sw-3', senderName: 'Marcus V.', location: 'Hackney (0.8 mi)', skill: 'Garden Pruning & Landscaping', hours: 4.0, credits: 4.0, date: '2 days ago' }
-  ]);
-  const [completedSwaps, setCompletedSwaps] = useState<Array<{ id: string; name: string; skill: string; credits: number; date: string }>>([
-    { id: 'csw-1', name: 'Zoe J.', skill: 'Furniture Flatpack Assembly', credits: 2.0, date: '04 June 2026' },
-    { id: 'csw-2', name: 'Albert R.', skill: 'Lawn Mowing & Edging', credits: 1.5, date: '28 May 2026' }
-  ]);
+  const [pendingSwaps, setPendingSwaps] = useState<Array<{ id: string; senderName: string; location: string; skill: string; hours: number; credits: number; date: string }>>([]);
+  const [completedSwaps, setCompletedSwaps] = useState<Array<{ id: string; name: string; skill: string; credits: number; date: string }>>([]);
 
   // Custom states for local user profile features
   const [privacyShieldActive, setPrivacyShieldActive] = useState<boolean>(() => {
@@ -2572,71 +2561,12 @@ Your transaction is secured with ISO-27001 standard.
                            <h4 className="text-xs font-black uppercase tracking-widest text-[#64748b] text-slate-500">
                               Matches for: {profile?.workerType ? profile.workerType.replace('_', ' ').toUpperCase() : 'General Trade Skills'}
                            </h4>
-                           <span className="text-[9px] font-mono font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-950/20 px-2 py-0.5 rounded-md">Verified Matches</span>
+                           <span className="text-[9px] font-mono font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest bg-indigo-50 dark:bg-indigo-950/20 px-2 py-0.5 rounded-md">Skill matches</span>
                         </div>
 
-                        {/* List dynamic matching offers based on verification credentials */}
-                        <div className="space-y-2.5">
-                           {((): any[] => {
-                              const trade = (profile?.workerType as string) || 'general';
-                              if (trade === 'electrician' || trade === 'plumber' || trade === 'heating') {
-                                 return [
-                                    { title: 'Radiator Bleeding assistance', requester: 'Mick A.', reward: 1.5, location: 'Old Street (0.3 mi)', urgent: true },
-                                    { title: 'Fix under-sink double drain valve', requester: 'Leanne P.', reward: 2.0, location: 'Shoreditch Green (0.4 mi)', urgent: false }
-                                 ];
-                              } else if (trade === 'cleaning' || trade === 'assembly') {
-                                 return [
-                                    { title: 'End-of-tenancy studio sanitise help', requester: 'Fiona G.', reward: 3.5, location: 'Hoxton Square (0.2 mi)', urgent: true },
-                                    { title: 'Flatpack wardrobe back board fitting', requester: 'Tom S.', reward: 2.5, location: 'Pitfield St (0.5 mi)', urgent: false }
-                                 ];
-                              } else {
-                                 return [
-                                    { title: 'Garden fence painting (10 panels)', requester: 'Doreen M.', reward: 3.0, location: 'Hackney Road (0.6 mi)', urgent: false },
-                                    { title: 'Heavy box relocation into loft storage', requester: 'Will B.', reward: 1.5, location: 'Shoreditch High St (0.2 mi)', urgent: true }
-                                 ];
-                              }
-                           })().map((match, i) => (
-                              <div 
-                                 key={i}
-                                 className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-150/40 dark:border-slate-800 text-left flex items-center justify-between"
-                              >
-                                 <div className="space-y-1">
-                                    <div className="flex items-center space-x-1.5 flex-wrap">
-                                       <span className="text-[9px] font-extrabold text-indigo-600 bg-indigo-50 dark:bg-indigo-950/25 px-1.5 py-0.5 rounded-md uppercase tracking-wide">MATCHED</span>
-                                       {match.urgent && (
-                                          <span className="text-[9px] font-extrabold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded-md uppercase tracking-wide">URGENT</span>
-                                       )}
-                                       <span className="text-[9px] text-[#94a3b8] font-bold">{match.location}</span>
-                                    </div>
-                                    <h5 className="font-extrabold text-xs text-slate-855 dark:text-white">{match.title}</h5>
-                                    <span className="text-[10px] text-slate-500 block">Demanded by: <span className="font-bold">{match.requester}</span></span>
-                                 </div>
-                                 <div className="text-right shrink-0 ml-3 flex flex-col items-end space-y-1.5 align-middle justify-center">
-                                    <span className="text-xs font-mono font-black text-indigo-600 dark:text-indigo-400">+{match.reward.toFixed(1)} Cr</span>
-                                    <button
-                                       type="button"
-                                       onClick={() => {
-                                          haptics.success();
-                                          // Add to pending swaps
-                                          const newPending = {
-                                             id: `sw-${Date.now()}`,
-                                             senderName: match.requester,
-                                             location: match.location,
-                                             skill: match.title,
-                                             hours: match.reward,
-                                             credits: match.reward,
-                                             date: 'Today'
-                                          };
-                                          setPendingSwaps(prev => [newPending, ...prev]);
-                                          alert(`Perfect! Accepted matches. Request sent in Shoreditch. Wait for ${match.requester} check-in.`);
-                                       }}
-                                       className="px-2.5 py-1.5 bg-slate-900 hover:bg-black dark:bg-slate-100 text-white dark:text-slate-950 rounded-lg text-[9px] font-black uppercase tracking-wider border-none cursor-pointer"
-                                    >
-                                       Accept Match
-                                    </button>
-                                 </div>
-                              </div>
-                           ))}
+                        {/* Skill-matched swap requests: none until neighbours post real ones */}
+                        <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-150/40 dark:border-slate-800 text-left">
+                           <p className="text-[11px] text-slate-500 font-semibold leading-relaxed">No skill-matched requests yet. When neighbours post real swap requests that fit your skills, they'll appear here.</p>
                         </div>
                      </div>
 

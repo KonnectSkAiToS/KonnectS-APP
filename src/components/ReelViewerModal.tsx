@@ -15,6 +15,7 @@ import { WorkerReel } from '../types/reels';
 import { haptics } from '../utils/haptics';
 import { db, auth } from '../lib/firebase';
 import { doc, updateDoc, increment } from 'firebase/firestore';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ReelViewerModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ export function ReelViewerModal({
   onBookWorker,
   onChatWorker
 }: ReelViewerModalProps) {
+  const { requireAccount } = useAuth();
   const [currentIndex, setCurrentIndex] = useState(initialReelIndex);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
@@ -149,6 +151,7 @@ export function ReelViewerModal({
   }, [isOpen, currentIndex, reels.length, activeReel]);
 
   const handleLike = async () => {
+    if (!requireAccount()) return;
     if (!activeReel) return;
     haptics.success();
     const isCurrentlyLiked = !!likedReelIds[activeReel.id];
@@ -533,7 +536,7 @@ export function ReelViewerModal({
                     } else if (onChatWorker) {
                       onChatWorker(activeReel.workerId, activeReel.workerName);
                     } else {
-                      alert(`Booking request initiated for ${activeReel.workerName} (${activeReel.tradeCategory})!`);
+                      alert(`Online booking isn't live yet, so no request has been sent to ${activeReel.workerName}. Booking opens at launch.`);
                     }
                   }}
                   className="flex-1 py-2.5 px-4 bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer border-none shadow-lg shadow-rose-500/30 transition-all active:scale-95"

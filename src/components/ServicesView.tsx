@@ -26,8 +26,11 @@ import { CalendarSyncManager } from '../services/calendarService';
 import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { getReviewSummary } from '../services/geminiService';
-import { Camera } from 'lucide-react';
-import { EmptyState } from './ui';
+import { Camera, Film, Play } from 'lucide-react';
+import { WorkerReel } from '../types/reels';
+import { getStoredLocalReels } from '../utils/reelsData';
+import { ReelViewerModal } from './ReelViewerModal';
+import { EmptyState, ListSkeleton } from './ui';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -75,12 +78,14 @@ const ALL_SPECIFIC_ROLES = [
 
 // Pre-seeded professional database matching Shoreditch geographic location
 export function ServicesView({ onChat }: { onChat: (id: string, name: string) => void }) {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const { workers: liveWorkers } = useWorkers();
   const hubs = useHubs();
   const activeBookings = useActiveBookings();
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'booking' | 'success'>('idle');
   const [selectedService, setSelectedService] = useState<{name: string, price: number, proName?: string, proId?: string} | null>(null);
+  const [tradeReels, setTradeReels] = useState<WorkerReel[]>(() => getStoredLocalReels());
+  const [activeReelIndex, setActiveReelIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [showARScanModal, setShowARScanModal] = useState(false);
   const [roomScanData, setRoomScanData] = useState<any | null>(null);
@@ -525,6 +530,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   };
 
   const handleConfirmVoiceBooking = async () => {
+    if (!requireAccount()) return;
     if (!voiceParsedBooking || !user?.uid) return;
     setBookingStatus('booking');
     
@@ -605,6 +611,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isMapPicking, setIsMapPicking] = useState<'pickup' | 'dropoff' | null>(null);
 
   const handleBookNow = async () => {
+    if (!requireAccount()) return;
     if (!user?.uid || !selectedService) return;
     setBookingStatus('booking');
     
@@ -843,10 +850,86 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
           <Shield size={22} className="animate-pulse" />
         </div>
         <div>
-          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">TFL & UK Right-to-Work Vetted</h4>
-          <p className="text-[9px] font-semibold leading-relaxed text-slate-600 dark:text-slate-400">All active London service workers have undergone verified document audits and background checks.</p>
+          <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">Provider Credentials</h4>
+          <p className="text-[9px] font-semibold leading-relaxed text-slate-600 dark:text-slate-400">Providers appear here as they join KonnectS. Each profile shows the credentials that provider has shared — check the profile before you book.</p>
         </div>
       </div>
+
+      {/* TRADE EXPERIENCE REELS CAROUSEL */}
+      {tradeReels.length > 0 && (
+        <div className="mb-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="p-1.5 rounded-xl bg-rose-500/10 text-rose-500">
+                <Film size={14} />
+              </span>
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-1.5">
+                  Trade Experience Reels
+                  <span className="text-[8px] bg-rose-500 text-white font-black px-1.5 py-0.5 rounded-full">
+                    Videos & Photos
+                  </span>
+                </h3>
+                <p className="text-[9.5px] text-slate-400 font-medium">Watch real work by local plumbers, electricians & trades before you hire</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => { haptics.light(); setActiveReelIndex(0); }}
+              className="text-[10px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 uppercase tracking-wider cursor-pointer border-none bg-transparent flex items-center gap-1"
+            >
+              <span>Watch All ({tradeReels.length})</span>
+              <span>→</span>
+            </button>
+          </div>
+
+          {/* Horizontal Reels Row */}
+          <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none snap-x">
+            {tradeReels.map((reel, idx) => (
+              <div
+                key={reel.id}
+                onClick={() => { haptics.light(); setActiveReelIndex(idx); }}
+                className="group relative flex-shrink-0 w-36 sm:w-40 aspect-[9/13] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all cursor-pointer snap-start flex flex-col justify-between"
+              >
+                <img
+                  src={reel.thumbnailUrl || reel.mediaUrl || reel.afterImageUrl}
+                  alt={reel.title}
+                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+
+                {/* Gradient Overlays */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/60 pointer-events-none" />
+
+                {/* Top Badge: Trade Category */}
+                <div className="relative z-10 p-2 flex items-center justify-between">
+                  <span className="px-2 py-0.5 rounded-full bg-rose-500/90 text-white text-[8px] font-black uppercase tracking-wider backdrop-blur-xs">
+                    {reel.tradeCategory}
+                  </span>
+                  <div className="w-5 h-5 rounded-full bg-white/20 text-white flex items-center justify-center backdrop-blur-xs">
+                    <Play size={8} className="fill-white ml-0.5" />
+                  </div>
+                </div>
+
+                {/* Bottom Info */}
+                <div className="relative z-10 p-2.5 space-y-1">
+                  <p className="text-[10px] font-extrabold text-white line-clamp-2 leading-tight">
+                    {reel.title}
+                  </p>
+                  <p className="text-[9px] text-slate-300 truncate font-semibold">
+                    {reel.workerName} • £{reel.workerHourlyRate || 55}/hr
+                  </p>
+                  {reel.clientSavings && (
+                    <span className="inline-block text-[7.5px] font-bold text-emerald-300 bg-emerald-950/60 px-1 rounded truncate max-w-full">
+                      💰 {reel.clientSavings}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Search and Dictionary Selector */}
       <div className="mb-6 space-y-2.5">
@@ -1063,7 +1146,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                 }`}>
                   <Icon size={18} />
                 </div>
-                <span className="text-[10px] font-black uppercase tracking-wider leading-tight text-slate-700">
+                <span className="text-[10px] font-black uppercase tracking-wide leading-tight text-slate-700 break-words">
                   {sector.label}
                 </span>
               </div>
@@ -1293,6 +1376,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                 <div className="flex gap-2 pt-1 border-t border-slate-850">
                   <button
                     onClick={() => {
+                      if (!requireAccount()) return;
                       setSelectedService({ name: selectedMapPro.role, price: selectedMapPro.price, proName: selectedMapPro.name, proId: selectedMapPro.id });
                       setSelectedMapPro(null);
                     }}
@@ -1322,6 +1406,13 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         )}
 
         {!isNearbyView && visibleProfessionals.length === 0 ? (
+          liveWorkers.length === 0 ? (
+            <EmptyState
+              icon={<Briefcase size={28} />}
+              title="No workers listed yet"
+              description="Service providers will appear here as they join KonnectS. If you offer a service, complete your profile and turn on Worker Mode to be listed."
+            />
+          ) : (
           <EmptyState
             icon={<Briefcase size={28} />}
             title="No Workers Matching Query"
@@ -1334,6 +1425,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
               },
             }}
           />
+          )
         ) : !isNearbyView ? (
           loading ? (
             <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
@@ -1367,7 +1459,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                   pro={pro}
                   index={index}
                   requestDisabled={bookingStatus !== 'idle'}
-                  onRequest={(p) => setSelectedService({ name: p.role, price: p.price, proName: p.name, proId: p.id })}
+                  onRequest={(p) => { if (requireAccount()) setSelectedService({ name: p.role, price: p.price, proName: p.name, proId: p.id }); }}
                   onChat={(p) => onChat(p.id, p.name)}
                   onQuickTip={(p) => { haptics.light(); setSelectedQuickTip({ role: p.role, name: p.name, tip: getImprovementTip(p.role) }); }}
                   onSave={(p) => { haptics.success(); alert(`🔖 Swipe Saved: Verified Expert "${p.name}" has been bookmarked to your favorites!`); }}
@@ -2017,6 +2109,30 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
           }
         ]}
       />
+
+      {/* TRADE REEL VIEWER MODAL */}
+      {activeReelIndex !== null && (
+        <ReelViewerModal
+          isOpen={true}
+          onClose={() => setActiveReelIndex(null)}
+          reels={tradeReels}
+          initialReelIndex={activeReelIndex}
+          onBookWorker={(reel) => {
+            if (!requireAccount()) return;
+            setActiveReelIndex(null);
+            setSelectedService({
+              name: `${reel.tradeCategory.toUpperCase()}: ${reel.title}`,
+              price: reel.workerHourlyRate || 55,
+              proName: reel.workerName,
+              proId: reel.workerId
+            });
+          }}
+          onChatWorker={(workerId, workerName) => {
+            setActiveReelIndex(null);
+            onChat(workerId, workerName);
+          }}
+        />
+      )}
     </div>
   );
 }

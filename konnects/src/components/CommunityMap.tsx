@@ -23,91 +23,10 @@ interface CommunityPin {
   status: 'pending' | 'accepted' | 'completed';
 }
 
-const SEEDED_PINS: CommunityPin[] = [
-  {
-    id: 'cpin-1',
-    title: 'Elderly Garden Tidy Assistance',
-    type: 'request',
-    category: 'care',
-    description: 'Help clearing fallen branches and mowing the lawn for Mrs. Gable at Hoxton Close. Tools are provided.',
-    address: 'Hoxton Close, Shoreditch',
-    rewardPoints: 250,
-    providerName: 'Resident Association',
-    latOffset: -0.15,
-    lngOffset: 0.22,
-    latitude: 51.5272,
-    longitude: -0.0765,
-    icon: '🌿',
-    status: 'pending'
-  },
-  {
-    id: 'cpin-2',
-    title: 'Surplus Food Distribution Point',
-    type: 'help',
-    category: 'food',
-    description: 'Fresh organic vegetables and bakery excess donated by local supermarkets. Open to all who need it.',
-    address: 'St. Leonard’s Crypt Hall, Shoreditch',
-    rewardPoints: 50,
-    providerName: 'KonnectS Food Hub',
-    latOffset: 0.35,
-    lngOffset: -0.1,
-    latitude: 51.5285,
-    longitude: -0.0795,
-    icon: '🍲',
-    status: 'pending'
-  },
-  {
-    id: 'cpin-3',
-    title: 'Wheelchair Ramp Setup Help',
-    type: 'request',
-    category: 'trades',
-    description: 'Need a handy helper to assemble an aluminum threshold fold-out ramp onto a local cafe door step.',
-    address: 'Boundary Street, London',
-    rewardPoints: 300,
-    providerName: 'Hackney Accessibility',
-    latOffset: -0.25,
-    lngOffset: -0.3,
-    latitude: 51.5242,
-    longitude: -0.0810,
-    icon: '♿',
-    status: 'pending'
-  },
-  {
-    id: 'cpin-4',
-    title: 'Free Digital Literacy Class',
-    type: 'help',
-    category: 'care',
-    description: 'Volunteer teaching mobile basics, online banking safeguards, and digital security for neighborhood seniors.',
-    address: 'Hackney Community Library',
-    rewardPoints: 100,
-    providerName: 'TechPioneers UK',
-    latOffset: 0.1,
-    lngOffset: 0.45,
-    latitude: 51.5268,
-    longitude: -0.0720,
-    icon: '💻',
-    status: 'pending'
-  },
-  {
-    id: 'cpin-5',
-    title: 'Prescription Pickup for Isolating Neighbor',
-    type: 'request',
-    category: 'delivery',
-    description: 'Pick up medical dispatch from Hoxton Pharmacy and drop off safely on front porch. Completely hands-free delivery.',
-    address: 'Pitfield Street, London',
-    rewardPoints: 150,
-    providerName: 'Neighbourhood Mutual Aid',
-    latOffset: 0.05,
-    lngOffset: -0.22,
-    latitude: 51.5262,
-    longitude: -0.0805,
-    icon: '💊',
-    status: 'pending'
-  }
-];
+
 
 export function CommunityMap({ onJoinDiscussion }: { onJoinDiscussion?: (target: string) => void }) {
-  const [pins, setPins] = useState<CommunityPin[]>(SEEDED_PINS);
+  const [pins, setPins] = useState<CommunityPin[]>([]);
   const [activeFilter, setActiveFilter] = useState<'all' | 'request' | 'help'>('all');
   const [selectedPin, setSelectedPin] = useState<CommunityPin | null>(null);
   const [mapFailsafe, setMapFailsafe] = useState(Boolean((window as any).gmapsHasFailed) || !GOOGLE_MAPS_API_KEY);
@@ -177,6 +96,14 @@ export function CommunityMap({ onJoinDiscussion }: { onJoinDiscussion?: (target:
 
       {/* Map Board */}
       <div className="relative h-[320px] w-full bg-slate-950 rounded-[30px] overflow-hidden border border-slate-150 shadow-inner flex flex-col justify-end">
+        {visiblePins.length === 0 && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl px-5 py-4 text-center max-w-[260px]">
+              <p className="text-[11px] font-black text-white uppercase tracking-wider">No community pins yet</p>
+              <p className="text-[10px] text-slate-400 font-semibold mt-1 leading-relaxed">Help requests and offers from your neighbourhood will appear here as neighbours post them.</p>
+            </div>
+          </div>
+        )}
         {mapFailsafe ? (
           /* Futuristic vector failsafe radar layout */
           <div className="absolute inset-0 bg-slate-950 flex flex-col justify-between p-5 overflow-hidden select-none">

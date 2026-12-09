@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { ShoppingBag, Search, Filter, Plus, Tag, MapPin, Star, Clock, ChevronRight, X, DollarSign, Package, Image as ImageIcon, Navigation, User, Heart, ChevronLeft, ShoppingCart, ShieldCheck, ArrowLeft, Sparkles, Trash, Mic, ChevronDown, Award, Camera } from 'lucide-react';
+import { ShoppingBag, Search, Filter, Plus, Tag, MapPin, Star, Clock, ChevronRight, X, DollarSign, Package, Image as ImageIcon, Navigation, User, Heart, ChevronLeft, ShoppingCart, ShieldCheck, ArrowLeft, Sparkles, Trash, Mic, ChevronDown, Award, Camera, Check } from 'lucide-react';
 import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -11,6 +11,16 @@ import { haptics } from '../utils/haptics';
 import { uploadListingImage } from '../features/marketplace/api/uploadListingImage';
 
 import { MarketplaceItemCard } from './MarketplaceItemCard';
+
+// AI image styles shared by the create-listing form and the AI Studio modal.
+const AI_STYLES = [
+  { id: 'studio', label: '✨ Studio' },
+  { id: 'lifestyle', label: '🏠 Lifestyle' },
+  { id: '3d', label: '🎨 3D Render' },
+  { id: 'cyberpunk', label: '🌆 Cyber' },
+  { id: 'minimalist', label: '📐 Minimal' },
+  { id: 'vintage', label: '📻 Vintage' }
+];
 
 interface AccordionSectionProps {
   id: string;
@@ -55,7 +65,7 @@ import { Testimonials } from './Testimonials';
 import { LazyImage } from './LazyImage';
 
 export function MarketplaceView() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [items, setItems] = useState<MarketplaceItem[]>([]);
   const [activeFilter, setActiveFilter] = useState('all');
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -94,7 +104,7 @@ export function MarketplaceView() {
     if (!trimmed) return;
     setSearchHistory(prev => {
       const filtered = prev.filter(x => x.toLowerCase() !== trimmed.toLowerCase());
-      const updated = [trimmed, ...filtered].slice(0, 5);
+      const updated = [trimmed, ...filtered].slice(0, 8);
       localStorage.setItem('konnects_marketplace_searches', JSON.stringify(updated));
       return updated;
     });
@@ -106,6 +116,12 @@ export function MarketplaceView() {
       localStorage.setItem('konnects_marketplace_searches', JSON.stringify(updated));
       return updated;
     });
+  };
+
+  const clearAllSearches = () => {
+    setSearchHistory([]);
+    localStorage.removeItem('konnects_marketplace_searches');
+    haptics.light();
   };
 
   const [locationSearch, setLocationSearch] = useState('');
@@ -230,7 +246,16 @@ export function MarketplaceView() {
   const [newImages, setNewImages] = useState<string[]>([]);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPostSuccess, setIsPostSuccess] = useState(false);
+  const [recentlyPostedTitle, setRecentlyPostedTitle] = useState<string | null>(null);
   const [uploadingItem, setUploadingItem] = useState<string | null>(null);
+
+  // AI Image Style & Google Search Product Specs States
+  const [selectedAiStyle, setSelectedAiStyle] = useState<string>('studio');
+  const [searchedProductSpecs, setSearchedProductSpecs] = useState<any | null>(null);
+  const [isSearchingSpecs, setIsSearchingSpecs] = useState(false);
+  const [inspectingItemForAi, setInspectingItemForAi] = useState<MarketplaceItem | null>(null);
+  const [isUpdatingItemImage, setIsUpdatingItemImage] = useState(false);
 
   // Bulk Selection & Action States
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -322,6 +347,7 @@ export function MarketplaceView() {
   const filters = ['all', 'food', 'clothing', 'electronics', 'furniture', 'other'];
 
   const handleCreateListing = async () => {
+    if (!requireAccount()) return;
     if (!user || !newTitle || !newPrice) return;
     setIsSubmitting(true);
     try {
@@ -340,13 +366,33 @@ export function MarketplaceView() {
         createdAt: serverTimestamp(),
         location: profile?.location || { address: 'London, UK', lat: 51.5074, lng: -0.1278 }
       });
-      setShowCreateModal(false);
-      setNewTitle('');
-      setNewDesc('');
-      setNewPrice('');
-      setNewImages([]);
-      setNewTags([]);
-      setNewSummary('');
+
+      // Complete submission & trigger checkmark animation on the Post Product button
+      setIsSubmitting(false);
+      setIsPostSuccess(true);
+      haptics.success();
+
+      // Keep checkmark animation visible for clear feedback before closing modal
+      const postedTitle = newTitle;
+      setTimeout(() => {
+        setShowCreateModal(false);
+        setIsPostSuccess(false);
+        setNewTitle('');
+        setNewDesc('');
+        setNewPrice('');
+        setNewImages([]);
+        setNewTags([]);
+        setNewSummary('');
+        setSearchedProductSpecs(null);
+        setRecentlyPostedTitle(postedTitle);
+
+        // Ensure user is on browse tab so any customer can view their live item
+        setTab('browse');
+
+        setTimeout(() => {
+          setRecentlyPostedTitle(null);
+        }, 5000);
+      }, 1100);
     } catch (e) {
       handleFirestoreError(e, OperationType.CREATE, 'items');
     } finally {
@@ -354,20 +400,37 @@ export function MarketplaceView() {
     }
   };
 
-  const generateAIImage = async () => {
-    if (!newTitle) return;
+  const generateAIImage = async (styleToUse?: string, replaceIndex?: number) => {
+    if (!newTitle) {
+      alert("Please enter a product title first!");
+      return;
+    }
     setIsGeneratingImage(true);
     try {
+      const style = styleToUse || selectedAiStyle || 'studio';
       const response = await fetch('/api/gemini/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: `A high quality marketplace product photo of: ${newTitle}. ${newDesc}`, aspectRatio: "4:3" })
+        body: JSON.stringify({
+          prompt: `A high quality marketplace product photo of: ${newTitle}. ${newDesc}`,
+          style: style,
+          aspectRatio: "4:3"
+        })
       });
       if (!response.ok) throw new Error('Failed to generate image');
       const data = await response.json();
       if (data.imageUrl) {
         const url = data.imageUrl.startsWith('data:') ? await uploadListingImage(data.imageUrl) : data.imageUrl;
-        setNewImages(prev => [...prev, url]);
+        if (typeof replaceIndex === 'number' && replaceIndex >= 0) {
+          setNewImages(prev => {
+            const copy = [...prev];
+            copy[replaceIndex] = url;
+            return copy;
+          });
+        } else {
+          setNewImages(prev => [...prev, url]);
+        }
+        haptics.success();
       } else if (data.error) {
         alert("Image Gen Error: " + data.error);
       }
@@ -376,6 +439,100 @@ export function MarketplaceView() {
       alert("AI Generation failed. Please check your API key and try again.");
     } finally {
       setIsGeneratingImage(false);
+    }
+  };
+
+  const searchGoogleProductSpecs = async (queryTitle?: string) => {
+    const q = queryTitle || newTitle;
+    if (!q) {
+      alert("Please enter a product title to search on Google!");
+      return;
+    }
+    setIsSearchingSpecs(true);
+    try {
+      const response = await fetch('/api/gemini/search-product-properties', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q, description: newDesc })
+      });
+      if (!response.ok) throw new Error('Failed to search product properties');
+      const data = await response.json();
+      setSearchedProductSpecs(data);
+      if (data.tags && Array.isArray(data.tags)) {
+        setNewTags(data.tags);
+      }
+      if (data.summary) {
+        setNewSummary(data.summary);
+      }
+      haptics.success();
+    } catch (err) {
+      console.error("Failed to search product properties", err);
+      alert("Failed to search product specifications on Google.");
+    } finally {
+      setIsSearchingSpecs(false);
+    }
+  };
+
+  const autoFillFromGoogleSpecs = () => {
+    if (!searchedProductSpecs) return;
+    if (searchedProductSpecs.title) setNewTitle(searchedProductSpecs.title);
+    if (searchedProductSpecs.category && ['food','clothing','electronics','furniture','other'].includes(searchedProductSpecs.category.toLowerCase())) {
+      setNewCategory(searchedProductSpecs.category.toLowerCase());
+    }
+
+    if (searchedProductSpecs.estimatedPrice) {
+      const priceNumbers = searchedProductSpecs.estimatedPrice.match(/\d+(\.\d+)?/g);
+      if (priceNumbers && priceNumbers.length > 0) {
+        setNewPrice(priceNumbers[0]);
+      }
+    }
+
+    let propsDesc = "";
+    if (searchedProductSpecs.brand || searchedProductSpecs.model) {
+      propsDesc += `Brand: ${searchedProductSpecs.brand || 'N/A'} | Model: ${searchedProductSpecs.model || 'N/A'}\n`;
+    }
+    if (searchedProductSpecs.properties) {
+      propsDesc += "Key Product Properties:\n";
+      Object.entries(searchedProductSpecs.properties).forEach(([k, v]) => {
+        propsDesc += `• ${k}: ${v}\n`;
+      });
+    }
+    if (newDesc) {
+      setNewDesc(`${newDesc}\n\n${propsDesc.trim()}`);
+    } else {
+      setNewDesc(propsDesc.trim());
+    }
+    haptics.success();
+  };
+
+  const handleRegenerateItemImage = async (item: MarketplaceItem, style: string) => {
+    setIsUpdatingItemImage(true);
+    try {
+      const response = await fetch('/api/gemini/generate-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: `A high quality marketplace product photo of: ${item.title}. ${item.description || ''}`,
+          style: style,
+          aspectRatio: "4:3"
+        })
+      });
+      if (!response.ok) throw new Error('Failed to generate new image');
+      const data = await response.json();
+      if (data.imageUrl) {
+        const url = data.imageUrl.startsWith('data:') ? await uploadListingImage(data.imageUrl) : data.imageUrl;
+        const updatedImages = [url, ...(item.images || []).slice(1)];
+        await updateDoc(doc(db, 'items', item.id), {
+          images: updatedImages
+        });
+        setInspectingItemForAi(prev => prev ? { ...prev, images: updatedImages } : null);
+        haptics.success();
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Failed to update item image.");
+    } finally {
+      setIsUpdatingItemImage(false);
     }
   };
 
@@ -592,6 +749,7 @@ export function MarketplaceView() {
   };
 
   const handleMakeOffer = async () => {
+    if (!requireAccount()) return;
     if (!offerModalItem || !user) return;
     if (!offerPrice || Number(offerPrice) <= 0) return;
 
@@ -615,6 +773,7 @@ export function MarketplaceView() {
   };
 
   const toggleSave = async (itemId: string) => {
+    if (!requireAccount()) return;
     if (!user || !profile) return;
     const isSaved = profile.savedItems?.includes(itemId);
     try {
@@ -758,7 +917,7 @@ export function MarketplaceView() {
             )}
           </button>
           <button 
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => { if (requireAccount()) setShowCreateModal(true); }}
             className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand text-white shadow-lg shadow-brand/20 transition-all active:scale-95 dark:text-slate-950"
           >
             <Plus size={20} />
@@ -813,24 +972,84 @@ export function MarketplaceView() {
             )}
           </AnimatePresence>
 
+          {recentlyPostedTitle && (
+            <motion.div
+              initial={{ opacity: 0, y: -12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+              className="mb-4 p-4 bg-emerald-500 text-white rounded-3xl shadow-xl shadow-emerald-500/20 flex items-center justify-between"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center flex-shrink-0">
+                  <Check size={20} strokeWidth={3} className="text-white" />
+                </div>
+                <div className="text-left">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-white">Product Live In Marketplace!</p>
+                  <p className="text-[11px] font-semibold text-emerald-100">"{recentlyPostedTitle}" is visible to all neighbors & customers.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecentlyPostedTitle(null)}
+                className="p-1.5 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </motion.div>
+          )}
+
           {searchHistory.length > 0 && (
-            <div className="mb-4">
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-2">Recent Searches</p>
+            <div className="mb-4 bg-slate-50/80 p-3 rounded-2xl border border-slate-100/80">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center space-x-1.5 text-slate-400">
+                  <Clock size={12} />
+                  <span className="text-[9px] font-black uppercase tracking-widest">Recent Searches</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearAllSearches}
+                  className="text-[9px] font-bold text-slate-400 hover:text-rose-500 transition-colors cursor-pointer border-none bg-transparent"
+                >
+                  Clear all
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1.5">
-                {searchHistory.map((term, idx) => (
-                  <span
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-700 rounded-full text-[10.5px] font-black transition-all hover:bg-slate-200 cursor-pointer"
-                  >
-                    <span onClick={() => setSearchTerm(term)}>{term}</span>
-                    <button
-                      onClick={() => removeSearchFromHistory(term)}
-                      className="w-3.5 h-3.5 rounded-full bg-slate-200 text-slate-500 hover:bg-slate-300 flex items-center justify-center text-[8px] font-black"
+                {searchHistory.map((term, idx) => {
+                  const isActive = searchTerm.toLowerCase() === term.toLowerCase();
+                  return (
+                    <span
+                      key={idx}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10.5px] font-black transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-slate-900 text-white shadow-xs'
+                          : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200/60 shadow-2xs'
+                      }`}
+                      onClick={() => {
+                        setSearchTerm(term);
+                        saveSearchToHistory(term);
+                        haptics.light();
+                      }}
                     >
-                      ×
-                    </button>
-                  </span>
-                ))}
+                      <span>{term}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeSearchFromHistory(term);
+                          haptics.light();
+                        }}
+                        className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-black transition-all border-none ${
+                          isActive
+                            ? 'bg-white/20 text-white hover:bg-white/30'
+                            : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600'
+                        }`}
+                        title="Remove search"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1217,9 +1436,9 @@ export function MarketplaceView() {
                             onChange={(e) => { setSelectedHub(e.target.value); haptics.light(); }}
                             className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold focus:outline-none"
                           >
-                            <option value="hoxton">🏫 Hoxton square Hub (Host: Marcus K. - 4 Neighbors joined)</option>
-                            <option value="spitalfields">🌳 Spitalfields Central (Host: Sarah M. - 2 Neighbors joined)</option>
-                            <option value="boundary">🚪 Boundary Street Hub (Host: Clara S. - 1 Neighbor joined)</option>
+                            <option value="hoxton">🏫 Hoxton Square</option>
+                            <option value="spitalfields">🌳 Spitalfields</option>
+                            <option value="boundary">🚪 Boundary Street</option>
                             <option value="new">➕ Assemble New Neighborhood Group Order</option>
                           </select>
                         </div>
@@ -1309,6 +1528,7 @@ export function MarketplaceView() {
 
                     <button
                       onClick={() => {
+                        if (!requireAccount()) return;
                         haptics.heavy();
                         const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
                         const shippingCostVal = shippingMethod === 'individual' 
@@ -1371,9 +1591,10 @@ export function MarketplaceView() {
                     isSaved={profile?.savedItems?.includes(item.id)}
                     onSave={() => toggleSave(item.id)}
                     onAddToCart={() => addToCart(item)}
-                    onMakeOffer={() => setOfferModalItem(item)}
+                    onMakeOffer={() => { if (requireAccount()) setOfferModalItem(item); }}
                     onUpdateStatus={(st: any) => updateStatus(item.id, st)}
                     onAddPhoto={() => handleUpdateImages(item.id)}
+                    onOpenAiStudio={item.sellerId === user?.uid ? () => setInspectingItemForAi(item) : undefined}
                     onShare={() => handleShare(item)}
                     isUploading={uploadingItem === item.id}
                     renderRating={renderRating}
@@ -1414,8 +1635,15 @@ export function MarketplaceView() {
         setImages={setNewImages}
         onGenerateImage={generateAIImage}
         isGenerating={isGeneratingImage}
+        selectedAiStyle={selectedAiStyle}
+        setSelectedAiStyle={setSelectedAiStyle}
+        onSearchGoogleSpecs={searchGoogleProductSpecs}
+        isSearchingSpecs={isSearchingSpecs}
+        searchedProductSpecs={searchedProductSpecs}
+        onAutoFillSpecs={autoFillFromGoogleSpecs}
         onSubmit={handleCreateListing}
         isSubmitting={isSubmitting}
+        isPostSuccess={isPostSuccess}
         tags={newTags}
         setTags={setNewTags}
         summary={newSummary}
@@ -1423,6 +1651,147 @@ export function MarketplaceView() {
         onGenerateTagsSummary={generateTagsAndSummary}
         isGeneratingTagsSummary={isGeneratingTagsSummary}
       />
+
+      {/* AI PRODUCT SPECS & REGENERATE PHOTO MODAL FOR ANY ITEM */}
+      <AnimatePresence>
+        {inspectingItemForAi && (
+          <div className="fixed inset-0 z-[500] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-slate-950/70 backdrop-blur-md pointer-events-auto"
+              onClick={() => setInspectingItemForAi(null)}
+            />
+            <motion.div
+              initial={{ scale: 0.9, y: 30, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.9, y: 30, opacity: 0 }}
+              className="relative bg-white dark:bg-slate-900 rounded-[36px] w-full max-w-lg p-6 max-h-[85vh] overflow-y-auto no-scrollbar shadow-2xl z-10 border border-slate-150 text-left"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                    Google Product Specs & AI Studio
+                  </span>
+                  <h3 className="text-lg font-black text-slate-900 dark:text-white mt-1">
+                    {inspectingItemForAi.title}
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setInspectingItemForAi(null)}
+                  className="p-2 text-slate-400 hover:text-slate-600 rounded-xl bg-slate-50 dark:bg-slate-800"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Item Photo & Regenerate AI Image Controls */}
+              <div className="space-y-4">
+                <div className="aspect-video bg-slate-100 dark:bg-slate-800 rounded-2xl overflow-hidden relative border border-slate-200/60">
+                  <img
+                    src={inspectingItemForAi.images?.[0] || 'https://images.unsplash.com/photo-1540518614846-7eded433c457?auto=format&fit=crop&w=600&q=80'}
+                    className="w-full h-full object-cover"
+                    alt={inspectingItemForAi.title}
+                  />
+                  {isUpdatingItemImage && (
+                    <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center text-white space-x-2">
+                      <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                      <span className="text-xs font-black uppercase tracking-wider">Generating New AI Image...</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 bg-indigo-50/80 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-900">
+                      🔄 Change / Regenerate AI Image Style
+                    </span>
+                    <span className="text-[9px] text-indigo-600 font-bold">Try again as many times as you like</span>
+                  </div>
+
+                  {/* AI Style Pill Bar */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {AI_STYLES.map(st => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setSelectedAiStyle(st.id)}
+                        className={`px-3 py-1.5 rounded-xl text-[10px] font-black transition-all cursor-pointer ${
+                          selectedAiStyle === st.id
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isUpdatingItemImage}
+                    onClick={() => handleRegenerateItemImage(inspectingItemForAi, selectedAiStyle)}
+                    className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md shadow-indigo-300/40 cursor-pointer flex items-center justify-center space-x-2"
+                  >
+                    <Sparkles size={14} />
+                    <span>Regenerate AI Image Now (Style: {selectedAiStyle})</span>
+                  </button>
+                </div>
+
+                {/* Google Search Product Properties Section */}
+                <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-700">
+                      🔍 Google Search Product Properties
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isSearchingSpecs}
+                      onClick={() => searchGoogleProductSpecs(inspectingItemForAi.title)}
+                      className="px-3 py-1.5 bg-slate-900 text-white rounded-xl text-[9px] font-black uppercase tracking-wider hover:bg-black transition-all cursor-pointer"
+                    >
+                      {isSearchingSpecs ? 'Searching Google...' : 'Fetch Specs'}
+                    </button>
+                  </div>
+
+                  {searchedProductSpecs ? (
+                    <div className="space-y-2 pt-2 border-t border-slate-200/80 text-xs">
+                      <div className="grid grid-cols-2 gap-2 text-[11px] font-bold">
+                        <div className="p-2 bg-white rounded-xl border">
+                          <span className="text-slate-400 block text-[9px]">Brand:</span>
+                          <span className="text-slate-900">{searchedProductSpecs.brand || 'Verified'}</span>
+                        </div>
+                        <div className="p-2 bg-white rounded-xl border">
+                          <span className="text-slate-400 block text-[9px]">Est. Value:</span>
+                          <span className="text-emerald-600">{searchedProductSpecs.estimatedPrice || 'Market Value'}</span>
+                        </div>
+                      </div>
+
+                      {searchedProductSpecs.properties && (
+                        <div className="p-3 bg-white rounded-xl border space-y-1 text-[10.5px]">
+                          <span className="text-[9px] font-black uppercase text-slate-400 block">Product Properties:</span>
+                          {Object.entries(searchedProductSpecs.properties).map(([k, v]: any) => (
+                            <div key={k} className="flex justify-between py-0.5 border-b border-slate-100 last:border-0">
+                              <span className="text-slate-500 font-semibold">{k}:</span>
+                              <span className="font-bold text-slate-800 text-right pl-2">{v}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[10.5px] text-slate-400 font-medium italic">
+                      Click "Fetch Specs" to search Google for verified brand, model, dimensions, and technical properties for this product.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* RATINGS & REVIEWS DIALOG */}
       <AnimatePresence>
@@ -1630,13 +1999,42 @@ export function MarketplaceView() {
 
 
 
-function CreateListingModal({ 
-  show, onClose, title, setTitle, desc, setDesc, price, setPrice, 
-  category, setCategory, condition, setCondition, images, onGenerateImage, isGenerating, onSubmit, isSubmitting, setImages,
-  tags, setTags, summary, setSummary, onGenerateTagsSummary, isGeneratingTagsSummary
+function CreateListingModal({
+  show, onClose, title, setTitle, desc, setDesc, price, setPrice,
+  category, setCategory, condition, setCondition, images, onGenerateImage, isGenerating, onSubmit, isSubmitting, isPostSuccess = false, setImages,
+  tags, setTags, summary, setSummary, onGenerateTagsSummary, isGeneratingTagsSummary,
+  selectedAiStyle = 'studio', setSelectedAiStyle, onSearchGoogleSpecs, isSearchingSpecs, searchedProductSpecs, onAutoFillSpecs
 }: any) {
   // Hooks must run on every render, so this goes before the early return below.
   const [uploading, setUploading] = useState(false);
+
+  // Keyboard shortcut listener: allows pressing Enter to quickly post product
+  useEffect(() => {
+    if (!show) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        const target = e.target as HTMLElement | null;
+        const isTextArea = target?.tagName === 'TEXTAREA';
+        // Allow multi-line typing in description textarea unless Ctrl/Cmd is pressed
+        if (isTextArea && !e.ctrlKey && !e.metaKey) {
+          return;
+        }
+        if (isSubmitting || isPostSuccess) {
+          e.preventDefault();
+          return;
+        }
+        if (!title?.trim() || !price) {
+          e.preventDefault();
+          return;
+        }
+        e.preventDefault();
+        onSubmit();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [show, isSubmitting, isPostSuccess, title, price, onSubmit]);
 
   if (!show) return null;
 
@@ -1673,44 +2071,149 @@ function CreateListingModal({
         </div>
 
         <div className="space-y-6">
+           {/* Item Title Input */}
            <div className="space-y-2">
-              <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">What are you selling?</label>
-              <input 
+              <div className="flex justify-between items-center">
+                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">What are you selling?</label>
+                <button
+                  type="button"
+                  disabled={!title || isSearchingSpecs}
+                  onClick={() => onSearchGoogleSpecs?.(title)}
+                  className="px-3 py-1 bg-sky-50 text-sky-700 hover:bg-sky-100 rounded-xl text-[9px] font-black uppercase tracking-wider flex items-center space-x-1 disabled:opacity-40 transition-all border border-sky-200/60"
+                >
+                  <Search size={11} strokeWidth={2.5} />
+                  <span>{isSearchingSpecs ? 'Searching Google...' : 'Google Search Specs'}</span>
+                </button>
+              </div>
+              <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Vintage Road Bike"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (!isSubmitting && !isPostSuccess && title?.trim() && price) {
+                      onSubmit();
+                    }
+                  }
+                }}
+                placeholder="e.g. Sony WH-1000XM5 or Vintage Road Bike"
                 className="w-full p-5 bg-slate-50 rounded-3xl outline-none focus:ring-2 focus:ring-brand font-bold"
               />
            </div>
 
-           <div className="flex justify-between items-center px-1">
-             <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Photos & AI Art</label>
-             <button 
-                onClick={onGenerateImage}
-                disabled={!title || isGenerating}
-                className="px-4 py-2 bg-brand/10 text-brand rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center space-x-2 disabled:opacity-30 border border-brand/20 active:scale-95 transition-all"
-              >
-                {isGenerating ? (
-                  <div className="w-3 h-3 border-2 border-brand/30 border-t-brand rounded-full animate-spin"></div>
-                ) : (
-                  <>
-                    <ImageIcon size={14} strokeWidth={2.5} />
-                    <span>AI Generate Image</span>
-                  </>
+           {/* GOOGLE SEARCH PRODUCT PROPERTIES CARD */}
+           {searchedProductSpecs && (
+             <div className="p-4 bg-gradient-to-br from-sky-50/80 to-blue-50/80 border border-sky-200/80 rounded-[28px] space-y-3 shadow-sm text-left">
+                <div className="flex justify-between items-center">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-sky-950 flex items-center space-x-1">
+                     <Search size={12} className="text-sky-600 mr-1" strokeWidth={2.5} />
+                     <span>Google Found Product Properties</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onAutoFillSpecs}
+                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-[9px] font-black uppercase tracking-wider shadow-sm transition-all active:scale-95 cursor-pointer"
+                  >
+                    ✨ Auto-Fill All Specs & Price
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                   <div className="p-2.5 bg-white/90 rounded-2xl border border-sky-100">
+                      <span className="text-[9px] text-slate-400 uppercase font-black block">Brand / Model</span>
+                      <span className="text-slate-800">{searchedProductSpecs.brand || 'Verified'} - {searchedProductSpecs.model || ''}</span>
+                   </div>
+                   <div className="p-2.5 bg-white/90 rounded-2xl border border-sky-100">
+                      <span className="text-[9px] text-slate-400 uppercase font-black block">Google Price Estimate</span>
+                      <span className="text-emerald-600">{searchedProductSpecs.estimatedPrice || 'Market Value'}</span>
+                   </div>
+                </div>
+
+                {searchedProductSpecs.properties && (
+                   <div className="p-3 bg-white/90 rounded-2xl border border-sky-100 space-y-1 text-[11px]">
+                      <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 block mb-1">Specifications:</span>
+                      {Object.entries(searchedProductSpecs.properties).map(([k, v]: any) => (
+                         <div key={k} className="flex justify-between py-0.5 border-b border-slate-100 last:border-0">
+                            <span className="text-slate-500 font-semibold">{k}:</span>
+                            <span className="font-bold text-slate-800 pl-2 text-right">{v}</span>
+                         </div>
+                      ))}
+                   </div>
                 )}
-              </button>
+             </div>
+           )}
+
+           {/* AI IMAGE GENERATION & VARIATION / REGENERATE SECTION */}
+           <div className="p-4 bg-slate-50/90 border border-slate-200/80 rounded-[28px] space-y-3">
+              <div className="flex justify-between items-center">
+                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-600 flex items-center space-x-1">
+                   <ImageIcon size={14} className="text-brand mr-1" strokeWidth={2.5} />
+                   <span>AI Image Generator & Styles</span>
+                 </label>
+                 <span className="text-[9px] font-bold text-slate-400">Regenerate again & again</span>
+              </div>
+
+              {/* AI Style selector */}
+              <div className="flex flex-wrap gap-1.5">
+                 {AI_STYLES.map(st => (
+                   <button
+                     key={st.id}
+                     type="button"
+                     onClick={() => setSelectedAiStyle?.(st.id)}
+                     className={`px-3 py-1.5 rounded-xl text-[10px] font-black transition-all cursor-pointer ${
+                       selectedAiStyle === st.id
+                         ? 'bg-slate-900 text-white shadow-sm'
+                         : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                     }`}
+                   >
+                     {st.label}
+                   </button>
+                 ))}
+              </div>
+
+              <div className="flex gap-2">
+                 <button
+                    type="button"
+                    onClick={() => onGenerateImage?.(selectedAiStyle)}
+                    disabled={!title || isGenerating}
+                    className="w-full py-3 bg-brand/10 hover:bg-brand/20 text-brand rounded-2xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center space-x-2 disabled:opacity-30 border border-brand/20 active:scale-95 transition-all cursor-pointer"
+                  >
+                    {isGenerating ? (
+                      <div className="flex items-center space-x-2">
+                        <div className="w-3 h-3 border-2 border-brand/30 border-t-brand rounded-full animate-spin"></div>
+                        <span>Generating AI Image...</span>
+                      </div>
+                    ) : (
+                      <>
+                        <Sparkles size={14} strokeWidth={2.5} />
+                        <span>{images.length > 0 ? '🔄 Change / Regenerate AI Image Again' : '✨ Generate AI Image'}</span>
+                      </>
+                    )}
+                  </button>
+              </div>
            </div>
            
            <div className="grid grid-cols-3 gap-3">
               {images.map((img: string, i: number) => (
                 <div key={i} className="aspect-square bg-slate-100 rounded-3xl overflow-hidden relative group border border-slate-100 shadow-sm">
                    <img src={img} className="w-full h-full object-cover" />
-                   <button 
-                     onClick={() => setImages(images.filter((_: any, idx: number) => idx !== i))}
-                     className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white"
-                   >
-                     <X size={20} />
-                   </button>
+                   <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center space-y-1.5 p-2">
+                      <button
+                        type="button"
+                        onClick={() => onGenerateImage?.(selectedAiStyle, i)}
+                        disabled={isGenerating}
+                        className="px-2 py-1 bg-indigo-600 text-white rounded-lg text-[8px] font-black uppercase tracking-wider hover:bg-indigo-700 w-full"
+                      >
+                        🔄 Replace AI
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImages(images.filter((_: any, idx: number) => idx !== i))}
+                        className="px-2 py-1 bg-red-500 text-white rounded-lg text-[8px] font-black uppercase tracking-wider hover:bg-red-600 w-full"
+                      >
+                        ✕ Remove
+                      </button>
+                   </div>
                 </div>
               ))}
               <label className="aspect-square border-2 border-dashed border-slate-200 rounded-3xl flex items-center justify-center text-slate-300 cursor-pointer hover:bg-slate-50 transition-all hover:border-brand/40 group">
@@ -1812,12 +2315,52 @@ function CreateListingModal({
               </select>
            </div>
 
-           <button 
-            disabled={isSubmitting || !title || !price}
+           {!title?.trim() && (
+             <p className="text-[11px] font-bold text-amber-600 bg-amber-50 px-4 py-2.5 rounded-2xl border border-amber-200/60 text-center">
+               ℹ️ Please enter a title for your item to list it live
+             </p>
+           )}
+
+           <button
+            type="button"
+            disabled={isSubmitting || isPostSuccess || !title?.trim() || !price}
             onClick={onSubmit}
-            className="w-full py-5 bg-slate-900 text-white rounded-[32px] font-black uppercase tracking-widest active:scale-95 disabled:opacity-50 mt-4 h-16 shadow-xl shadow-slate-200"
+            title={!title?.trim() ? "Enter a product title first" : !price ? "Enter a price first" : "Post Product (or press Enter)"}
+            aria-label={isPostSuccess ? "Product Posted Successfully" : isSubmitting ? "Posting Product..." : "Post Product"}
+            aria-keyshortcuts="Enter"
+            className={`w-full py-5 rounded-[32px] font-black uppercase tracking-widest active:scale-95 mt-4 h-16 shadow-xl cursor-pointer transition-all flex items-center justify-center space-x-2 relative overflow-hidden ${
+              isPostSuccess
+                ? 'bg-emerald-600 text-white shadow-emerald-500/30 border border-emerald-500'
+                : isSubmitting
+                  ? 'bg-slate-800 text-white cursor-not-allowed opacity-90'
+                  : !title?.trim()
+                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                    : 'bg-slate-900 hover:bg-black text-white shadow-slate-200'
+            }`}
            >
-             {isSubmitting ? 'Posting...' : 'List Item Live'}
+             {isPostSuccess ? (
+               <motion.div
+                 initial={{ scale: 0.8, opacity: 0 }}
+                 animate={{ scale: 1, opacity: 1 }}
+                 className="flex items-center space-x-2"
+               >
+                 <motion.div
+                   initial={{ scale: 0, rotate: -45 }}
+                   animate={{ scale: 1, rotate: 0 }}
+                   transition={{ type: 'spring', stiffness: 500, damping: 15 }}
+                   className="w-6 h-6 rounded-full bg-white text-emerald-600 flex items-center justify-center font-black shadow-sm"
+                 >
+                   <Check size={16} strokeWidth={3.5} className="text-emerald-600" />
+                 </motion.div>
+                 <motion.span
+                   initial={{ opacity: 0, x: 4 }}
+                   animate={{ opacity: 1, x: 0 }}
+                   className="text-xs"
+                 >
+                   Product Posted Successfully!
+                 </motion.span>
+               </motion.div>
+             ) : isSubmitting ? 'Posting...' : 'List Item Live'}
            </button>
         </div>
       </motion.div>

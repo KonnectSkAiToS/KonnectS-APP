@@ -90,6 +90,8 @@ export interface UserProfile {
 
   /** Set only after onboarding choices are successfully saved. */
   hasCompletedOnboarding?: boolean;
+  /** True for email/password sign-ups until the verification link is used (PR #33 parity). */
+  requiresEmailVerification?: boolean;
   /** Set by admins: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked' */
   moderationStatus?: 'active' | 'warned' | 'temp_blocked' | 'perm_blocked';
   moderationNotes?: string;

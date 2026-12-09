@@ -98,22 +98,13 @@ export function Sidebar({ activeTab, setActiveTab, onOpenReportModal }: SidebarP
       setSosTriggered(true);
       setIsPressingSOS(false);
 
-      let lat = 51.526;
-      let lng = -0.078;
-
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            lat = pos.coords.latitude;
-            lng = pos.coords.longitude;
-            sendSosToFirestore(lat, lng);
-          },
-          () => {
-            sendSosToFirestore(lat, lng);
-          }
+          (pos) => sendSosToFirestore(pos.coords.latitude, pos.coords.longitude),
+          () => sendSosToFirestore(null, null)
         );
       } else {
-        sendSosToFirestore(lat, lng);
+        sendSosToFirestore(null, null);
       }
     }, 1200);
   };
@@ -123,37 +114,25 @@ export function Sidebar({ activeTab, setActiveTab, onOpenReportModal }: SidebarP
     if (sosTimerRef.current) clearTimeout(sosTimerRef.current);
   };
 
-  const sendSosToFirestore = async (lat: number, lng: number) => {
+  const sendSosToFirestore = async (lat: number | null, lng: number | null) => {
     try {
-      await addDoc(collection(db, 'safety_alerts'), {
+      await addDoc(collection(db, 'sos_alerts'), {
         userId: profile?.uid || 'anonymous',
-        username: profile?.username || 'Guest Neighbor',
-        message: '🚨 One-Tap Emergency SOS long-press triggered from Desktop Sidebar!',
-        location: { lat, lng },
-        coordinates: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        userName: profile?.username || 'Guest Resident',
+        contactName: localStorage.getItem('konnects_sos_name') || '',
+        contactPhone: localStorage.getItem('konnects_sos_phone') || '',
         status: 'active',
-        timestamp: serverTimestamp(),
+        coords: lat !== null && lng !== null ? { lat, lng } : null,
+        address: lat !== null && lng !== null
+          ? `GPS Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+          : 'Location unavailable (device did not share GPS)',
+        triggeredAt: serverTimestamp(),
       });
-      alert(
-        `🚨 EMERGENCY SOS SENT SUCCESSFULLY!\nCommunity support response services are matching with your coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}.`
-      );
-
-      const sosNotif = new CustomEvent('urbanNet_new_notification', {
-        detail: {
-          id: 'sos-alert-' + Date.now(),
-          type: 'sos',
-          title: '🚨 EMERGENCY ALERT ACTIVE',
-          message: `Shared real-time coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} with Shoreditch civic response team.`,
-          timestamp: new Date().toLocaleTimeString(),
-          isRead: false,
-        },
-      });
-      window.dispatchEvent(sosNotif);
+      alert('SOS alert recorded in KonnectS. No call or text is sent automatically — call your emergency contact or 999 now if you need help.');
     } catch (err) {
-      console.warn('Silent safety log fallback:', err);
-      alert(
-        `Emergency SOS Offline Broadcast Simulated: Coordinates coord: ${lat.toFixed(4)}, ${lng.toFixed(4)}.`
-      );
+      console.warn('SOS alert write failed:', err);
+      setSosTriggered(false);
+      alert('We could not record your SOS alert. If you are in danger, call 999 now.');
     }
   };
 
@@ -167,7 +146,7 @@ export function Sidebar({ activeTab, setActiveTab, onOpenReportModal }: SidebarP
     { id: 'marketplace', icon: ShoppingBag, label: t('nav.marketplace') || 'Marketplace' },
     { id: 'services', icon: Briefcase, label: t('nav.services') || 'Services' },
     { id: 'rides', icon: Car, label: t('nav.rides') || 'Rides' },
-    { id: 'workspace', icon: FolderKanban, label: 'Workspace' },
+    ...(import.meta.env.DEV ? [{ id: 'workspace' as Tab, icon: FolderKanban, label: 'Workspace' }] : []),
     { id: 'profile', icon: User, label: t('nav.profile') || 'Profile' },
   ];
 

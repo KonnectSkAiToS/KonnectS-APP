@@ -41,7 +41,7 @@ export function CharityView({ onBack }: { onBack: () => void }) {
         
         {/* Donation Types */}
         <div className="grid grid-cols-2 gap-4">
-          <button className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
+          <button onClick={() => alert('Donations open at launch — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
              <div className="w-12 h-12 bg-orange-50 text-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
                 <Gift size={24} />
              </div>
@@ -49,7 +49,7 @@ export function CharityView({ onBack }: { onBack: () => void }) {
              <p className="text-[10px] text-slate-400">Furniture, Clothes</p>
           </button>
           
-          <button className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
+          <button onClick={() => alert('Donations open at launch — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
              <div className="w-12 h-12 bg-emerald-50 text-emerald-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
                 <Package size={24} />
              </div>
@@ -60,7 +60,7 @@ export function CharityView({ onBack }: { onBack: () => void }) {
 
         {/* Charities list */}
         <div className="pt-6">
-           <h3 className="font-bold text-lg px-2 mb-4">Partner Organizations</h3>
+           <h3 className="font-bold text-lg px-2 mb-4">Charities we hope to partner with</h3>
            <div className="space-y-3">
              {charities.map((ch, i) => (
                <div key={i} className="p-4 bg-white rounded-2xl border border-slate-100 flex items-center justify-between">
@@ -82,9 +82,9 @@ export function CharityView({ onBack }: { onBack: () => void }) {
       <div className="mt-10 p-4 bg-slate-900 rounded-2xl text-white flex items-center justify-between">
          <div className="flex items-center space-x-3">
             <ShieldCheck size={20} className="text-emerald-500" />
-            <span className="text-xs font-bold">100% Secure Donations</span>
+            <span className="text-xs font-bold">Donations open at launch</span>
          </div>
-         <button className="text-xs font-bold underline">Read Impact Report</button>
+         <span className="text-[10px] text-slate-400 font-semibold">Partners confirmed before launch</span>
       </div>
     </div>
   );

@@ -19,7 +19,7 @@ export function MapView({ onBack }: { onBack: () => void }) {
   const [center, setCenter] = useState({ lat: 51.5074, lng: -0.1278 }); // London
   const [activeBookings, setActiveBookings] = useState<ServiceBooking[]>([]);
   const [workerLocations, setWorkerLocations] = useState<Record<string, { lat: number; lng: number; eta: number; speed: number }>>({});
-  const [simulateDemo, setSimulateDemo] = useState(true);
+  const [simulateDemo] = useState(false);
   
   // Custom Map Error & Fallback state
   const [mapLoadError, setMapLoadError] = useState(Boolean((window as any).gmapsHasFailed) || !GOOGLE_MAPS_API_KEY);
@@ -473,21 +473,14 @@ export function MapView({ onBack }: { onBack: () => void }) {
             <h3 className="font-black text-[10px] uppercase tracking-widest text-slate-400">
               {bookingsToDisplay.length > 0 ? "Live Job Tracker" : "Recommended for you"}
             </h3>
-            <button 
-              onClick={() => setSimulateDemo(prev => !prev)}
-              className={`px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all ${
-                simulateDemo ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/20" : "bg-slate-150 text-slate-500 hover:bg-slate-200"
-              }`}
-            >
-              Demo Simulation: {simulateDemo ? "ACTIVE" : "OFF"}
-            </button>
+
          </div>
 
          <div className="space-y-4">
             {bookingsToDisplay.length === 0 ? (
                <div className="p-5 bg-slate-50 rounded-3xl text-center">
                   <p className="text-xs text-slate-500 font-bold">No active service jobs.</p>
-                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">Enable "Demo Simulation" at the top to preview live physical worker tracking on the map immediately.</p>
+                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">When you book a service, your provider's live location and ETA will appear here.</p>
                </div>
             ) : (
               bookingsToDisplay.map(booking => {

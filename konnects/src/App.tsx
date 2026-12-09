@@ -24,7 +24,6 @@ import { ConflictResolutionModal } from "./components/ConflictResolutionModal";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   startBookingNotificationListener,
-  listenToRideLocalChanges,
   NotificationItem,
   startScheduledRideNotificationChecker,
   snoozeNotifications,
@@ -306,13 +305,11 @@ function AppContent() {
     }
 
     const unsubBookings = startBookingNotificationListener(user.uid);
-    const unsubRides = listenToRideLocalChanges();
     const unsubScheduledChecker = startScheduledRideNotificationChecker();
     const unsubDbSync = startRealtimeDbSync();
 
     return () => {
       unsubBookings();
-      unsubRides();
       unsubScheduledChecker();
       unsubDbSync();
     };
@@ -526,6 +523,19 @@ function AppContent() {
         return <ProfileView />;
       case "workspace":
         if (isGuest) return guestAccountCta;
+        // WorkspaceHub is a simulated Google Workspace demo; never show
+        // its invented contacts/tasks as real data in production.
+        if (!import.meta.env.DEV) {
+          return (
+            <div className="pb-24 lg:pb-12 pt-6 lg:pt-24 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen text-left">
+              <h1 className="text-2xl font-black tracking-tight mb-2 text-slate-900">Workspace</h1>
+              <div className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm space-y-1.5">
+                <p className="text-xs font-black text-slate-800">Coming soon</p>
+                <p className="text-[11px] text-slate-500 font-semibold leading-relaxed">Google Workspace tools (Sheets, Tasks, Meet) will connect here after launch. Nothing is synced yet.</p>
+              </div>
+            </div>
+          );
+        }
         return <WorkspaceHub />;
       default:
         return <HomeView />;
@@ -535,7 +545,7 @@ function AppContent() {
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10">
       {isGuest && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+        <div className="sticky top-0 lg:top-16 z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
           <p className="text-[11px] font-bold leading-tight">
             You're browsing as a guest — sign in to buy, book, chat and more.
           </p>

@@ -19,36 +19,9 @@ interface SafetyAlert {
   resolved: boolean;
 }
 
-const SEEDED_ALERTS: SafetyAlert[] = [
-  {
-    id: 'safe-alert-1',
-    title: 'Water Main Burst near pitfield st',
-    description: 'Avoid pedestrian tunnels due to localized flooding and high water levels. Maintenance services are on-site.',
-    category: 'utility',
-    durationMinutes: 120, // 2 hours
-    radiusMiles: 0.35,
-    locationName: 'Pitfield Street, Shoreditch',
-    reporterName: 'London Utility Dispatch',
-    resolved: false,
-    createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString() // 25 mins ago
-  },
-  {
-    id: 'safe-alert-2',
-    title: 'Severe Storm Falling Tree branches',
-    description: 'High winds have dislodged tree limbs near boundary garden walk. Watch out while biking/walking!',
-    category: 'weather',
-    durationMinutes: 240, // 4 hours
-    radiusMiles: 0.75,
-    locationName: 'Boundary Street, London',
-    reporterName: 'Climate Team Volunteer',
-    resolved: false,
-    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString() // 45 mins ago
-  }
-];
-
 export function CommunitySafety() {
   const { user, profile } = useAuth();
-  const [alerts, setAlerts] = useState<SafetyAlert[]>(SEEDED_ALERTS);
+  const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -75,14 +48,9 @@ export function CommunitySafety() {
       const q = query(collection(db, 'safety_alerts'), orderBy('createdAt', 'desc'));
       const unsubscribe = onSnapshot(q, (snapshot) => {
         const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SafetyAlert));
-        // Merge with seeded ones if firestore returns empty
-        if (list.length > 0) {
-          setAlerts([...list, ...SEEDED_ALERTS]);
-        } else {
-          setAlerts(SEEDED_ALERTS);
-        }
+        setAlerts(list);
       }, (err) => {
-        console.warn('Real-time safety alerts failed (probably network). Using local simulation.', err);
+        console.warn('Real-time safety alerts failed (probably network).', err);
       });
       return () => unsubscribe();
     } catch (e) {

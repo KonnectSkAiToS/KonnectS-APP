@@ -879,18 +879,10 @@ export function MarketplaceView() {
     return 0;
   });
 
-  const handleUpdateImages = async (itemId: string) => {
-    setUploadingItem(itemId);
-    try {
-      const mockImageUrl = `https://picsum.photos/seed/${itemId}/600/400`;
-      await updateDoc(doc(db, 'items', itemId), {
-        images: arrayUnion(mockImageUrl)
-      });
-    } catch (e) {
-      handleFirestoreError(e, OperationType.UPDATE, `items/${itemId}`);
-    } finally {
-      setUploadingItem(null);
-    }
+  const handleUpdateImages = async (_itemId: string) => {
+    // Real photo upload is not wired yet; never attach a stock photo to
+    // someone's listing and pass it off as their item.
+    alert('Photo upload is coming soon — your listing keeps the photos it was created with for now.');
   };
 
   const handleMakeOffer = async () => {
@@ -998,7 +990,7 @@ export function MarketplaceView() {
       initial="hidden"
       animate="show"
       exit="hidden"
-      className="pb-24 pt-6 px-4 max-w-md mx-auto min-h-screen"
+      className="pb-24 lg:pb-12 pt-6 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen"
     >
       <AnimatePresence>
         {showQRScanner && (
@@ -1409,7 +1401,7 @@ export function MarketplaceView() {
       )}
 
       {loading ? (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4, 5, 6].map((idx) => (
             <div key={idx} className="bg-white border border-slate-150/50 rounded-[32px] overflow-hidden p-3.5 space-y-4 animate-pulse">
               {/* Shimmering Image aspect-square */}
@@ -1698,7 +1690,7 @@ export function MarketplaceView() {
               </div>
             )
           ) : (
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
               {filteredItems.length === 0 ? (
                 <div className="col-span-2 text-center py-20 px-6 bg-slate-50 rounded-[40px] border-2 border-dashed border-slate-100 flex flex-col items-center justify-center">
                   <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-sm mb-4">

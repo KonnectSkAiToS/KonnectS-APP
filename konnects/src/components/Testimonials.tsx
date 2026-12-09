@@ -15,30 +15,7 @@ export interface Review {
   createdAt?: any;
 }
 
-const PRESEEDED_TESTIMONIALS: Record<string, Review[]> = {
-  'spro-1': [
-    { reviewerName: 'Alastair M.', rating: 5, comment: 'Dr. Carter was extremely gentle and thorough. She clarified my symptoms quickly. Highest level of UK medical professional service!', isVerified: true },
-    { reviewerName: 'Harriet P.', rating: 5, comment: 'Professional, compassionate and professional. Highly recommended for family diagnoses.', isVerified: true }
-  ],
-  'spro-2': [
-    { reviewerName: 'James L.', rating: 5, comment: 'Liam resolved our semantic model training bottlenecks in under an hour. Outstanding AI architecture and code clarity!', isVerified: true },
-    { reviewerName: 'Sophie G.', rating: 5, comment: 'Incredible software mind. Configured our PyTorch pipelines perfectly.', isVerified: true }
-  ],
-  'spro-3': [
-    { reviewerName: 'Kamil B.', rating: 5, comment: 'Marcus rewired our kitchen spotlights in no time. Completely compliant, safe and very professional. Fair pricing.', isVerified: true },
-    { reviewerName: 'Aisha N.', rating: 4, comment: 'On-time and quickly figured out the short circuit in the attic. Excellent electrician.', isVerified: true }
-  ],
-  'spro-4': [
-    { reviewerName: 'Eleanor R.', rating: 5, comment: 'Professor Hughes has an unparalleled depth of educational expertise. Superb chemistry tuition for kids.', isVerified: true }
-  ],
-  'spro-7': [
-    { reviewerName: 'Thomas S.', rating: 5, comment: 'Arthur drew up sleek, modern extension layouts for our Victorian home in Shoreditch. Brilliant eye for detail.', isVerified: true }
-  ],
-  'spro-9': [
-    { reviewerName: 'Finlay D.', rating: 5, comment: 'Mark fixed our ruptured mains pipe efficiently on a freezing winter night. Life saver!', isVerified: true },
-    { reviewerName: 'Maya J.', rating: 4, comment: 'Fast turnaround, cleaned up after clearing the blocked drain filter. Thanks!', isVerified: true }
-  ]
-};
+
 
 interface TestimonialsProps {
   providerId?: string;
@@ -79,17 +56,10 @@ export function Testimonials({ providerId, providerName, productId, productName,
       const snap = await getDocs(q);
       const docs = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) } as Review));
       
-      const preseeded = providerId ? (PRESEEDED_TESTIMONIALS[providerId] || []) : [];
-      // Combine Firestore comments and static ones
-      setReviews([...docs, ...preseeded]);
+      setReviews(docs);
     } catch (err) {
-      console.warn('Reviews fetch failed or rules pending. Using seeded database profiles.', err);
-      // Fallback
-      if (providerId) {
-        setReviews(PRESEEDED_TESTIMONIALS[providerId] || []);
-      } else {
-        setReviews([]);
-      }
+      console.warn('Reviews fetch failed or rules pending.', err);
+      setReviews([]);
     } finally {
       setLoading(false);
     }

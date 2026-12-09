@@ -249,20 +249,6 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     );
   };
 
-  const handleUploadDoc = async () => {
-    // Mock upload
-    setUploading(true);
-    setTimeout(async () => {
-      if (!profile?.uid) return;
-      await updateDoc(doc(db, 'users', profile.uid), {
-        verificationStatus: 'pending',
-        verificationStep: 'Awaiting Document Review',
-        documents: [...(profile.documents || []), 'id_verification_mock.pdf']
-      });
-      setUploading(false);
-    }, 1500);
-  };
-
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -2005,20 +1991,13 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
            {profile?.verificationStatus !== 'pending' ? (
              <div className="space-y-3">
-                <p className="text-[11px] text-slate-500 leading-relaxed italic">To accept high-value service requests, we need to verify your Right to Work & Identity documents.</p>
-                <button 
-                  onClick={handleUploadDoc}
-                  disabled={uploading}
-                  className="w-full py-3 bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-2 active:scale-95 transition-all disabled:opacity-50"
+                <p className="text-[11px] text-slate-500 leading-relaxed italic">To accept high-value service requests, we need to verify your Right to Work & Identity documents. Document upload opens at launch — for the first providers, KonnectS support will verify your ID manually. Contact support via Report a problem and we'll arrange it.</p>
+                <button
+                  disabled
+                  className="w-full py-3 bg-slate-200 text-slate-500 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 cursor-not-allowed"
                 >
-                  {uploading ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                  ) : (
-                    <>
-                      <Shield size={14} />
-                      <span>Upload Documents</span>
-                    </>
-                  )}
+                  <Shield size={14} />
+                  <span>Upload Documents — at launch</span>
                 </button>
              </div>
            ) : (

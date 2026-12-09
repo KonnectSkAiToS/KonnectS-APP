@@ -63,7 +63,8 @@ export function WorkerCard({ pro, index, requestDisabled, onRequest, onChat, onQ
         </div>
         <div className="flex items-center space-x-1 text-amber-500">
           <Star size={11} fill="currentColor" />
-          <span className="text-[10px] font-black">{pro.rating}</span>
+          {/* A brand-new worker has rating 0 / no reviews — show "New", not a 0-star score. */}
+          <span className="text-[10px] font-black">{pro.reviews > 0 ? pro.rating : 'New'}</span>
         </div>
       </div>
       
@@ -74,7 +75,8 @@ export function WorkerCard({ pro, index, requestDisabled, onRequest, onChat, onQ
           <Clock size={11} />
           <span className="font-bold uppercase tracking-wider">Fast Route</span>
         </div>
-        <span className="font-extrabold text-slate-900 font-mono">£{pro.price}/hr</span>
+        {/* Workers who have not set an hourly rate yet carry price 0 — never advertise £0/hr. */}
+        <span className="font-extrabold text-slate-900 font-mono">{pro.price > 0 ? `£${pro.price}/hr` : 'Rate on request'}</span>
         <div className="flex items-center space-x-1 text-slate-400">
           <MapPin size={10} className="text-emerald-500 shrink-0" />
           <span className="truncate max-w-[80px] font-medium">{pro.locationName?.split('•')[0]}</span>

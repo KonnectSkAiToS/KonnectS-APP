@@ -67,16 +67,16 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
     haptics.medium();
 
     setTimeout(() => {
-      // Simulate/aggregate actual booking history costs
+      // Aggregate the user's actual booking history costs
       const homeCosts = (history || [])
         .filter(b => b.serviceType?.toLowerCase().includes('clean') || b.serviceType?.toLowerCase().includes('electric') || b.serviceType?.toLowerCase().includes('plumb') || b.serviceType?.toLowerCase().includes('repair'))
-        .reduce((sum, b) => sum + (b.price || 60), 0) + 195; // base simulation history
+        .reduce((sum, b) => sum + (b.price || 0), 0);
 
       const transportCosts = (history || [])
         .filter(b => b.serviceType?.toLowerCase().includes('ride') || b.serviceType?.toLowerCase().includes('carpool'))
-        .reduce((sum, b) => sum + (b.price || 25), 0) + 42; // base simulation history
+        .reduce((sum, b) => sum + (b.price || 0), 0);
 
-      const marketplaceCosts = 16; // Simulated past marketplace handovers
+      const marketplaceCosts = 0; // Marketplace spend is not part of booking history yet
 
       const aggregateSpent = homeCosts + transportCosts + marketplaceCosts;
       setTotalSpent(aggregateSpent);
@@ -90,7 +90,9 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
 
       // Generate context-friendly smart feedback
       let feedback = '';
-      if (homeCosts > transportCosts) {
+      if (aggregateSpent === 0) {
+        feedback = 'No completed bookings yet — once you book services through KonnectS, your spending breakdown will appear here.';
+      } else if (homeCosts > transportCosts) {
         feedback = `Shoreditch property maintenance comprises ${(homeCosts / aggregateSpent * 100).toFixed(0)}% of your service outlays. Transitioning to predictive diagnostics can slash reactive premium charges by up to £85.`;
       } else {
         feedback = `Commuter transit carpools comprise ${(transportCosts / aggregateSpent * 100).toFixed(0)}% of your outlays. Opting into Shoreditch shared-boundary schedules minimizes local gridlock and unlocks optimal fare structures.`;
