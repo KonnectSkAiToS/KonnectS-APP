@@ -317,7 +317,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
           <div aria-hidden="true" className="absolute -right-24 -top-20 h-80 w-80 rounded-full border-[48px] border-indigo-400/10" />
           <div aria-hidden="true" className="absolute -bottom-36 -left-28 h-96 w-96 rounded-full bg-violet-500/20 blur-3xl" />
           <div className="relative z-10 flex items-center gap-3">
-            <img src="/assets/logo-emblem.png" alt="KonnectS" className="h-12 w-12 rounded-2xl object-cover shadow-lg shadow-black/10" />
+            <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="h-20 w-20 rounded-3xl bg-[#fdf9f6] object-contain p-1 shadow-lg shadow-black/10" />
             <span className="text-lg font-extrabold tracking-tight">KonnectS</span>
           </div>
           <div className="relative z-10 my-14">
@@ -349,7 +349,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         <section className="flex min-w-0 items-center justify-center px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-8 sm:py-10 lg:px-12 lg:py-12 xl:px-16">
           <div className="w-full max-w-md">
             <header className="mb-8 flex items-center gap-3 lg:mb-10">
-              <img src="/assets/logo-emblem.png" alt="KonnectS" className="h-11 w-11 rounded-2xl object-cover shadow-lg shadow-brand/20 lg:hidden" />
+              <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="h-16 w-16 rounded-3xl bg-[#fdf9f6] object-contain p-1 shadow-lg shadow-brand/20 lg:hidden" />
               <div>
                 <p className="text-base font-bold tracking-tight text-foreground lg:text-sm">KonnectS</p>
                 <p className="text-xs font-medium text-muted">A little closer to home.</p>
