@@ -166,9 +166,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             className="flex shrink-0 items-center gap-2.5 cursor-pointer outline-none"
             aria-label="KonnectS home"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25 font-black text-base">
-              K
-            </span>
+            <img src="/assets/logo-emblem.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-cover shadow-md shadow-indigo-500/25" />
             <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
           <div className="flex flex-1 items-center justify-center gap-1">
