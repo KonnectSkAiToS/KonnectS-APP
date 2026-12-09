@@ -8,6 +8,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { Navigation } from './components/Navigation';
+import { SplashScreen } from './components/SplashScreen';
 import { HomeView } from './components/HomeView';
 import { MarketplaceView } from './components/MarketplaceView';
 import { ServicesView } from './components/ServicesView';
@@ -280,23 +281,15 @@ function AppContent() {
     };
   }, []);
 
-  if (loading && !forceLoaded) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-100 dark:bg-slate-950 transition-colors duration-200 p-6 select-none font-sans">
-        <div className="w-12 h-12 border-4 border-brand border-t-transparent rounded-full animate-spin"></div>
-        {showBypass && (
-          <div className="mt-6 flex flex-col items-center space-y-3 animate-pulse text-center">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Bypassing network sync / auth loading...</p>
-            <button
-              onClick={() => setForceLoaded(true)}
-              className="px-4 py-2 bg-brand text-white font-extrabold text-[10px] uppercase tracking-widest rounded-xl transition-all shadow-md active:scale-95 border-none cursor-pointer"
-            >
-              Enter Application
-            </button>
-          </div>
-        )}
-      </div>
-    );
+  // Brand splash: show for at least ~1.2s on first load, then hand over.
+  const [splashDone, setSplashDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
+  if ((loading || !splashDone) && !forceLoaded) {
+    return <SplashScreen showBypass={showBypass} onEnter={() => setForceLoaded(true)} />;
   }
 
   if (!user) {
