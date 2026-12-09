@@ -40,7 +40,9 @@ export function installApiAuth(getToken: TokenGetter, host: FetchHost = globalTh
       }
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
-    return originalFetch(input, { ...init, headers });
+    // Pass the href captured at call time for URL inputs: a caller may reuse and
+    // mutate the same URL object before the token lookup resolves.
+    return originalFetch(input instanceof URL ? url : input, { ...init, headers });
   };
 
   return () => {
