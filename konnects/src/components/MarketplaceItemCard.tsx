@@ -846,6 +846,24 @@ export function MarketplaceItemCard({
                 </button>
               )}
               
+              {user?.uid && item.sellerId === user.uid ? (
+                <div className="space-y-2.5">
+                  <div className="w-full py-3.5 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center">
+                    Your listing
+                  </div>
+                  <p className="text-[10px] text-slate-400 font-semibold text-center leading-relaxed px-1">
+                    Buyers see Make Offer and Add to Bag here. Manage this item in My Listings.
+                  </p>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onShare(); }}
+                    className="w-full py-3.5 bg-slate-50 text-slate-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer"
+                  >
+                    <Share2 size={13} strokeWidth={3} />
+                    <span>Send Item</span>
+                  </button>
+                </div>
+              ) : (
+              <>
               <div className="grid grid-cols-2 gap-2">
                 {!item.isFree && (
                   <button 
@@ -899,6 +917,8 @@ export function MarketplaceItemCard({
                   View in AR
                 </button>
               </div>
+              </>
+              )}
             </div>
           ) : (
             <div className="flex flex-col space-y-2">

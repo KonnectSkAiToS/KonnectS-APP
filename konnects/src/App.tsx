@@ -134,6 +134,10 @@ function AppContent() {
     return "home";
   });
 
+  // Workers can book pros like everyone else; their portfolio editor is
+  // one tap away instead of replacing the Services directory.
+  const [servicesMode, setServicesMode] = useState<"book" | "portfolio">("book");
+
   const setActiveTab = (tab: Tab) => {
     setActiveTabState(tab);
     try {
@@ -480,10 +484,7 @@ function AppContent() {
   );
 
   const renderView = () => {
-    if (
-      profile?.isWorkerMode &&
-      (activeTab === "home" || activeTab === "services")
-    ) {
+    if (profile?.isWorkerMode && activeTab === "home") {
       return (
         <WorkerView
           onChat={openChat}
@@ -504,6 +505,33 @@ function AppContent() {
       case "marketplace":
         return <MarketplaceView />;
       case "services":
+        if (profile?.isWorkerMode) {
+          return (
+            <div>
+              <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 lg:pt-28">
+                <div className="flex bg-slate-100 rounded-2xl p-1.5 max-w-md">
+                  <button
+                    onClick={() => setServicesMode("book")}
+                    className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${servicesMode === "book" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500"}`}
+                  >
+                    Book a pro
+                  </button>
+                  <button
+                    onClick={() => setServicesMode("portfolio")}
+                    className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${servicesMode === "portfolio" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500"}`}
+                  >
+                    My portfolio
+                  </button>
+                </div>
+              </div>
+              {servicesMode === "portfolio" ? (
+                <WorkerView onChat={openChat} activeTab="services" />
+              ) : (
+                <ServicesView onChat={openChat} />
+              )}
+            </div>
+          );
+        }
         return (
           <ServicesView onChat={openChat} />
         );
