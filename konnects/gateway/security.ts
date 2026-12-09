@@ -32,6 +32,39 @@ const tokenCache = new Map<string, { uid: string; email?: string; expires: numbe
 
 const hash = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
+/**
+ * The client IP for rate-limit keys. Google's load balancers APPEND the connecting
+ * client's address to X-Forwarded-For and keep any client-supplied entries in front
+ * of it, so the LAST entry is the one the platform wrote and the only one a caller
+ * cannot forge. (Express `req.ip` with `trust proxy: true` returns the FIRST entry,
+ * which the caller controls — never key a limiter on that.)
+ */
+export function clientIp(req: Request): string {
+  const xff = req.headers["x-forwarded-for"];
+  const raw = Array.isArray(xff) ? xff.join(",") : xff;
+  if (raw) {
+    const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return req.socket?.remoteAddress || "unknown";
+}
+
+/**
+ * Cache expiry for a verified token: never past the token's own `exp`. The token has
+ * already been validated by Identity Toolkit when this is called, so reading `exp`
+ * from its payload here only bounds how long we reuse that validation.
+ */
+export function tokenCacheExpiry(idToken: string, now = Date.now()): number {
+  try {
+    const payload = JSON.parse(Buffer.from(idToken.split(".")[1] || "", "base64url").toString("utf8"));
+    const expMs = typeof payload?.exp === "number" ? payload.exp * 1000 : NaN;
+    if (Number.isFinite(expMs)) return Math.min(now + TOKEN_CACHE_TTL_MS, expMs);
+  } catch {
+    // fall through: unparseable payload means do not cache
+  }
+  return now;
+}
+
 async function verifyIdToken(idToken: string): Promise<{ uid: string; email?: string } | null> {
   const key = hash(idToken);
   const cached = tokenCache.get(key);
@@ -52,7 +85,9 @@ async function verifyIdToken(idToken: string): Promise<{ uid: string; email?: st
     const user = data?.users?.[0];
     if (!user?.localId || user.disabled) return null;
 
-    tokenCache.set(key, { uid: user.localId, email: user.email, expires: Date.now() + TOKEN_CACHE_TTL_MS });
+    const now = Date.now();
+    const expires = tokenCacheExpiry(idToken, now);
+    if (expires > now) tokenCache.set(key, { uid: user.localId, email: user.email, expires });
     if (tokenCache.size > 5000) {
       const now = Date.now();
       for (const [k, v] of tokenCache) if (v.expires <= now) tokenCache.delete(k);
@@ -100,7 +135,7 @@ export function rateLimit({ windowMs, max, name }: RateLimitOptions) {
   sweeper.unref?.();
 
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const id = req.uid || req.ip || "unknown";
+    const id = req.uid || clientIp(req);
     const now = Date.now();
     const entry = hits.get(id);
     if (!entry || entry.resetAt <= now) {

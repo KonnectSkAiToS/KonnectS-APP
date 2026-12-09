@@ -768,30 +768,61 @@ Return absolute valid JSON. Do not wrap in markdown tags like \`\`\`json. Valid 
     }
   });
 
-  // Offline caching API endpoints
-  let offlineProfile: any = null;
-  let offlineRides: any = [];
+  // Offline caching API endpoints (per-user: one user can never read or write another's cache).
+  // The gateway verifies the Firebase ID token and passes the UID in x-verified-uid; this
+  // server listens on loopback inside the container, so that header can only come from the
+  // gateway. Deployments without the gateway get 401 here — the cache is a fallback only,
+  // Firestore stays the primary source.
+  const offlineProfiles = new Map<string, any>();
+  const offlineRidesCache = new Map<string, any>();
+  const MAX_OFFLINE_ENTRIES = 5000;
+  const verifiedUid = (req: any): string | null => {
+    const h = req.headers?.["x-verified-uid"];
+    return typeof h === "string" && h ? h : null;
+  };
 
   app.post("/api/offline/profile", (req, res) => {
-    offlineProfile = req.body;
+    const uid = verifiedUid(req);
+    if (!uid) return res.status(401).json({ error: "Authentication required" });
+    const body = req.body;
+    if (!body || typeof body !== "object" || body.uid !== uid) {
+      return res.status(403).json({ error: "Profile does not belong to the signed-in user" });
+    }
+    if (offlineProfiles.size >= MAX_OFFLINE_ENTRIES && !offlineProfiles.has(uid)) {
+      offlineProfiles.delete(offlineProfiles.keys().next().value as string);
+    }
+    offlineProfiles.set(uid, body);
     res.json({ success: true, message: "Profile data synchronized offline" });
   });
 
   app.get("/api/offline/profile", (req, res) => {
-    if (offlineProfile) {
-      res.json(offlineProfile);
+    const uid = verifiedUid(req);
+    if (!uid) return res.status(401).json({ error: "Authentication required" });
+    const cached = offlineProfiles.get(uid);
+    if (cached) {
+      res.json(cached);
     } else {
       res.status(404).json({ error: "No cached profile available offline yet" });
     }
   });
 
   app.post("/api/offline/rides", (req, res) => {
-    offlineRides = req.body;
+    const uid = verifiedUid(req);
+    if (!uid) return res.status(401).json({ error: "Authentication required" });
+    if (!Array.isArray(req.body) || req.body.length > 500) {
+      return res.status(400).json({ error: "Expected an array of rides (max 500)" });
+    }
+    if (offlineRidesCache.size >= MAX_OFFLINE_ENTRIES && !offlineRidesCache.has(uid)) {
+      offlineRidesCache.delete(offlineRidesCache.keys().next().value as string);
+    }
+    offlineRidesCache.set(uid, req.body);
     res.json({ success: true, message: "Ride history synchronized offline" });
   });
 
   app.get("/api/offline/rides", (req, res) => {
-    res.json(offlineRides);
+    const uid = verifiedUid(req);
+    if (!uid) return res.status(401).json({ error: "Authentication required" });
+    res.json(offlineRidesCache.get(uid) || []);
   });
 
   app.post("/api/gemini/commute-insights", async (req, res) => {

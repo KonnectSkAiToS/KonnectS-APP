@@ -15,7 +15,7 @@ import http from "http";
 import net from "net";
 import path from "path";
 import { spawn } from "child_process";
-import { requireAuth, rateLimit, securityHeaders } from "./security";
+import { requireAuth, rateLimit, securityHeaders, type AuthedRequest } from "./security";
 
 const PORT = Number(process.env.PORT) || 8080;
 const UPSTREAM_PORT = 3000; // hard-coded in server.ts
@@ -56,7 +56,7 @@ function waitForPort(port: number, timeoutMs: number): Promise<void> {
   });
 }
 
-export function proxyToUpstream(req: Request, res: Response) {
+export function proxyToUpstream(req: AuthedRequest, res: Response) {
   const declared = Number(req.headers["content-length"] || 0);
   if (declared > MAX_BODY_BYTES) {
     res.status(413).json({ error: "Request too large" });
@@ -65,6 +65,11 @@ export function proxyToUpstream(req: Request, res: Response) {
 
   const headers = { ...req.headers, host: `127.0.0.1:${UPSTREAM_PORT}` };
   delete headers.authorization; // already verified here; the upstream never needs the token
+  // The upstream scopes per-user data (offline caches) by this header. It listens on
+  // loopback inside the container, so only this gateway can reach it — strip any
+  // client-supplied value and set it solely from the verified token.
+  delete headers["x-verified-uid"];
+  if (req.uid) headers["x-verified-uid"] = req.uid;
 
   const upstream = http.request(
     { host: "127.0.0.1", port: UPSTREAM_PORT, method: req.method, path: req.originalUrl, headers },
@@ -75,6 +80,16 @@ export function proxyToUpstream(req: Request, res: Response) {
         res.setHeader(name, value);
       }
       res.setHeader("Cache-Control", "no-store");
+      // pipe() does not close the destination when the source fails: if the upstream
+      // aborts mid-response, fail the client promptly instead of hanging to a timeout.
+      const failDownstream = () => {
+        if (!res.headersSent) res.status(502).json({ error: "API temporarily unavailable" });
+        else res.destroy();
+      };
+      upstreamRes.on("error", failDownstream);
+      upstreamRes.on("close", () => {
+        if (!upstreamRes.complete) failDownstream();
+      });
       upstreamRes.pipe(res);
     }
   );
@@ -101,8 +116,9 @@ export function proxyToUpstream(req: Request, res: Response) {
 
 export function createGateway() {
   const app = express();
-  // Behind Hosting + Cloud Run the real client IP is in X-Forwarded-For.
-  app.set("trust proxy", true);
+  // Deliberately no `trust proxy`: req.ip would then be the client-supplied first
+  // X-Forwarded-For entry. The IP limiter derives its key from the platform-appended
+  // last entry instead (see clientIp in security.ts).
   app.disable("x-powered-by");
   app.use(securityHeaders);
 
@@ -134,9 +150,16 @@ async function main() {
     console.log(`[gateway] listening on :${PORT}, proxying /api to 127.0.0.1:${UPSTREAM_PORT}`);
   });
   const shutdown = () => {
+    if (shuttingDown) return;
     shuttingDown = true;
-    server.close();
-    child.kill("SIGTERM");
+    // Let in-flight proxied requests finish before stopping the upstream; bound the
+    // wait below Cloud Run's shutdown grace period, then stop it anyway.
+    const force = setTimeout(() => child.kill("SIGTERM"), 8_000);
+    force.unref?.();
+    server.close(() => {
+      clearTimeout(force);
+      child.kill("SIGTERM");
+    });
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);

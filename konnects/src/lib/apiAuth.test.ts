@@ -48,6 +48,18 @@ describe('installApiAuth', () => {
     expect(sentHeaders(b.fetchMock).has('Authorization')).toBe(false);
   });
 
+  it('captures each URL at call time when a URL object is reused', async () => {
+    const { host, fetchMock } = makeHost();
+    installApiAuth(async () => 'tok123', host);
+    const u = new URL('https://app.example/api/x?id=1');
+    const first = host.fetch(u);
+    u.searchParams.set('id', '2');
+    const second = host.fetch(u);
+    await Promise.all([first, second]);
+    expect((fetchMock.mock.calls[0] as any)[0]).toBe('https://app.example/api/x?id=1');
+    expect((fetchMock.mock.calls[1] as any)[0]).toBe('https://app.example/api/x?id=2');
+  });
+
   it('restores the original fetch when uninstalled', async () => {
     const { host, fetchMock } = makeHost();
     const uninstall = installApiAuth(async () => 'tok', host);
