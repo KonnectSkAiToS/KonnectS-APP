@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, Store, Wrench, CarFront, UserRound, ShieldCheck, CircleAlert, Cloud, ChevronDown, Film, Briefcase } from 'lucide-react';
+import { Home, Store, Wrench, CarFront, UserRound, CircleAlert, Cloud, ChevronDown, Film, Briefcase } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { Language } from '../contexts/LanguageContext';
@@ -224,9 +224,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             aria-label="KonnectS home"
             className="flex shrink-0 items-center gap-3 border-0 bg-transparent p-0 text-left"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25">
-              <ShieldCheck size={23} strokeWidth={2.5} />
-            </span>
+            <img src="/assets/logo-emblem.png" alt="KonnectS" className="h-10 w-10 rounded-xl object-cover shadow-md shadow-indigo-500/25" />
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
             <span className="hidden rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 xl:inline-flex dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">UrbanNet</span>
           </button>

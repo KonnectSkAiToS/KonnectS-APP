@@ -463,9 +463,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         className="w-full max-w-md bg-white rounded-[40px] shadow-2xl shadow-slate-200/50 p-8 border border-white"
       >
         <div className="flex justify-center mb-6">
-          <div className="w-14 h-14 bg-brand rounded-2xl flex items-center justify-center shadow-lg shadow-brand/20">
-            <span className="text-white text-2xl font-black tracking-tighter italic">K</span>
-          </div>
+          <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="w-28 h-28 rounded-[28px] object-cover shadow-lg shadow-brand/20" />
         </div>
 
         <AnimatePresence mode="wait">
