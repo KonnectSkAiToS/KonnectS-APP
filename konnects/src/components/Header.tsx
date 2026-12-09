@@ -297,7 +297,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
                 ? 'bg-slate-900 border-slate-900 text-white ring-2 ring-indigo-500/20' 
                 : 'bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-750 border-slate-200/60 dark:border-slate-700 text-slate-700 dark:text-slate-300'
             }`}
-            title="Toggle Worker/Guest Mode"
+            title="Toggle Worker/Resident Mode"
           >
             {profile?.isWorkerMode ? (
               <ToggleRight size={18} className="text-indigo-400" />
@@ -305,7 +305,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
               <ToggleLeft size={18} className="text-slate-400" />
             )}
             <span className="text-[9.5px] font-black uppercase tracking-wider hidden sm:inline">
-              {profile?.isWorkerMode ? 'Worker' : 'Guest'}
+              {profile?.isWorkerMode ? 'Worker' : 'Resident'}
             </span>
           </button>
 
