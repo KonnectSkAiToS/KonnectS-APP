@@ -22,7 +22,7 @@ interface NavigationProps {
 
 export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { t } = useLanguage();
-  const { profile } = useAuth();
+  const { profile, requireAccount } = useAuth();
   const { language, setLanguage } = useLanguage();
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
   const [hybridSyncActive, setHybridSyncActive] = useState(false);
@@ -62,32 +62,26 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     };
   }, []);
 
-  const sendSosToFirestore = async (lat: number, lng: number) => {
+  const sendSosToFirestore = async (lat: number | null, lng: number | null) => {
+    if (!requireAccount()) return;
     try {
-      await addDoc(collection(db, 'safety_alerts'), {
+      await addDoc(collection(db, 'sos_alerts'), {
         userId: profile?.uid || 'anonymous',
-        username: profile?.username || 'Guest Neighbor',
-        message: '🚨 One-Tap Emergency SOS long-press triggered from Navigation!',
-        location: { lat, lng },
-        coordinates: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        userName: profile?.username || 'Guest Resident',
+        contactName: localStorage.getItem('konnects_sos_name') || '',
+        contactPhone: localStorage.getItem('konnects_sos_phone') || '',
         status: 'active',
-        timestamp: serverTimestamp()
+        coords: lat !== null && lng !== null ? { lat, lng } : null,
+        address: lat !== null && lng !== null
+          ? `GPS Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+          : 'Location unavailable (device did not share GPS)',
+        triggeredAt: serverTimestamp()
       });
-      alert(`🚨 EMERGENCY SOS SENT SUCCESSFULLY!\nCommunity support response services are matching with your coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}.`);
-
-      window.dispatchEvent(new CustomEvent('urbanNet_new_notification', {
-        detail: {
-          id: 'sos-alert-' + Date.now(),
-          type: 'sos',
-          title: '🚨 EMERGENCY ALERT ACTIVE',
-          message: `Shared real-time coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} with Shoreditch civic response team.`,
-          timestamp: new Date().toLocaleTimeString(),
-          isRead: false
-        }
-      }));
+      alert('SOS alert recorded in KonnectS. No call or text is sent automatically — call your emergency contact or 999 now if you need help.');
     } catch (error) {
-      console.warn('Silent safety log fallback:', error);
-      alert(`Emergency SOS Offline Broadcast Simulated: Coordinates coord: ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
+      console.warn('SOS alert write failed:', error);
+      setSosTriggered(false);
+      alert('We could not record your SOS alert. If you are in danger, call 999 now.');
     }
   };
 
@@ -100,19 +94,13 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       setSosTriggered(true);
       setIsPressingSOS(false);
 
-      let lat = 51.5260;
-      let lng = -0.0780;
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-          (position) => {
-            lat = position.coords.latitude;
-            lng = position.coords.longitude;
-            void sendSosToFirestore(lat, lng);
-          },
-          () => void sendSosToFirestore(lat, lng)
+          (position) => void sendSosToFirestore(position.coords.latitude, position.coords.longitude),
+          () => void sendSosToFirestore(null, null)
         );
       } else {
-        void sendSosToFirestore(lat, lng);
+        void sendSosToFirestore(null, null);
       }
     }, 1200);
   };
@@ -208,7 +196,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
           ? `relative flex h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${
             isActive ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-800 dark:text-indigo-300' : 'whitespace-nowrap text-muted hover:bg-white/70 hover:text-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-foreground'
           }`
-          : `relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors ${
+          : `relative flex h-full flex-1 flex-col items-center justify-center gap-1 text-[10px] md:text-[11px] font-semibold transition-colors ${
             isActive ? 'text-brand' : 'text-slate-400'
           } min-h-[44px] min-w-[44px] touch-manipulation`}
         id={`nav-${variant}-btn-${tab.id}`}
@@ -229,7 +217,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     <>
       <nav aria-label="Main navigation" className="sticky top-0 z-40 hidden border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 lg:block">
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-indigo-600 via-violet-500 to-indigo-300" />
-        <div className="mx-auto flex h-[72px] items-center gap-5 px-6">
+        <div className="mx-auto flex h-[72px] max-w-7xl items-center gap-5 px-6">
           <button
             type="button"
             onClick={() => setActiveTab('home')}
@@ -283,8 +271,13 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         </div>
       </nav>
 
+      {/* Floating Emergency SOS Long-Press Safety Control (Positioned cleanly above right-side floating controls) */}
+      <div className="fixed bottom-[220px] right-6 z-40 select-none lg:hidden">
+        {renderSosButton('!px-3 !py-2 shadow-lg')}
+      </div>
+
       <nav role="navigation" aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
-        <div className="relative mx-auto flex h-[4.5rem] max-w-xl items-center px-2">
+        <div className="relative mx-auto flex h-[4.5rem] md:h-20 max-w-xl md:max-w-2xl items-center px-2">
           <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
             {renderSyncIndicator()}
           </div>
@@ -292,7 +285,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             <Cloud size={13} className={hybridSyncActive ? 'animate-bounce text-emerald-500' : ''} />
             {hybridSyncActive ? 'Cloud synced' : 'Cloud ready'}
           </div>
-          {renderSosButton('absolute -top-8 right-3 !px-2.5 !py-1 text-[10px]')}
           <div className="flex h-full w-full items-center justify-around">
             {renderTabs('mobile')}
           </div>

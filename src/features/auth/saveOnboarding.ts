@@ -43,6 +43,12 @@ export async function saveOnboarding(
 
   await updateDoc(doc(db, 'users', user.uid), {
     onboardingRole: choices.role,
+    // A service provider must be discoverable: the Services directory lists
+    // public_profiles where isWorker is true, and onboarding is where the
+    // user declares they offer a service. Without this, providers who pick
+    // "Service provider" never appear until they separately find the
+    // Worker Mode toggle in their profile.
+    ...(choices.role === 'service_provider' ? { isWorker: true } : {}),
     neighborhood: {
       name,
       radiusKm: choices.radiusKm,

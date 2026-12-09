@@ -23,7 +23,7 @@ import { GlobalVoiceCommand } from './components/GlobalVoiceCommand';
 import { DeveloperHUD } from './components/DeveloperHUD';
 import { ConflictResolutionModal } from './components/ConflictResolutionModal';
 import { motion, AnimatePresence } from 'framer-motion';
-import { startBookingNotificationListener, listenToRideLocalChanges, NotificationItem, startScheduledRideNotificationChecker, snoozeNotifications } from './services/notificationService';
+import { startBookingNotificationListener, NotificationItem, startScheduledRideNotificationChecker, snoozeNotifications } from './services/notificationService';
 import { Bell, AlertCircle, Check, Bug } from 'lucide-react';
 import { GuidedTour } from './components/GuidedTour';
 import { startRealtimeDbSync } from './services/dbSyncService';
@@ -77,7 +77,7 @@ function getPreferredHomePath() {
 }
 
 function AppContent() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, loading, isGuest, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const activeTab = pathTabs[location.pathname.replace(/\/+$/, '') || '/'] || 'home';
@@ -141,7 +141,7 @@ function AppContent() {
       window.dispatchEvent(new CustomEvent('global-search', { detail: { tab, term } }));
     };
     (window as any).__openSupportChat = () => {
-      setChattingWith({ id: 'support_moderator_1', name: 'Support Moderator' });
+      if (requireAccount()) setChattingWith({ id: 'support_moderator_1', name: 'Support Moderator' });
     };
   }, [activeTab, setActiveTab]);
 
@@ -218,13 +218,11 @@ function AppContent() {
     }
 
     const unsubBookings = startBookingNotificationListener(user.uid);
-    const unsubRides = listenToRideLocalChanges();
     const unsubScheduledChecker = startScheduledRideNotificationChecker();
     const unsubDbSync = startRealtimeDbSync(user.uid);
 
     return () => {
       unsubBookings();
-      unsubRides();
       unsubScheduledChecker();
       unsubDbSync();
     };
@@ -349,6 +347,36 @@ function AppContent() {
     );
   }
 
+
+  // Guests browse freely; opening a chat is an action and needs an account.
+  const openChat = (id: string, name: string) => {
+    if (requireAccount()) setChattingWith({ id, name });
+  };
+
+  const guestAccountCta = (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-4 p-6 text-center">
+      <h2 className="text-xl font-black tracking-tight">You're browsing as a guest</h2>
+      <p className="max-w-sm text-sm text-slate-500">
+        Create a free account to save items, chat with sellers and workers,
+        book services and manage your profile.
+      </p>
+      <div className="flex gap-3">
+        <button
+          onClick={() => openAuth('signup')}
+          className="rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
+        >
+          Create account
+        </button>
+        <button
+          onClick={() => openAuth('login')}
+          className="rounded-xl bg-slate-100 px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-slate-700 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+        >
+          Log in
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10">
       <Navigation activeTab={activeTab} setActiveTab={setActiveTab} />
@@ -362,6 +390,19 @@ function AppContent() {
           transition={{ duration: 0.2 }}
           className="pb-24 lg:pb-0"
         >
+          {isGuest && (
+            <div className="sticky top-0 lg:top-[72px] z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+              <p className="text-[11px] font-bold leading-tight">
+                You're browsing as a guest — sign in to buy, book, chat and more.
+              </p>
+              <button
+                onClick={() => openAuth('signup')}
+                className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Sign in
+              </button>
+            </div>
+          )}
           <Routes location={location}>
             <Route
               path="/"
@@ -370,23 +411,31 @@ function AppContent() {
             <Route
               path="/home"
               element={profile?.isWorkerMode
-                ? <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab="home" />
+                ? <WorkerView onChat={openChat} activeTab="home" />
                 : <HomeView onNavigateReferral={() => setActiveTab('profile')} />}
             />
             <Route
               path="/showcase"
-              element={<ShowcaseSpaceView onChat={(id, name) => setChattingWith({ id, name })} />}
+              element={<ShowcaseSpaceView onChat={openChat} />}
             />
             <Route path="/marketplace" element={<MarketplaceView />} />
             <Route
               path="/services"
               element={profile?.isWorkerMode
-                ? <WorkerView onChat={(id, name) => setChattingWith({ id, name })} activeTab="services" />
-                : <ServicesView onChat={(id, name) => setChattingWith({ id, name })} />}
+                ? <WorkerView onChat={openChat} activeTab="services" />
+                : <ServicesView onChat={openChat} />}
             />
             <Route path="/rides" element={<RidesView />} />
-            <Route path="/profile" element={<ProfileView />} />
-            <Route path="/workspace" element={<WorkspaceHub />} />
+            <Route path="/profile" element={isGuest ? guestAccountCta : <ProfileView />} />
+            <Route path="/workspace" element={isGuest ? guestAccountCta : (import.meta.env.DEV ? <WorkspaceHub /> : (
+              <div className="pb-24 lg:pb-12 pt-6 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen text-left">
+                <h1 className="text-2xl font-black tracking-tight mb-2 text-slate-900">Workspace</h1>
+                <div className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm space-y-1.5">
+                  <p className="text-xs font-black text-slate-800">Coming soon</p>
+                  <p className="text-[11px] text-slate-500 font-semibold leading-relaxed">Google Workspace tools (Sheets, Tasks, Meet) will connect here after launch. Nothing is synced yet.</p>
+                </div>
+              </div>
+            ))} />
             <Route path="*" element={<Navigate to={tabPaths.home} replace />} />
           </Routes>
         </motion.div>
@@ -397,12 +446,52 @@ function AppContent() {
       <ConflictResolutionModal />
       <AdminPanelHost />
 
+      {/* Guest action gate: browsing is free, actions need an account */}
+      {signInPromptOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Sign in to continue">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <h2 className="text-lg font-black tracking-tight text-slate-900">Create a free account to continue</h2>
+            <p className="text-sm text-slate-500">
+              You're browsing as a guest. Sign in to buy, sell, book services,
+              chat and save your favourites.
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={() => openAuth('signup')}
+                className="w-full rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Create account
+              </button>
+              <button
+                onClick={() => openAuth('login')}
+                className="w-full rounded-xl bg-slate-100 px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-slate-700 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Log in
+              </button>
+              <button
+                onClick={dismissSignInPrompt}
+                className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
+              >
+                Keep browsing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full sign-in / sign-up overlay for guests completing an account */}
+      {authEntryMode && (
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-bg">
+          <LoginView initialMode={authEntryMode} onClose={closeAuth} />
+        </div>
+      )}
+
       {/* Floating Report Issue Trigger */}
       <div className="fixed right-6 bottom-40 z-[45]">
         <motion.button
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.95 }}
-          onClick={() => { haptics.light(); setShowReportModal(true); }}
+          onClick={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
           className="w-12 h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
           title="Report an Issue"
         >

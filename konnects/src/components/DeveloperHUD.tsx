@@ -275,7 +275,8 @@ export function DeveloperHUD() {
     }, 1200);
   };
 
-  if (!enabled) return null;
+  // Developer tooling only: never render in production builds.
+  if (!import.meta.env.DEV || !enabled) return null;
 
   return (
     <>

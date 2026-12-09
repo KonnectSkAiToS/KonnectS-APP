@@ -72,24 +72,18 @@ const ALL_SPECIFIC_ROLES = [
   "Welder", "Writer", "X-ray Technologist", "Yoga Instructor", "Youth Worker", "Zoologist"
 ];
 
-// Pre-seeded professional database matching Shoreditch geographic location
-const SEEDED_PROFESSIONALS = [
-  { id: 'spro-alex', name: 'Alex Rivera', role: 'Master Electrician', locationName: 'Shoreditch, London', rating: 4.9, reviews: 142, price: 55, status: 'available', category: 'trades', bio: 'Certified Master Electrician with 12+ years of experience across London. Specialising in emergency callouts, smart home installations, safety certifications, and commercial rewiring. DBS Checked.' },
-  { id: 'spro-sarah', name: 'Sarah Jenkins', role: 'Childcare Specialist', locationName: 'Hoxton, London', rating: 4.8, reviews: 98, price: 22, status: 'available', category: 'healthcare', bio: 'Ofsted-registered Childcare Specialist and early-years tutor. Over 8 years of nurturing care, first-aid certified, and DBS clear. Providing premium babysitting, learning development plans, and emergency childcare.' },
-  { id: 'spro-marcus', name: 'Marcus Thorne', role: 'Professional Cleaning', locationName: 'Bethnal Green, London', rating: 4.7, reviews: 215, price: 18, status: 'available', category: 'trades', bio: 'Eco-friendly Professional Cleaning Expert. 6+ years delivering spotless domestic, end-of-tenancy, and deep office sanitisation. Using 100% bio-degradable products. Fast, reliable, and insured.' },
-  { id: 'spro-elena', name: 'Elena Gilbert', role: 'Delivery Partner', locationName: 'Camden Town, London', rating: 4.9, reviews: 312, price: 15, status: 'available', category: 'trades', bio: 'Efficient, friendly Delivery & Logistics Partner. Covering London zones 1-4 with a private eco-vehicle. Specialising in fragile parcel transport, multi-stop business logistics, and instant local courier service.' },
-  { id: 'spro-david', name: 'David Okafor', role: 'Handyman & Repair', locationName: 'Soho, London', rating: 4.8, reviews: 184, price: 30, status: 'available', category: 'trades', bio: 'Your trusted neighbourhood Handyman and Multi-Trader. Skilled in plumbing repairs, flatpack assembly, lock repairs, and minor painting/decorating. Quick 1-hour response. Fully insured.' },
-  { id: 'spro-1', name: 'Dr. Evelyn Carter', role: 'Physician', locationName: 'Shoreditch, London', rating: 4.9, reviews: 142, price: 85, status: 'available', category: 'healthcare' },
-  { id: 'spro-2', name: 'Liam Sterling', role: 'AI Engineer', locationName: 'Hoxton, London', rating: 5.0, reviews: 67, price: 120, status: 'available', category: 'technology' },
-  { id: 'spro-3', name: 'Marcus Vance', role: 'Electrician', locationName: 'Bethnal Green, London', rating: 4.8, reviews: 290, price: 45, status: 'available', category: 'trades' },
-  { id: 'spro-4', name: 'Prof. Diana Hughes', role: 'Professor', locationName: 'Camden Town, London', rating: 4.9, reviews: 88, price: 55, status: 'available', category: 'education' },
-  { id: 'spro-5', name: 'Rachel Vance', role: 'Accountant', locationName: 'Soho, London', rating: 4.7, reviews: 104, price: 65, status: 'available', category: 'business' },
-  { id: 'spro-6', name: 'Chef Gordon K.', role: 'Chef', locationName: 'Spitalfields, London', rating: 4.9, reviews: 215, price: 75, status: 'available', category: 'agriculture' },
-  { id: 'spro-7', name: 'Arthur Pendelton', role: 'Architect', locationName: 'Westminster, London', rating: 5.0, reviews: 41, price: 95, status: 'available', category: 'construction' },
-  { id: 'spro-8', name: 'Samantha Cole', role: 'Cybersecurity Analyst', locationName: 'Clerkenwell, London', rating: 4.8, reviews: 112, price: 110, status: 'available', category: 'technology' },
-  { id: 'spro-9', name: 'Mark Gable', role: 'Plumber', locationName: 'Hackney, London', rating: 4.9, reviews: 184, price: 50, status: 'available', category: 'trades' },
-  { id: 'spro-10', name: 'Nurse Clara Jenkins', role: 'Nurse', locationName: 'Islington, London', rating: 4.9, reviews: 92, price: 40, status: 'available', category: 'healthcare' }
-];
+// Launch honesty (Dec 7): the live konnects/ copy has no public_profiles
+// directory mirror yet, so there is no real worker roster to list here.
+// The previous hard-coded roster (invented people with ratings, DBS and
+// Ofsted claims) and the search-time mock-profile generator were removed
+// so the Dec 15 launch never presents fabricated providers as real.
+// The root app lists real providers via useWorkers(); this copy shows the
+// honest empty state until the root flip (or a directory port) lands.
+const LIVE_ROSTER: Array<{
+  id: string; name: string; role: string; locationName: string;
+  rating: number; reviews: number; price: number; status: string;
+  category: string; verified?: boolean; bio?: string;
+}> = [];
 
 export function ServicesView({ onChat }: { onChat: (id: string, name: string) => void }) {
   const { user, requireAccount } = useAuth();
@@ -383,10 +377,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
     { id: 'h3', title: 'Liverpool Street Station (Transit Hub)', lat: 51.5178, lng: -0.0814, x: '45%', top: '85%' },
   ];
 
-  const MOCK_ACTIVE_BOOKINGS = [
-    { id: 'ab1', title: 'Active Ride #4521 - En Route', lat: 51.5245, lng: -0.0750, x: '55%', top: '55%' },
-    { id: 'ab2', title: 'Active Service Booking #1240 - cleaning service', lat: 51.5295, lng: -0.0790, x: '80%', top: '70%' },
-  ];
 
   const [selectedMapPro, setSelectedMapPro] = useState<any>(null);
   const [mapLoadError, setMapLoadError] = useState(Boolean((window as any).gmapsHasFailed) || !GOOGLE_MAPS_API_KEY);
@@ -508,15 +498,15 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const parseVoiceCommand = (text: string) => {
     const lower = text.toLowerCase();
     
-    // Check match for specific seeded professionals
-    let matchedPro = SEEDED_PROFESSIONALS.find(p => {
+    // Check match for specific listed professionals
+    let matchedPro = LIVE_ROSTER.find(p => {
       const nameParts = p.name.toLowerCase().replace(/dr\.|chef|prof\./g, '').trim().split(' ');
       return nameParts.some(part => part.length > 3 && lower.includes(part));
     });
 
     if (!matchedPro) {
       // Find by role
-      matchedPro = SEEDED_PROFESSIONALS.find(p => lower.includes(p.role.toLowerCase()));
+      matchedPro = LIVE_ROSTER.find(p => lower.includes(p.role.toLowerCase()));
     }
 
     if (matchedPro) {
@@ -724,7 +714,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
 
   // Live filter and generate workers
   const visibleProfessionals = useMemo(() => {
-    let base = [...SEEDED_PROFESSIONALS].filter(p => !hiddenProIds.includes(p.id));
+    let base = [...LIVE_ROSTER].filter(p => !hiddenProIds.includes(p.id));
 
     // Filter by sector tab
     if (activeSector !== 'all') {
@@ -735,8 +725,12 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
     if (globalDist !== 'all') {
       const distLimit = parseFloat(globalDist);
       base = base.filter(p => {
-        // Map locations to simulated distances
-        const dist = p.id === 'spro-1' ? 0.3 : p.id === 'spro-2' ? 0.8 : p.id === 'spro-3' ? 1.5 : p.id === 'spro-4' ? 4.2 : p.id === 'spro-5' ? 3.1 : p.id === 'spro-6' ? 0.6 : p.id === 'spro-7' ? 5.5 : p.id === 'spro-8' ? 1.9 : p.id === 'spro-9' ? 2.1 : 2.8;
+        // Approximate distance from the listed area until providers
+        // carry real coordinates (root app uses lat/lng).
+        const dist = p.locationName.includes('Shoreditch') || p.locationName.includes('Hoxton') ? 0.3
+          : p.locationName.includes('Bethnal Green') || p.locationName.includes('Hackney') || p.locationName.includes('Spitalfields') ? 0.8
+          : p.locationName.includes('Islington') || p.locationName.includes('Clerkenwell') || p.locationName.includes('Camden') ? 1.5
+          : 2.5;
         return dist <= distLimit;
       });
     }
@@ -747,9 +741,10 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       base = base.filter(p => p.rating >= minRate);
     }
 
-    // Apply Global Verified Status Filter (spro-4 and spro-7 are simulated as unverified)
+    // Apply Global Verified Status Filter (only providers whose
+    // verificationStatus is 'verified' in their real profile)
     if (globalVer) {
-      base = base.filter(p => p.id !== 'spro-4' && p.id !== 'spro-7');
+      base = base.filter(p => p.verified === true);
     }
 
     // Filter by text search
@@ -761,46 +756,8 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         p.category.toLowerCase().includes(q)
       );
 
-      // If there are NO matches in physical list but query matches an item inside ALL_SPECIFIC_ROLES,
-      // let's dynamically generate a beautiful custom worker matching that specific role to satisfy everything flawlessly!
-      const matchedRoleInDict = ALL_SPECIFIC_ROLES.find(role => role.toLowerCase().includes(q));
-      if (matchedRoleInDict && base.length === 0) {
-        const cat = getCategoryOfRole(matchedRoleInDict);
-        const sectorDetail = SECTORS.find(s => s.id === cat);
-        
-        // Generate two highly tailored mock profiles
-        const dynName1 = `Alexander ${matchedRoleInDict.slice(0, 3)}on`;
-        const dynName2 = `Sarah ${matchedRoleInDict.charAt(0)} .`;
-        
-        const basePrice = cat === 'technology' ? 90 : cat === 'healthcare' ? 75 : cat === 'trades' ? 50 : 45;
-        
-        return [
-          {
-            id: `dyn-1`,
-            name: `${dynName1}`,
-            role: matchedRoleInDict,
-            locationName: '0.4 miles away • London',
-            rating: 4.9,
-            reviews: 42,
-            price: basePrice,
-            status: 'available',
-            category: cat,
-            isDynamic: true
-          },
-          {
-            id: `dyn-2`,
-            name: `${dynName2}`,
-            role: `${matchedRoleInDict} Pro`,
-            locationName: '1.2 miles away • Westminster',
-            rating: 4.8,
-            reviews: 19,
-            price: basePrice + 10,
-            status: 'available',
-            category: cat,
-            isDynamic: true
-          }
-        ];
-      }
+      // No match means no listed provider for that role yet — show the
+      // honest empty state rather than generating a mock profile.
     }
 
     // Today/Active filter
@@ -814,10 +771,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
     }
 
     // Proximity/Distance filter (under 1.0 miles)
-    const getMockDistanceVal = (p: any) => {
-      if (p.isDynamic) {
-        return p.id === 'dyn-1' ? 0.4 : 1.2;
-      }
+    const getApproxDistanceVal = (p: any) => {
       if (p.locationName.includes('Shoreditch') || p.locationName.includes('Hoxton')) return 0.3;
       if (p.locationName.includes('Bethnal Green') || p.locationName.includes('Hackney') || p.locationName.includes('Spitalfields')) return 0.8;
       if (p.locationName.includes('Islington') || p.locationName.includes('Clerkenwell') || p.locationName.includes('Camden')) return 1.5;
@@ -825,17 +779,17 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
     };
 
     if (filterDistance) {
-      base = base.filter(p => getMockDistanceVal(p) <= 1.0);
+      base = base.filter(p => getApproxDistanceVal(p) <= 1.0);
     }
 
     return base;
   }, [activeSector, searchQuery, filterToday, filterTopRated, filterDistance, hiddenProIds]);
 
   return (
-    <div className="pb-24 pt-6 px-4 max-w-md mx-auto min-h-screen">
+    <div className="pb-24 lg:pb-12 pt-6 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen">
       <header className="mb-6 flex justify-between items-start">
         <div>
-          <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">Verified Services</h1>
+          <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">Local Services</h1>
           <p className="text-slate-500 text-[10px] font-black uppercase tracking-widest leading-none">Workers Near You • Shoreditch</p>
         </div>
         <button 
@@ -867,7 +821,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
               <div className="flex-1 text-left">
                 <h4 className="text-xs font-black uppercase tracking-wider text-indigo-300">Feature Spotlight: Services Hub</h4>
                 <p className="text-[11px] text-slate-200 mt-1.5 font-medium leading-relaxed font-sans">
-                  Welcome to Services! You can search vetted trade professionals (like plumbers or nurses), use <span className="font-bold text-indigo-300">Hands-free Voice search</span>, negotiate rates on real-time chat, and scan discount QR vouchers.
+                  Welcome to Services! You can search local trade professionals (like plumbers or nurses) as they join KonnectS, use <span className="font-bold text-indigo-300">Hands-free Voice search</span>, negotiate rates on real-time chat, and scan discount QR vouchers.
                 </p>
                 <div className="flex items-center justify-between mt-4 pt-3 border-t border-slate-800/60 font-sans">
                   <span className="text-[8px] uppercase tracking-wider font-bold text-indigo-400">Contextual Onboarding</span>
@@ -918,8 +872,8 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
           <Shield size={22} className="animate-pulse" />
         </div>
         <div>
-          <h4 className="font-extrabold text-[11px] uppercase tracking-wider">TFL & UK Right-to-Work Vetted</h4>
-          <p className="text-[9px] text-slate-400 font-semibold leading-relaxed">All active London service workers have undergone verified document audits and background checks.</p>
+          <h4 className="font-extrabold text-[11px] uppercase tracking-wider">Provider credentials</h4>
+          <p className="text-[9px] text-slate-400 font-semibold leading-relaxed">Providers appear here as they join KonnectS. Each profile shows the credentials that provider has shared — check the profile before you book.</p>
         </div>
       </div>
 
@@ -1181,7 +1135,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       </div>
 
       {/* Sectors Interactive Grid of Icons */}
-      <div className="grid grid-cols-3 gap-3.5 mb-6">
+      <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-3.5 mb-6">
         {SECTORS.map((sector) => {
           const Icon = sector.icon;
           const isActive = activeSector === sector.id;
@@ -1214,7 +1168,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                 }`}>
                   <Icon size={18} />
                 </div>
-                <span className="text-[10px] font-black uppercase tracking-wider leading-tight text-slate-700">
+                <span className="text-[10px] font-black uppercase tracking-wide leading-tight text-slate-700 break-words">
                   {sector.label}
                 </span>
               </div>
@@ -1273,18 +1227,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                 >
                   <span className="w-1 h-1 rounded-full bg-red-400 animate-pulse" />
                   <span>Transit Hubs</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { haptics.light(); setMapLayers(prev => ({ ...prev, bookings: !prev.bookings })); }}
-                  className={`px-1.5 py-0.5 rounded-lg text-[8px] font-black uppercase text-left flex items-center space-x-1 border transition-all ${
-                    mapLayers.bookings 
-                      ? 'bg-emerald-600 border-emerald-400 text-white' 
-                      : 'bg-transparent border-slate-800 text-slate-500'
-                  }`}
-                >
-                  <span className="w-1 h-1 rounded-full bg-teal-400 animate-ping" />
-                  <span>Active Jobs</span>
                 </button>
               </div>
 
@@ -1354,19 +1296,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                       </button>
                     ))}
 
-                    {/* Active Bookings */}
-                    {mapLayers.bookings && MOCK_ACTIVE_BOOKINGS.map((booking) => (
-                      <button
-                        key={booking.id}
-                        type="button"
-                        onClick={() => setSelectedMapPro({ name: booking.title, title: 'Active Service Job Dispatch', company: 'KonnectS Dispatch Service', rate: 45, rating: 4.9, votes: 34, locationName: 'Hoxton, London', description: 'Active service dispatching. Click for details.', skills: ['Cleaning', 'Ride Sharing'] })}
-                        style={{ left: booking.x, top: booking.top }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center justify-center focus:outline-none group bg-transparent border-none cursor-pointer z-10"
-                      >
-                        <span className="absolute w-6 h-6 rounded-full bg-emerald-500/20 animate-ping"></span>
-                        <div className="w-5 h-5 bg-emerald-500 rounded-full border border-slate-950 flex items-center justify-center font-black text-[8px] text-white">📦</div>
-                      </button>
-                    ))}
+
                   </div>
 
                   <div className="relative z-10 flex justify-between items-end">
@@ -1406,13 +1336,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                       />
                     ))}
 
-                    {mapLayers.bookings && MOCK_ACTIVE_BOOKINGS.map((booking) => (
-                      <Marker
-                        key={booking.id}
-                        position={{ lat: booking.lat, lng: booking.lng }}
-                        onClick={() => setSelectedMapPro({ name: booking.title, title: 'Active Service Job Dispatch', company: 'KonnectS Dispatch Service', rate: 45, rating: 4.9, votes: 34, locationName: 'Hoxton, London', description: 'Active service dispatching. Click for details.', skills: ['Cleaning', 'Ride Sharing'] })}
-                      />
-                    ))}
                   </Map>
                 </APIProvider>
               )}
@@ -1475,8 +1398,8 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         {!isNearbyView && visibleProfessionals.length === 0 ? (
           <div className="p-8 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-200/80">
             <Briefcase size={28} className="text-slate-300 mx-auto mb-3" />
-            <h4 className="font-extrabold text-xs text-slate-800 uppercase tracking-wide">No Workers Matching Find Query</h4>
-            <p className="text-[10px] text-slate-400 font-medium leading-relaxed max-w-xs mx-auto mt-1">Try resetting the tab category or tap the "All Skills" list to choose a standard vetted role.</p>
+            <h4 className="font-extrabold text-xs text-slate-800 uppercase tracking-wide">No providers listed yet</h4>
+            <p className="text-[10px] text-slate-400 font-medium leading-relaxed max-w-xs mx-auto mt-1">Service providers will appear here as they join KonnectS. If you offer a service, sign up as a service provider and complete your profile to be listed.</p>
             <button 
               onClick={() => { setActiveSector('all'); setSearchQuery(''); }}
               className="mt-4 px-4 py-2 bg-indigo-600 text-white font-black text-[9px] uppercase tracking-widest rounded-xl"
@@ -1510,7 +1433,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
               ))}
             </div>
           ) : (
-            <div className="space-y-3.5">
+            <div className="space-y-3.5 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
               {visibleProfessionals.map((pro, index) => (
                 <motion.div
                   key={pro.id}
@@ -1523,7 +1446,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                   onDragEnd={(event, info) => {
                     if (info.offset.x > 80) {
                       haptics.success();
-                      alert(`🔖 Swipe Saved: Verified Expert "${pro.name}" has been bookmarked to your favorites!`);
+                      alert(`🔖 Swipe Saved: "${pro.name}" has been bookmarked to your favorites!`);
                     } else if (info.offset.x < -80) {
                       haptics.heavy();
                       setHiddenProIds(prev => [...prev, pro.id]);
@@ -1532,13 +1455,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                   }}
                   className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 flex items-start space-x-4 relative group"
                 >
-                {pro.isDynamic && (
-                  <span className="absolute top-3 right-3 bg-indigo-600/10 text-indigo-600 text-[7px] font-mono font-black px-1.5 py-0.5 rounded uppercase tracking-wider flex items-center space-x-0.5">
-                    <Sparkles size={8} />
-                    <span>Exact AI Match</span>
-                  </span>
-                )}
-                
                 <div className="w-12 h-12 bg-slate-50 border border-slate-100 rounded-2xl flex-shrink-0 flex items-center justify-center text-slate-400 group-hover:bg-indigo-50 group-hover:text-indigo-600 transition-colors">
                   <Briefcase size={22} />
                 </div>
@@ -1547,7 +1463,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                   <div className="flex justify-between items-start mb-0.5">
                     <div className="flex items-center space-x-2 flex-wrap gap-1">
                        <h4 className="font-black text-slate-900 text-xs truncate max-w-[130px]">
-                         {(searchQuery.trim() || activeSector !== 'all' || user) ? pro.name : `Verified Specialist #${index + 1}`}
+                         {pro.name}
                        </h4>
                        
                        {/* Worker status indicator */}
@@ -2088,7 +2004,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                 <h3 className="font-extrabold text-sm text-slate-800 dark:text-white flex items-center justify-center gap-1.5">Hearing voice command...</h3>
                 <p className="text-[10px] text-slate-400 font-semibold leading-relaxed px-4">
                   Try saying:<br />
-                  <span className="italic font-bold text-slate-600 dark:text-slate-300">"Book Evelyn Carter doctor"</span> or<br />
+                  <span className="italic font-bold text-slate-600 dark:text-slate-300">"Book a doctor"</span> or<br />
                   <span className="italic font-bold text-slate-600 dark:text-slate-300">"Book electrician Marcus Vance"</span>
                 </p>
               </div>
@@ -2252,12 +2168,12 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         title="Services Hub Spotlight"
         steps={[
           {
-            title: "Vetted Local Professionals",
-            description: "Hire trades, healthcare, and business professionals with official DBS records and verified badge credentials instantly."
+            title: "Local Professionals",
+            description: "Find trades, healthcare, and business professionals near you as they join KonnectS, and check each profile for the credentials they show."
           },
           {
             title: "AI Voice-Powered Booking",
-            description: "Tap the microphone icon to speak a voice command, like 'Book Evelyn Carter doctor', to automate the setup of your appointment."
+            description: "Tap the microphone icon to speak a voice command, like 'Book a plumber', to automate the setup of your appointment."
           },
           {
             title: "Spatial AR Room Scanner",

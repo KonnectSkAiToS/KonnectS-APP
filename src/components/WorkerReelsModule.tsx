@@ -243,7 +243,6 @@ export function WorkerReelsModule() {
     e.target.value = '';
   };
 
-  // Preset quick templates (helps workers quickly try plumber or electrician reels)
   const applyPresetTemplate = (trade: 'plumbing' | 'electrical' | 'carpentry') => {
     haptics.medium();
     if (trade === 'plumbing') {
@@ -487,20 +486,6 @@ export function WorkerReelsModule() {
             </span>
           </div>
 
-          <div className="flex gap-2">
-            <button
-              onClick={() => { haptics.light(); applyPresetTemplate('plumbing'); setShowCreateModal(true); }}
-              className="text-[10px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/40 cursor-pointer"
-            >
-              + Quick Plumber Reel
-            </button>
-            <button
-              onClick={() => { haptics.light(); applyPresetTemplate('electrical'); setShowCreateModal(true); }}
-              className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/40 cursor-pointer"
-            >
-              + Quick Electrician Reel
-            </button>
-          </div>
         </div>
 
         {/* Reels Cards Grid */}
@@ -878,34 +863,6 @@ export function WorkerReelsModule() {
                       )}
                     </div>
                   )}
-
-                  {/* Quick Preset Buttons */}
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[9px] text-slate-400">Quick test presets:</span>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => applyPresetTemplate('plumbing')}
-                        className="text-[9px] font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded border border-rose-200 dark:border-rose-900/40 cursor-pointer"
-                      >
-                        🚰 Plumber Preset
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyPresetTemplate('electrical')}
-                        className="text-[9px] font-bold text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-900/40 cursor-pointer"
-                      >
-                        ⚡ Sparky Preset
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyPresetTemplate('carpentry')}
-                        className="text-[9px] font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-900/40 cursor-pointer"
-                      >
-                        🪵 Carpentry Preset
-                      </button>
-                    </div>
-                  </div>
                 </div>
 
                 {/* 3. Reel Title */}
@@ -1049,10 +1006,10 @@ export function WorkerReelsModule() {
           reels={reels}
           initialReelIndex={activeViewerIndex}
           onBookWorker={(reel) => {
-            alert(`Booking requested for ${reel.workerName} (${reel.tradeCategory})! A dispatch alert has been sent.`);
+            alert(`Online booking isn't live yet, so no request has been sent to ${reel.workerName}. Booking opens at launch.`);
           }}
-          onChatWorker={(workerId, workerName) => {
-            alert(`Opening chat session with ${workerName}...`);
+          onChatWorker={(_workerId, workerName) => {
+            alert(`Chat with ${workerName} opens from their Services profile once booking launches.`);
           }}
         />
       )}

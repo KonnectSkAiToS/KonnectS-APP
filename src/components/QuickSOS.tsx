@@ -10,7 +10,7 @@ interface QuickSOSProps {
 }
 
 export function QuickSOS({ compact = false }: QuickSOSProps) {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [sosName, setSosName] = useState(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem('konnects_sos_name') || '';
@@ -54,6 +54,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
 
   // Start Panic Button countdown sequence
   const triggerPanic = useCallback(() => {
+    if (!requireAccount()) return;
     if (!isConfigured) {
       setShowConfigModal(true);
       return;
@@ -128,8 +129,8 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
                   contactName: sosName,
                   contactPhone: sosPhone,
                   status: 'active',
-                  coords: { lat: 51.5234, lng: -0.0763 },
-                  address: 'Current Location (Shoreditch High St)',
+                  coords: null,
+                  address: 'Location unavailable (device did not share GPS)',
                   triggeredAt: serverTimestamp()
                 });
               },
@@ -143,8 +144,8 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
               contactName: sosName,
               contactPhone: sosPhone,
               status: 'active',
-              coords: { lat: 51.5234, lng: -0.0763 },
-              address: 'Current Location (Shoreditch High St)',
+              coords: null,
+                  address: 'Location unavailable (device did not share GPS)',
               triggeredAt: serverTimestamp()
             });
           }
@@ -155,10 +156,6 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
 
       shareSosOnFirebase();
 
-      // Simulate SMS dispatching with a slight delay
-      setTimeout(() => {
-        setSmsDispatched(true);
-      }, 1500);
     }
     return () => {
       active = false;
@@ -268,7 +265,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
                       <p className="text-red-300 text-xs font-black uppercase tracking-widest leading-none">Emergency Broadcast Imminent</p>
                     </div>
                     <p className="text-xs text-white/75 font-medium max-w-xs mx-auto leading-relaxed">
-                      We will automatically call and transfer GPS metrics to <span className="font-extrabold text-white">{sosName}</span>.
+                      Your SOS alert and location will be recorded in KonnectS. Then call <span className="font-extrabold text-white">{sosName}</span> or 999 — KonnectS cannot call or text for you.
                     </p>
                     <button
                       onClick={() => setCountdown(0)}
@@ -283,34 +280,39 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
                       <Check size={48} className="text-emerald-400" />
                     </div>
                     <div className="space-y-2">
-                      <h3 className="text-2xl font-black uppercase tracking-tight text-emerald-400 leading-none">SOS ALERT DISPATCHED</h3>
-                      <p className="text-xs text-slate-300 font-semibold uppercase tracking-widest">Mock Communications Line Open</p>
+                      <h3 className="text-2xl font-black uppercase tracking-tight text-emerald-400 leading-none">SOS ALERT RECORDED</h3>
+                      <p className="text-xs text-slate-300 font-semibold uppercase tracking-widest">Now call for help — no call or text is sent automatically</p>
                     </div>
 
                     <div className="bg-slate-900/80 p-5 rounded-3xl border border-white/5 space-y-3.5 text-left text-xs font-semibold leading-relaxed">
                       <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-rose-400 border-b border-white/5 pb-2">
-                        <span>SMS Coordinates Dispatch</span>
+                        <span>What happened</span>
                         <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 rounded">SENT</span>
                       </div>
                       <p className="text-slate-300 font-mono text-[11px]">
-                        <strong>To:</strong> {sosName} ({sosPhone})<br />
-                        <strong>Text:</strong> "EMERGENCY: Urgent assistance needed. I am in London Shoreditch, Shoreditch High St. E1. Lat: 51.524, Lng: -0.078. Track me live on UrbanNet."
+                        Your SOS alert has been recorded in KonnectS for {sosName} ({sosPhone}), with your GPS location if your device shared it. No text message has been sent — please call now.
                       </p>
                     </div>
 
                     <div className="bg-slate-900/80 p-5 rounded-3xl border border-white/5 space-y-3 text-left">
                       <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-emerald-400 border-b border-white/5 pb-2">
-                        <span>Ringing Cellular Link</span>
+                        <span>Call now</span>
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                       </div>
                       <p className="text-xs text-slate-300 font-medium">
-                        Initiating mock digital line call to: <strong className="text-white">{sosName}</strong>
+                        Tap to call <strong className="text-white">{sosName}</strong>, or call 999 in an emergency.
                       </p>
                       <a
                         href={`tel:${sosPhone}`}
                         className="mt-2 text-center w-full block py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[10px] uppercase tracking-widest rounded-xl transition-all"
                       >
-                        Launch Direct Phone Call Overlay
+                        Call {sosName} now
+                      </a>
+                      <a
+                        href="tel:999"
+                        className="mt-2 text-center w-full block py-3 bg-red-600 hover:bg-red-500 text-white font-extrabold text-[10px] uppercase tracking-widest rounded-xl transition-all border-none cursor-pointer"
+                      >
+                        Call 999 (Emergency)
                       </a>
                     </div>
                   </div>
@@ -469,7 +471,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
                     <p className="text-red-300 text-xs font-black uppercase tracking-widest leading-none">Emergency Broadcast Imminent</p>
                   </div>
                   <p className="text-xs text-white/75 font-medium max-w-xs mx-auto leading-relaxed">
-                    We will automatically call and transfer GPS metrics to <span className="font-extrabold text-white">{sosName}</span>.
+                    Your SOS alert and location will be recorded in KonnectS. Then call <span className="font-extrabold text-white">{sosName}</span> or 999 — KonnectS cannot call or text for you.
                   </p>
                   <button
                     onClick={() => setCountdown(0)}
@@ -484,35 +486,40 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
                     <Check size={48} className="text-emerald-400" />
                   </div>
                   <div className="space-y-2">
-                    <h3 className="text-2xl font-black uppercase tracking-tight text-emerald-400 leading-none">SOS ALERT DISPATCHED</h3>
-                    <p className="text-xs text-slate-300 font-semibold uppercase tracking-widest">Mock Communications Line Open</p>
+                    <h3 className="text-2xl font-black uppercase tracking-tight text-emerald-400 leading-none">SOS ALERT RECORDED</h3>
+                    <p className="text-xs text-slate-300 font-semibold uppercase tracking-widest">Now call for help — no call or text is sent automatically</p>
                   </div>
 
                   <div className="bg-slate-900/80 p-5 rounded-3xl border border-white/5 space-y-3.5 text-left text-xs font-semibold leading-relaxed">
                     <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-rose-400 border-b border-white/5 pb-2">
-                      <span>SMS Coordinates Dispatch</span>
+                      <span>What happened</span>
                       <span className="px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 rounded animate-none">SENT</span>
                     </div>
                     <p className="text-slate-300 font-mono text-[11px]">
-                      <strong>To:</strong> {sosName} ({sosPhone})<br />
-                      <strong>Text:</strong> "EMERGENCY: Urgent assistance needed. I am in London Shoreditch, Shoreditch High St. E1. Lat: 51.524, Lng: -0.078. Track me live on UrbanNet."
+                      Your SOS alert has been recorded in KonnectS for {sosName} ({sosPhone}), with your GPS location if your device shared it. No text message has been sent — please call now.
                     </p>
                   </div>
 
                   <div className="bg-slate-900/80 p-5 rounded-3xl border border-white/5 space-y-3 text-left">
                     <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-emerald-400 border-b border-white/5 pb-2">
-                      <span>Ringing Cellular Link</span>
+                      <span>Call now</span>
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse animate-none" />
                     </div>
                     <p className="text-xs text-slate-300 font-medium">
-                      Initiating mock digital line call to: <strong className="text-white">{sosName}</strong>
+                      Tap to call <strong className="text-white">{sosName}</strong>, or call 999 in an emergency.
                     </p>
                     <a
                       href={`tel:${sosPhone}`}
                       className="mt-2 text-center w-full block py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-[10px] uppercase tracking-widest rounded-xl transition-all border-none cursor-pointer"
                     >
-                      Launch Direct Phone Call Overlay
-                    </a>
+                      Call {sosName} now
+                      </a>
+                      <a
+                        href="tel:999"
+                        className="mt-2 text-center w-full block py-3 bg-red-600 hover:bg-red-500 text-white font-extrabold text-[10px] uppercase tracking-widest rounded-xl transition-all border-none cursor-pointer"
+                      >
+                        Call 999 (Emergency)
+                      </a>
                   </div>
                 </div>
               )}

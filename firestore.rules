@@ -20,6 +20,17 @@ service cloud.firestore {
       return isSignedIn() && !isAnonymousUser();
     }
 
+    // Guest browsing uses Firebase Anonymous Auth: anonymous sessions may
+    // READ public surfaces (every isSignedIn() read below includes them)
+    // but every write/action requires a real, non-anonymous account.
+    function isAnonymousUser() {
+      return isSignedIn() &&
+             request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function isRealUser() {
+      return isSignedIn() && !isAnonymousUser();
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -63,18 +74,6 @@ service cloud.firestore {
       // (the `phone_number` claim in the caller's ID token), or an empty string.
       function verifiedPhone() {
         return request.auth.token.get('phone_number', null);
-      }
-
-      // TEMPORARY until real SMS phone verification lands with the parked
-      // root-app merge: the live app's sign-up requires a mobile number but
-      // its demo OTP does not set a verified phone claim, so accept a
-      // plausible number as-is (shape mirrors the sign-up form's own
-      // validation). Tighten back to verifiedPhone()-only when Firebase
-      // Phone Auth is live.
-      function mobileNumberIsAcceptable() {
-        let m = incoming().get('mobileNumber', '');
-        return m in ['', verifiedPhone()] ||
-               (m is string && m.matches('^\\+?[0-9][0-9\\s().-]{5,18}$'));
       }
 
       function isValidUser(data) {
@@ -194,7 +193,7 @@ service cloud.firestore {
       allow create: if isRealUser() && isOwner(userId) &&
                     isValidUser(incoming()) &&
                     isAllowedCreateKeys(incoming()) &&
-                    mobileNumberIsAcceptable() &&
+                    incoming().get('mobileNumber', '') in ['', verifiedPhone()] &&
                     incoming().createdAt == request.time &&
                     incoming().get('rewardsPoints', 0) <= 100;
 
@@ -215,7 +214,7 @@ service cloud.firestore {
           'displayName', 'photoURL', 'hasCompletedTour', 'email',
           'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
         ]) &&
-        (!changed().hasAny(['mobileNumber']) || mobileNumberIsAcceptable()) &&
+        (!changed().hasAny(['mobileNumber']) || incoming().mobileNumber == verifiedPhone()) &&
         pointsChangeIsSafe() &&
         loginCountIsSafe() &&
         verificationIsSafe() &&

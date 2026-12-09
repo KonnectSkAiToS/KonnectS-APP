@@ -12,6 +12,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { doc, updateDoc, collection, query, where, onSnapshot, orderBy, serverTimestamp, limit, getDocs } from 'firebase/firestore';
 import { ServiceBooking } from '../types';
 import { FetchView } from './FetchView';
+import { QuickSOS } from './QuickSOS';
 import { CharityView } from './CharityView';
 import { MapView } from './MapView';
 import { Header } from './Header';
@@ -36,34 +37,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
   const { profile, toggleWorkerMode: authToggleWorkerMode, requireAccount } = useAuth();
   const [proTips, setProTips] = useState<any[]>([]);
   const [loadingTips, setLoadingTips] = useState(true);
-  const [safetyAlerts, setSafetyAlerts] = useState([
-    { id: 'alert-1', type: 'road', title: 'Road Closure: Old Street A501 Eastbound', message: 'Emergency water works near Shoreditch Town Hall. Local dispatches might face 10-15m delays.', severity: 'medium', active: true },
-    { id: 'alert-2', type: 'weather', title: 'Amber Rain Warning: Shoreditch Basin', message: 'Risk of localized surface water pooling near low-lying paths in Hoxton.', severity: 'high', active: true }
-  ]);
-
-  useEffect(() => {
-    // Push safety alerts to the global notification center on mount
-    const alert1Key = 'konnects_safety_alert_1_logged';
-    const alert2Key = 'konnects_safety_alert_2_logged';
-    
-    if (localStorage.getItem(alert1Key) !== 'true') {
-      addNotification(
-        'info',
-        '⚠ Safety Warning: Old Street',
-        'Road closure eastbound near Shoreditch Town Hall. Expect 15-minute transport delays.'
-      );
-      localStorage.setItem(alert1Key, 'true');
-    }
-    
-    if (localStorage.getItem(alert2Key) !== 'true') {
-      addNotification(
-        'info',
-        '⛈ Weather Warning: Hoxton',
-        'Amber Rainfall Warning: Localized pedestrian walkway pooling reported.'
-      );
-      localStorage.setItem(alert2Key, 'true');
-    }
-  }, []);
+  const [safetyAlerts, setSafetyAlerts] = useState<any[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -154,17 +128,17 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
         options: [
           {
             proposedDate: new Date(Date.now() + 86400000).toISOString(),
-            displayTime: "Tomorrow afternoon @ 3:00 PM (Congestion-Minimised)",
-            trafficStatus: "Light Traffic",
-            availability: "Pro Available ✓",
-            reason: `Avoids active peak times in ${userLocationName || 'London'}. Matches your preferred booking history!`
+            displayTime: "Tomorrow afternoon @ 3:00 PM",
+            trafficStatus: "Not checked",
+            availability: "To confirm with provider",
+            reason: "A later slot that may suit you better. Your provider confirms the final time."
           },
           {
             proposedDate: new Date(Date.now() + 172800000).toISOString(),
             displayTime: "In 2 Days morning @ 11:30 AM",
-            trafficStatus: "Nominal Flow",
-            availability: "Direct Pro Commute ✓",
-            reason: "The assigned technician is finishing another client 0.4 miles away, guaranteeing no extra travel emissions."
+            trafficStatus: "Not checked",
+            availability: "To confirm with provider",
+            reason: "A morning slot two days from now. Your provider confirms the final time."
           }
         ]
       }));
@@ -183,7 +157,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
         createdAt: proposedDate, // update internal timestamp
         status: 'negotiating'     // trigger state flow
       });
-      alert(`Booking successfully rescheduled to:\n${displayTime}\nSyncing with Google Calendar/Apple Calendar...`);
+      alert(`Booking rescheduled to:\n${displayTime}`);
       setShowRescheduleModal(false);
     } catch (e) {
       // Local state fallback update
@@ -193,7 +167,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
         }
         return item;
       }));
-      alert(`Simulation Mode: Rescheduled booking to:\n${displayTime}`);
+      alert(`Couldn't reach the server, so this new time is only saved on this device:\n${displayTime}`);
       setShowRescheduleModal(false);
     }
   };
@@ -209,29 +183,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
   const [servicesSpend, setServicesSpend] = useState<number>(0);
 
   // Neighborhood Civic Polls State
-  const [polls, setPolls] = useState([
-    {
-      id: 'poll-1',
-      question: '🌳 Pedestrianise Boundary Street on weekends?',
-      description: 'Support local cafes and decrease through-traffic noise. Would close vehicle lanes Sat 8am - Sun 8pm.',
-      votes: { yes: 142, no: 34, undecided: 15 },
-      voted: null as 'yes' | 'no' | 'undecided' | null,
-    },
-    {
-      id: 'poll-2',
-      question: '⚡ EV Charging Points in Hoxton Square?',
-      description: 'Request Hackney council to install 4 supplementary rapid delivery-focused charger bays.',
-      votes: { yes: 88, no: 41, undecided: 8 },
-      voted: null as 'yes' | 'no' | 'undecided' | null,
-    },
-    {
-      id: 'poll-3',
-      question: '📦 Secure Shared Neighborhood Composting Hub?',
-      description: 'Initialize a communal locked food-recycling bin next to Shoreditch Churchyard.',
-      votes: { yes: 195, no: 12, undecided: 9 },
-      voted: null as 'yes' | 'no' | 'undecided' | null,
-    }
-  ]);
+  const [polls, setPolls] = useState<any[]>([]);
 
   const handleCastVote = (pollId: string, option: 'yes' | 'no' | 'undecided') => {
     haptics.heavy();
@@ -334,13 +286,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
   const [maxRadarRange, setMaxRadarRange] = useState<number>(1.2);
   const [radarCategory, setRadarCategory] = useState<'All' | 'Support' | 'Event'>('All');
   const [selectedRadarItem, setSelectedRadarItem] = useState<any>(null);
-  const [localEvents, setLocalEvents] = useState([
-    { id: 'ev-1', title: 'Hoxton Civic Food Hub', lat: 51.5282, lng: -0.0762, category: 'Support', description: 'Volunteers and stock sorters needed to help local families distribute grain and bread logs.', urgency: 'High', responsiveUsers: 14, registered: false },
-    { id: 'ev-2', title: 'Shoreditch Green Garden Walk', lat: 51.5245, lng: -0.0795, category: 'Event', description: 'Planting beautiful urban garden shrubbery and laying compost yards.', urgency: 'Medium', responsiveUsers: 8, registered: false },
-    { id: 'ev-3', title: 'Elderly Companion Electrical Sweep', lat: 51.5298, lng: -0.0735, category: 'Support', description: 'Certified plumbers/electricians support checking boiler safety checkups.', urgency: 'High', responsiveUsers: 5, registered: false },
-    { id: 'ev-4', title: 'Old Street Litter Clearing', lat: 51.5218, lng: -0.0715, category: 'Event', description: 'Eco-conscious street-wide separate litter picking group walks.', urgency: 'Low', responsiveUsers: 22, registered: false },
-    { id: 'ev-5', title: 'Hackney Tech Outreach Lounge', lat: 51.5305, lng: -0.0818, category: 'Support', description: 'Basic computer safety guidance tutorials for elderly neighbors.', urgency: 'Medium', responsiveUsers: 11, registered: false }
-  ]);
+  const [localEvents, setLocalEvents] = useState<any[]>([]);
 
   // Commute Insights States
   const [commuteInsights, setCommuteInsights] = useState<any[]>([]);
@@ -624,35 +570,6 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
     return () => window.removeEventListener('urbanNet_notifications_updated', handleUpdate);
   }, []);
 
-  const simulateNotification = (type: 'order' | 'like' | 'discount' | 'launch' | 'search') => {
-    let title = 'Notification Alert';
-    let message = 'New alert triggered in your Shoreditch hub.';
-    switch (type) {
-      case 'order':
-        title = 'Order Tracking Update';
-        message = 'Your local ride booking has updated status to "On the Way". Driver matches current borough coordinates.';
-        break;
-      case 'like':
-        title = 'Active Product Like Received';
-        message = 'Congrats! Someone saved your listed items to their local AR placement collection.';
-        break;
-      case 'discount':
-        title = 'New Price Drop Approved';
-        message = 'Price drop notification! An item on your shopping list dropped by £15. Activate delivery code now.';
-        break;
-      case 'launch':
-        title = 'Premium Product Launch Alert';
-        message = 'Newly launched VR/AR model for "Designer Highback Stool" is now live in the product marketplace catalog!';
-        break;
-      case 'search':
-      default:
-        title = 'Refined Search Highlights';
-        message = 'Searched for a while? Here is a synthesized custom package with matching high ratings and active sellers nearby.';
-        break;
-    }
-    addNotification(type, title, message);
-  };
-
   const markAllRead = () => {
     const updated = notifications.map(n => ({ ...n, isRead: true }));
     saveNotifications(updated);
@@ -862,7 +779,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
       initial="hidden"
       animate="show"
       exit="hidden"
-      className="max-w-md mx-auto h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] overflow-hidden flex flex-col pt-3 px-4 pb-2 w-full"
+      className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] overflow-hidden flex flex-col pt-3 px-4 pb-2 w-full"
     >
       {showFetch && <FetchView onBack={() => setShowFetch(false)} />}
       {showCharity && <CharityView onBack={() => setShowCharity(false)} />}
@@ -1459,51 +1376,6 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   </div>
                 </motion.div>
 
-                {/* 🏠 Featured Shoreditch Rental Property Listing */}
-                <motion.section
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.15 }}
-                  className="p-6 bg-gradient-to-br from-indigo-50/40 via-white to-indigo-50/25 dark:from-slate-900 dark:via-slate-950 dark:to-indigo-950/20 border border-indigo-150/45 dark:border-indigo-950/45 rounded-[36px] text-left space-y-3 shadow-sm relative overflow-hidden"
-                >
-                  <div className="absolute top-0 right-0 p-4 opacity-5">
-                    <LifeBuoy size={72} className="text-indigo-600 dark:text-indigo-400 rotate-12" />
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center space-x-1.5">
-                      <Sparkles size={14} className="text-indigo-500 animate-pulse" />
-                      <span className="text-[9px] font-black uppercase text-indigo-650 dark:text-indigo-400 tracking-widest">
-                        Premium Neighborhood Listing
-                      </span>
-                    </div>
-                    <span className="text-[9px] font-black uppercase bg-emerald-50 dark:bg-emerald-950 text-emerald-650 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/50 px-2 py-0.5 rounded-lg">
-                      Available Now
-                    </span>
-                  </div>
-
-                  <h3 className="font-extrabold text-sm text-slate-800 dark:text-white uppercase tracking-tight">
-                    Featured Flat: 14 Kingsland Road
-                  </h3>
-
-                  <p className="text-[11px] text-slate-650 dark:text-slate-300 leading-relaxed font-semibold">
-                    This stunning two-bedroom apartment located at 14 Kingsland Road, Shoreditch, is available for £2,450 per month starting on July 1st, 2026. This home features gorgeous hardwood floors, convenient in-unit laundry, and a fully-equipped modern kitchen with high-end appliances, and offers convenient access to Shoreditch High Street station, nearby parks, and the vibrant local dining scene. Designed to flow naturally and highlight the very best features of urban living, this welcoming space is perfect for professionals seeking comfort and connectivity. Interested renters are politely invited to reach out for more information or to schedule a viewing today.
-                  </p>
-
-                  <div className="flex justify-between items-center pt-2 border-t border-slate-100 dark:border-slate-850">
-                    <span className="text-[9px] text-slate-400 font-bold uppercase tracking-widest">
-                      Rent: £2,450 / month
-                    </span>
-                    <button
-                      onClick={() => {
-                        haptics.success();
-                        alert("Thank you for your interest! Connecting with the landlord via chat...");
-                      }}
-                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all border-none cursor-pointer shadow-md shadow-indigo-600/10 active:scale-95"
-                    >
-                      Enquire Now
-                    </button>
-                  </div>
-                </motion.section>
                 {/* KonnectS Smart Activity Agenda & Weekly Calendar Strip */}
                 <section className="p-6 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[32px] text-left space-y-4 shadow-sm">
                   <div className="flex justify-between items-start">
@@ -1751,6 +1623,9 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                     </svg>
                     
                     <span className="text-[8px] font-mono font-black text-indigo-400 mt-3 tracking-widest uppercase">Sonar Proximity Grid (Range: {maxRadarRange}km)</span>
+                    {localEvents.length === 0 && (
+                      <p className="text-[10px] text-slate-400 font-semibold mt-2 max-w-[260px]">No community events or support requests nearby yet — they'll appear on the radar as neighbours post them.</p>
+                    )}
                   </div>
 
                   {/* Filters and Selection Context */}
@@ -2025,23 +1900,11 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                         <p className="text-[10.5px] font-black text-rose-450 font-mono">£{rec.estimatedPrice}/hr</p>
                         <button
                           type="button"
-                          onClick={async () => {
-                            haptics.heavy();
-                            try {
-                              const newBooking = {
-                                customerId: profile?.uid || 'guest',
-                                providerId: 'seeder-' + rec.proName.replace(/\s+/g, '-').toLowerCase(),
-                                providerName: rec.proName,
-                                serviceType: rec.serviceName,
-                                price: rec.estimatedPrice,
-                                status: 'pending',
-                                createdAt: new Date().toISOString()
-                              };
-                              const bRef = collection(db, 'bookings');
-                              await getDocs(bRef);
-                              alert(`Quick Booked ${rec.proName} for ${rec.serviceName}! Booking request has been created successfully.`);
-                            } catch (e) {
-                              alert(`Local simulation: Registered booking request for ${rec.proName}`);
+                          onClick={() => {
+                            haptics.light();
+                            alert(`Online booking isn't live yet, so no booking has been made. When providers list on KonnectS you'll be able to book ${rec.serviceName} here.`);
+                            if ((window as any).__navigateTab) {
+                              (window as any).__navigateTab('services');
                             }
                           }}
                           className="mt-1 px-3 py-1.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-750 text-white text-[8.5px] font-black uppercase tracking-wider rounded-lg transition-all cursor-pointer border-none"
@@ -2623,6 +2486,9 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
             </div>
 
             <div className="space-y-4">
+              {polls.length === 0 && (
+                <p className="text-[11px] text-slate-500 font-semibold leading-relaxed px-1">No community polls are running right now. When KonnectS opens a neighbourhood decision, it will appear here with live results.</p>
+              )}
               {polls.map((poll) => {
                 const totalVotes = poll.votes.yes + poll.votes.no + poll.votes.undecided;
                 const yesPct = Math.round((poll.votes.yes / totalVotes) * 100);
@@ -3066,51 +2932,6 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 </button>
               </div>
 
-              {/* Notification Simulator Control Center */}
-              <div className="p-4 bg-indigo-50/50 border-b border-indigo-100/40">
-                <p className="text-[9px] font-black uppercase text-indigo-600 tracking-wider mb-2 flex items-center space-x-1">
-                  <Sparkles size={10} className="animate-pulse" />
-                  <span>Sandbox Simulator Targets</span>
-                </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button 
-                    onClick={() => simulateNotification('order')}
-                    className="py-1 px-2 bg-white text-indigo-600 border border-indigo-100 hover:bg-indigo-50 font-bold text-[9px] uppercase tracking-wider rounded-lg active:scale-95 transition-all text-left truncate"
-                    title="Simulate orders updates"
-                  >
-                    📦 + Order Courier
-                  </button>
-                  <button 
-                    onClick={() => simulateNotification('like')}
-                    className="py-1 px-2 bg-white text-indigo-600 border border-indigo-100 hover:bg-indigo-50 font-bold text-[9px] uppercase tracking-wider rounded-lg active:scale-95 transition-all text-left truncate"
-                    title="Simulate customer listing likes"
-                  >
-                    ❤️ + Customer Like
-                  </button>
-                  <button 
-                    onClick={() => simulateNotification('discount')}
-                    className="py-1 px-2 bg-white text-indigo-600 border border-indigo-100 hover:bg-indigo-50 font-bold text-[9px] uppercase tracking-wider rounded-lg active:scale-95 transition-all text-left truncate"
-                    title="Simulate price drop/discount alerts"
-                  >
-                    🏷️ + Match Discount
-                  </button>
-                  <button 
-                    onClick={() => simulateNotification('launch')}
-                    className="py-1 px-2 bg-white text-indigo-600 border border-indigo-100 hover:bg-indigo-50 font-bold text-[9px] uppercase tracking-wider rounded-lg active:scale-95 transition-all text-left truncate"
-                    title="Simulate premium products launches"
-                  >
-                    🚀 + Local Launch
-                  </button>
-                  <button 
-                    onClick={() => simulateNotification('search')}
-                    className="py-1 px-2 bg-indigo-600 text-white hover:bg-indigo-700 font-bold text-[9px] uppercase tracking-wider rounded-lg active:scale-95 transition-all col-span-2 text-center"
-                    title="Simulate user spent over 5 minutes searching"
-                  >
-                    🔍 + Activate Search Assistant Alert
-                  </button>
-                </div>
-              </div>
-
               {/* Smart Filters & Do Not Disturb controls */}
               <div className="p-4 bg-white border-b border-slate-100 space-y-3 shrink-0">
                 <div className="flex justify-between items-center">
@@ -3290,21 +3111,10 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                 exit={{ opacity: 0, y: 15, scale: 0.9 }}
                 className="absolute bottom-16 right-0 flex flex-col items-end space-y-3 z-40 min-w-[220px]"
               >
-                {/* 1. Panic SOS */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuickActionsOpen(false);
-                    simulateNotification('order');
-                    alert('🚨 CONSOLE REPORT: Emergency Panic SOS Triggered. GPS location coordinates sent to London Metropolitan Police dispatch and nearby KonnectS Community Watch responders.');
-                  }}
-                  className="flex items-center space-x-3 bg-rose-600 hover:bg-rose-700 text-white p-3 px-4 rounded-2xl shadow-lg hover:shadow-rose-500/20 active:scale-95 transition-all text-xs font-black uppercase tracking-wider border-none w-full justify-between cursor-pointer"
-                >
-                  <span>Emergency Panic SOS</span>
-                  <div className="p-1.5 bg-rose-700 text-white rounded-lg">
-                    <AlertTriangle size={14} className="animate-pulse" />
-                  </div>
-                </button>
+                {/* 1. Panic SOS — the real SOS flow (countdown, alert record, call buttons) */}
+                <div className="w-full flex justify-end" onClick={() => setQuickActionsOpen(false)}>
+                  <QuickSOS compact />
+                </div>
 
                 {/* 2. Dispatch Rides */}
                 <button

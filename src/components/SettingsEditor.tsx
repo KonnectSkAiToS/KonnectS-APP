@@ -1,20 +1,25 @@
-import { useState, useEffect } from 'react';
-import { 
-  User, Mail, Phone, Lock, Eye, EyeOff, ShieldCheck, Bell, Smartphone, 
+import { useState, useEffect, useRef } from 'react';
+import {
+  User, Mail, Phone, Lock, Eye, EyeOff, ShieldCheck, Bell, Smartphone,
   Trash2, Globe, HelpCircle, FileText, Check, Settings, Shield, Plus, X,
   ExternalLink, Download, FileSpreadsheet, Sparkles, Edit2, Info, Monitor,
   Compass, BarChart2, MessageSquare, UserX, ToggleLeft, ToggleRight, Fingerprint, ScanFace,
-  Database, Link2, Copy, Terminal, RefreshCw, CheckCircle2, Server, Zap, Battery, Cpu
+  Database, Link2, Copy, Terminal, RefreshCw, CheckCircle2, Server, Zap, Battery, Cpu,
+  Upload, Camera, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { haptics } from '../utils/haptics';
+import { resetTourLocally } from '../utils/tourState';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage, Language } from '../contexts/LanguageContext';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { normalizeUsername, usernameKey, lookupLoginIndex } from '../lib/loginIndex';
 import { CalendarSyncManager } from '../services/calendarService';
 import { reinitializeSupabase, isSupabaseConfigured, supabase } from '../lib/supabase';
 import { syncLogsQueue, runFullBatchMigration, SUPABASE_SQL_CREATOR_SCRIPT } from '../services/dbSyncService';
+import { UserAvatar } from './UserAvatar';
+import { getProfileInitials } from '../utils/avatarUtils';
 
 export function SettingsEditor() {
   const { profile } = useAuth();
@@ -184,20 +189,55 @@ export function SettingsEditor() {
   // --- LOCAL STATES FOR COMPREHENSIVE SETTINGS FIELDS ---
 
   // 1. Account Profile details
-  const [name, setName] = useState(profile?.username || 'Kaito');
-  const [username, setUsername] = useState(profile?.username?.toLowerCase().replace(/\s+/g, '_') || 'kaitos');
-  const [bio, setBio] = useState(profile?.bio || 'Building resilient resilient community webs.');
-  const [dob, setDob] = useState('1998-05-12');
-  const [gender, setGender] = useState('Male');
-  const [location, setLocation] = useState('Shoreditch, London');
-  const [avatarIndex, setAvatarIndex] = useState(0);
+  const [firstName, setFirstName] = useState(profile?.firstName || 'Kamal');
+  const [lastName, setLastName] = useState(profile?.lastName || 'Sri');
+  const [name, setName] = useState(profile?.fullName || (profile?.firstName ? `${profile.firstName} ${profile.lastName || ''}`.trim() : profile?.username || 'Kamal Sri'));
+  const [username, setUsername] = useState(profile?.username?.toLowerCase().replace(/\s+/g, '_') || 'kamal_sri');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [isCheckingUsername, setIsCheckingUsername] = useState<boolean>(false);
+  const [bio, setBio] = useState(profile?.bio || 'Building resilient community webs.');
+  const [dob, setDob] = useState(profile?.dateOfBirth || '1998-05-12');
+  const [gender, setGender] = useState(profile?.gender || 'Male');
+  const [location, setLocation] = useState(profile?.location?.address || 'Shoreditch, London');
+  
+  // Profile Picture options (Current, Initials KS, Device Upload, Suggested)
+  const [avatarTab, setAvatarTab] = useState<'initials' | 'device' | 'suggested' | 'current'>(
+    profile?.avatarUrl ? 'current' : 'initials'
+  );
+  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>(profile?.avatarUrl || '');
+  const [uploadedDevicePic, setUploadedDevicePic] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const avatars = [
-    'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=120&h=120&q=80',
-    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=120&h=120&q=80',
-    'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=120&h=120&q=80',
-    'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=120&h=120&q=80'
+  const SUGGESTED_AVATARS = [
+    { id: '1', label: 'Tech Studio', url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '2', label: 'Creative', url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '3', label: 'Pro Modern', url: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '4', label: 'Minimalist', url: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '5', label: 'Vibrant', url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '6', label: 'Professional', url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '7', label: 'Aesthetic 3D', url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=300&h=300&q=80' },
+    { id: '8', label: 'Executive', url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&h=300&q=80' },
   ];
+
+  const handleDeviceImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert('File size exceeds 5MB limit. Please choose a smaller image.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const res = evt.target?.result as string;
+      if (res) {
+        setUploadedDevicePic(res);
+        setSelectedAvatarUrl(res);
+        setAvatarTab('device');
+        haptics.success();
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   // 2. Contact & Authentication
   const [email, setEmail] = useState('connect.kaitos@gmail.com');
@@ -302,27 +342,12 @@ export function SettingsEditor() {
   const [isRoaming, setIsRoaming] = useState(() => localStorage.getItem('konnects_is_roaming') === 'true');
 
   // 6. Security & Login History
-  const [devices, setDevices] = useState([
-    { name: 'iPhone 15 Pro Max', location: 'London, UK (Active Now)', id: 'dev-1' },
-    { name: 'Chrome (MacBook Pro)', location: 'London, UK (Last activity: 2 hours ago)', id: 'dev-2' },
-    { name: 'Safari (iPad Air)', location: 'Bristol, UK (Last activity: May 24)', id: 'dev-3' }
-  ]);
-  const [logins, setLogins] = useState([
-    { time: 'June 07 15:12', device: 'Chrome / MacOS', status: 'Success - Match' },
-    { time: 'June 06 18:24', device: 'iOS App Client', status: 'Success' },
-    { time: 'May 31 11:05', device: 'Safari / iPad OS', status: 'Success' },
-  ]);
+  const [devices, setDevices] = useState([]);
+  const [logins, setLogins] = useState([]);
 
   // 7. Content & Activity Settings
-  const [posts, setPosts] = useState([
-    { id: 'p-1', content: 'Looking for a certified electrician to fix warehouse fuse box inside Pitfield Street tonight!', replies: 4 },
-    { id: 'p-2', content: 'Carpooling offer: Driving from Shoreditch to Heathrow early Tuesday morning. Seats available!', replies: 1 },
-    { id: 'p-3', content: 'Swap: Trading a solid walnut coffee table for locally brewed micro-malt vouchers.', replies: 7 }
-  ]);
-  const [blockedUsers, setBlockedUsers] = useState([
-    { name: 'FakeSeller99', reason: 'Spamming listings' },
-    { name: 'TrollAccount0', reason: 'Uncivil message behavior' }
-  ]);
+  const [posts, setPosts] = useState([]);
+  const [blockedUsers, setBlockedUsers] = useState([]);
 
   // 8. Appearance Preference
   const [defaultHomeTab, setDefaultHomeTab] = useState<string>(() => {
@@ -388,20 +413,62 @@ export function SettingsEditor() {
   const [hasReportedProblem, setHasReportedProblem] = useState(false);
 
   // 10. Admin & Moderator Center Console
-  const [adminUsers, setAdminUsers] = useState([
-    { name: 'Alice Jenkins', reports: 0, status: 'Active Verified' },
-    { name: 'John Doe', reports: 3, status: 'Flagged Muted' },
-    { name: 'Marcus Smith', reports: 1, status: 'Active' }
-  ]);
-  const [pendingReviews, setPendingReviews] = useState([
-    { author: 'SpammerBob', item: 'Tokens swap hack software script', reason: 'Malicious Swap' },
-    { author: 'RidesAlerter2', item: 'Double pricing fare complaints', reason: 'Review reported' }
-  ]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [pendingReviews, setPendingReviews] = useState([]);
 
   const triggerSaveNotification = (message: string) => {
     haptics.success();
     setSaveSuccess(message);
     setTimeout(() => setSaveSuccess(null), 3000);
+  };
+
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [copiedPdfUrl, setCopiedPdfUrl] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    haptics.medium();
+    try {
+      // First try fetching the static PDF asset
+      let response = await fetch('/KonnectS_Codebase.pdf');
+      if (!response.ok) {
+        // Fallback to API route via fetch
+        response = await fetch('/api/download-codebase-pdf');
+      }
+      if (!response.ok) {
+        throw new Error('PDF file could not be retrieved');
+      }
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = blobUrl;
+      downloadLink.download = 'KonnectS_Codebase.pdf';
+      downloadLink.style.display = 'none';
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      setTimeout(() => {
+        if (downloadLink.parentNode) {
+          document.body.removeChild(downloadLink);
+        }
+        window.URL.revokeObjectURL(blobUrl);
+      }, 1500);
+      haptics.success();
+      triggerSaveNotification('KonnectS Complete Codebase Dossier PDF downloaded successfully!');
+    } catch (err: any) {
+      console.warn('PDF download failed:', err);
+      triggerSaveNotification('PDF download failed. Please check network and retry.');
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
+  const handleCopyPdfUrl = () => {
+    const fullUrl = `${window.location.origin}/KonnectS_Codebase.pdf`;
+    navigator.clipboard.writeText(fullUrl);
+    setCopiedPdfUrl(true);
+    haptics.light();
+    triggerSaveNotification('Direct Codebase PDF URL copied to clipboard!');
+    setTimeout(() => setCopiedPdfUrl(false), 3000);
   };
 
   const resetAllSystemDefaults = async () => {
@@ -448,18 +515,81 @@ export function SettingsEditor() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    setUsernameError(null);
+
+    const targetHandle = (username || 'kamal_sri').trim();
+
+    // Username availability via the single-document login index (PR #24):
+    // no users-collection scan. Reserved handles are blocked outright.
+    const RESERVED_USERNAMES = ['admin', 'root', 'system', 'konnects'];
+    const cleanHandle = normalizeUsername(targetHandle);
+    if (!cleanHandle) {
+      haptics.heavy();
+      setUsernameError('User ID / Username cannot be empty.');
+      return;
+    }
+    if (RESERVED_USERNAMES.includes(cleanHandle)) {
+      haptics.heavy();
+      setUsernameError(`User ID '@${cleanHandle}' is already registered to another account.`);
+      return;
+    }
+    // Unchanged username needs no check; otherwise the login index must not
+    // point at a different account. (Entries are only published by
+    // ensureLoginIndex, so an account that never published one is not caught
+    // here — the same limitation the login flow itself has.)
+    if (!profile?.username || normalizeUsername(profile.username) !== cleanHandle) {
+      setIsCheckingUsername(true);
+      const existing = await lookupLoginIndex(usernameKey(targetHandle));
+      setIsCheckingUsername(false);
+      if (existing && existing.uid !== profile?.uid) {
+        haptics.heavy();
+        setUsernameError(`User ID handle '@${cleanHandle}' is already taken.`);
+        return;
+      }
+    }
+
+    let finalAvatarUrl = '';
+    if (avatarTab === 'current') {
+      finalAvatarUrl = profile?.avatarUrl || selectedAvatarUrl || '';
+    } else if (avatarTab === 'suggested') {
+      finalAvatarUrl = selectedAvatarUrl;
+    } else if (avatarTab === 'device') {
+      finalAvatarUrl = uploadedDevicePic || selectedAvatarUrl;
+    } else if (avatarTab === 'initials') {
+      finalAvatarUrl = ''; // Empty triggers initials badge (e.g. KS)
+    }
+
+    const calculatedFullName = (firstName || lastName)
+      ? `${firstName} ${lastName}`.trim()
+      : (name || targetHandle || 'Kamal Sri');
+
+    // NOTE: mobileNumber is deliberately NOT written here. The rules only allow
+    // a mobileNumber equal to the phone number Firebase Auth verified by SMS,
+    // and numbers are added/verified via PhoneVerification, not settings.
     if (profile?.uid) {
       try {
         await updateDoc(doc(db, 'users', profile.uid), {
-          username: name,
+          firstName: firstName || 'Kamal',
+          lastName: lastName || 'Sri',
+          fullName: calculatedFullName,
+          username: targetHandle,
           bio: bio,
+          dateOfBirth: dob,
+          gender: gender,
+          avatarUrl: finalAvatarUrl,
+          location: {
+            ...(profile?.location || { lat: 51.5246, lng: -0.0781 }),
+            address: location
+          },
           updatedAt: serverTimestamp()
         });
       } catch (err) {
         console.warn('Silent local account save.', err);
       }
     }
-    triggerSaveNotification('Profile details updated successfully! Biometrics re-hashed.');
+
+    haptics.success();
+    triggerSaveNotification('✓ Profile details & DP options updated successfully!');
   };
 
   const handleUpdateContactAndPass = (e: React.FormEvent) => {
@@ -497,7 +627,8 @@ export function SettingsEditor() {
           { icon: Compass, label: 'Posts & Bans', value: 'content' },
           { icon: HelpCircle, label: 'Support & FAQs', value: 'support' },
           { icon: Database, label: '⚡ Supabase Sync', value: 'supabase_sync' },
-          { icon: Monitor, label: '👑 Admin Panel', value: 'admin' }
+          { icon: Monitor, label: '👑 Admin Panel', value: 'admin' },
+          { icon: Download, label: '📄 Codebase PDF', value: 'codebase_pdf' }
         ].map(item => {
           const TabIcon = item.icon;
           return (
@@ -534,52 +665,218 @@ export function SettingsEditor() {
 
         {/* 1. PROFILE DETAILS EDIT BLOCK */}
         {activeTab === 'profile' && (
-          <form onSubmit={handleUpdateProfile} className="space-y-4 animate-fade-in select-none">
-            <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Account Details & Profile</h4>
+          <form onSubmit={handleUpdateProfile} className="space-y-5 animate-fade-in select-none">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Account Details & Profile Picture</h4>
+              <span className="text-[9px] font-black uppercase tracking-wider text-indigo-500 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-1 rounded-full">
+                Live Preview & Sync
+              </span>
+            </div>
 
-            {/* Avatar picker */}
-            <div className="flex items-center space-x-3.5 flex-row">
-              <img src={avatars[avatarIndex]} className="w-14 h-14 object-cover rounded-[20px] shadow border border-slate-150" alt="Avatar selected" />
-              <div className="space-y-1.5">
-                <span className="text-[9px] uppercase font-black tracking-widest text-[#94a3b8] block">Select Profile Avatar</span>
-                <div className="flex gap-2">
-                  {avatars.map((av, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => { haptics.light(); setAvatarIndex(idx); }}
-                      className={`w-7 h-7 rounded-lg border-2 overflow-hidden transition-all focus:outline-none ${
-                        avatarIndex === idx ? 'border-indigo-600 scale-105' : 'border-slate-200 opacity-60'
-                      }`}
-                    >
-                      <img src={av} className="w-full h-full object-cover" alt="picker" />
-                    </button>
-                  ))}
+            {/* Comprehensive Avatar / DP Options */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl space-y-3.5">
+              <div className="flex items-center gap-4">
+                <div className="relative shrink-0">
+                  <UserAvatar
+                    avatarUrl={
+                      avatarTab === 'initials'
+                        ? ''
+                        : avatarTab === 'device'
+                        ? (uploadedDevicePic || selectedAvatarUrl)
+                        : avatarTab === 'suggested'
+                        ? selectedAvatarUrl
+                        : profile?.avatarUrl || selectedAvatarUrl
+                    }
+                    firstName={firstName}
+                    lastName={lastName}
+                    fullName={name}
+                    username={username}
+                    className="w-16 h-16 rounded-2xl border-2 border-indigo-500/30 shadow-md"
+                    badgeClassName="text-xl font-black"
+                  />
+                  <div className="absolute -bottom-1 -right-1 bg-slate-900 text-white rounded-full p-1 border border-white">
+                    <Camera size={10} />
+                  </div>
                 </div>
+
+                <div className="flex-1 min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 block mb-0.5">
+                    Profile Picture Options
+                  </span>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
+                    {avatarTab === 'initials' && `Displaying initials badge (${getProfileInitials(firstName, lastName, name, username)}) based on your First & Last Name.`}
+                    {avatarTab === 'device' && 'Displaying custom photo uploaded from your local device.'}
+                    {avatarTab === 'suggested' && 'Displaying selected avatar from suggested gallery.'}
+                    {avatarTab === 'current' && 'Displaying your current profile picture.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Avatar option tabs */}
+              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => { haptics.light(); setAvatarTab('initials'); }}
+                  className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer border-none flex items-center gap-1.5 ${
+                    avatarTab === 'initials'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>Initials Badge ({getProfileInitials(firstName, lastName, name, username)})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { haptics.light(); fileInputRef.current?.click(); }}
+                  className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer border-none flex items-center gap-1.5 ${
+                    avatarTab === 'device'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  <Upload size={12} />
+                  <span>Choose from Device</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { haptics.light(); setAvatarTab('suggested'); }}
+                  className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer border-none flex items-center gap-1.5 ${
+                    avatarTab === 'suggested'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  <Sparkles size={12} />
+                  <span>Suggested Avatars</span>
+                </button>
+
+                {profile?.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => { haptics.light(); setAvatarTab('current'); }}
+                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer border-none flex items-center gap-1.5 ${
+                      avatarTab === 'current'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>Keep Current DP</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Hidden file input for device photo upload */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleDeviceImageUpload}
+                className="hidden"
+              />
+
+              {/* Suggested Avatar Gallery Picker */}
+              {avatarTab === 'suggested' && (
+                <div className="pt-2 animate-fade-in">
+                  <span className="text-[9px] uppercase font-black tracking-widest text-slate-400 block mb-2">
+                    Pick a Suggested Profile Photo:
+                  </span>
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                    {SUGGESTED_AVATARS.map((av) => {
+                      const isSelected = selectedAvatarUrl === av.url;
+                      return (
+                        <button
+                          key={av.id}
+                          type="button"
+                          onClick={() => {
+                            haptics.light();
+                            setSelectedAvatarUrl(av.url);
+                            setAvatarTab('suggested');
+                          }}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all cursor-pointer focus:outline-none ${
+                            isSelected ? 'border-indigo-600 scale-105 shadow-md ring-2 ring-indigo-500/30' : 'border-transparent opacity-75 hover:opacity-100'
+                          }`}
+                          title={av.label}
+                        >
+                          <img src={av.url} className="w-full h-full object-cover" alt={av.label} />
+                          {isSelected && (
+                            <div className="absolute inset-0 bg-indigo-600/30 flex items-center justify-center">
+                              <Check size={14} className="text-white drop-shadow-md" />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Name Fields: First Name & Last Name */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">First Name</label>
+                <input
+                  type="text"
+                  value={firstName}
+                  onChange={(e) => {
+                    setFirstName(e.target.value);
+                    setName(`${e.target.value} ${lastName}`.trim());
+                  }}
+                  placeholder="e.g. Kamal"
+                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Last Name</label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => {
+                    setLastName(e.target.value);
+                    setName(`${firstName} ${e.target.value}`.trim());
+                  }}
+                  placeholder="e.g. Sri"
+                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Full Name</label>
+                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Full Display Name</label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none"
+                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
-                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Username handle</label>
+                <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Username handle / ID</label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">@</span>
                   <input
                     type="text"
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full p-3.5 pl-7 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none"
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (usernameError) setUsernameError(null);
+                    }}
+                    className={`w-full p-3.5 pl-7 bg-slate-50 dark:bg-slate-900 border ${
+                      usernameError 
+                        ? 'border-rose-500 text-rose-600 dark:text-rose-400 ring-2 ring-rose-500/20' 
+                        : 'border-slate-100 dark:border-slate-850 text-slate-900 dark:text-white focus:border-indigo-500'
+                    } rounded-2xl font-bold text-xs outline-none transition-all`}
                   />
                 </div>
+                {usernameError && (
+                  <p className="mt-1.5 text-[10px] font-bold text-rose-500 flex items-center space-x-1 animate-pulse">
+                    <AlertCircle size={12} className="shrink-0" />
+                    <span>{usernameError}</span>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -589,7 +886,7 @@ export function SettingsEditor() {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 rows={2}
-                className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-semibold text-xs text-slate-900 dark:text-white outline-none resize-none"
+                className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-semibold text-xs text-slate-900 dark:text-white outline-none resize-none focus:border-indigo-500"
               />
             </div>
 
@@ -600,7 +897,7 @@ export function SettingsEditor() {
                   type="date"
                   value={dob}
                   onChange={(e) => setDob(e.target.value)}
-                  className="w-full p-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-xs text-slate-900 outline-none"
+                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none"
                 />
               </div>
               <div>
@@ -608,7 +905,7 @@ export function SettingsEditor() {
                 <select
                   value={gender}
                   onChange={(e) => setGender(e.target.value)}
-                  className="w-full p-3.5 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-xs text-slate-900 outline-none cursor-pointer"
+                  className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none cursor-pointer"
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -620,20 +917,21 @@ export function SettingsEditor() {
             </div>
 
             <div>
-              <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Grid Coordinates / Location</label>
+              <label className="text-[9px] font-black uppercase tracking-widest text-[#94a3b8] block mb-1">Location / Primary Address</label>
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none"
+                className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-4 bg-slate-950 dark:bg-indigo-650 hover:bg-slate-850 dark:hover:bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest cursor-pointer border-none shadow-xs transition-all"
+              className="w-full py-4 bg-slate-950 dark:bg-indigo-650 hover:bg-slate-850 dark:hover:bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest cursor-pointer border-none shadow-md active:scale-98 transition-all flex items-center justify-center space-x-2"
             >
-              Save Profile Modifications
+              <Check size={14} />
+              <span>Save Profile Modifications</span>
             </button>
           </form>
         )}
@@ -818,6 +1116,9 @@ export function SettingsEditor() {
             <div className="space-y-3.5 pt-4 border-t border-slate-100 select-none text-slate-900 dark:text-white">
               <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Authenticated Devices ({devices.length})</h5>
               <div className="space-y-2">
+                {devices.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">Device sessions aren't shown here yet — you're signed in on this device.</p>
+                )}
                 {devices.map((dev) => (
                   <div key={dev.id} className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-xl flex justify-between items-center flex-row">
                     <div className="text-left">
@@ -840,9 +1141,10 @@ export function SettingsEditor() {
                 ))}
               </div>
               <button
+                disabled={devices.length === 0}
                 onClick={() => {
                   haptics.heavy();
-                  setDevices([devices[0]]);
+                  setDevices(devices.slice(0, 1));
                   triggerSaveNotification('Logged out from all other remote devices.');
                 }}
                 className="w-full py-3 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-[18px] text-[9.5px] font-black uppercase tracking-widest border border-rose-100 cursor-pointer"
@@ -855,6 +1157,9 @@ export function SettingsEditor() {
             <div className="space-y-3 pt-4 border-t border-slate-100">
               <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Login Audit Trail (Last 3 attempts)</h5>
               <div className="p-3 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[20px] divide-y divide-slate-100 dark:divide-slate-850">
+                {logins.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No sign-in history to show yet.</p>
+                )}
                 {logins.map((lg, index) => (
                   <div key={index} className="py-2.5 flex justify-between items-center text-[10px] font-bold flex-row select-none">
                     <span className="text-slate-400">{lg.time}</span>
@@ -1415,7 +1720,8 @@ export function SettingsEditor() {
                   </div>
                 )}
 
-                {/* Developer HUD Overlay Toggle */}
+                {/* Developer HUD Overlay Toggle (development builds only) */}
+                {import.meta.env.DEV && (
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl flex items-center justify-between">
                   <div>
                     <span className="text-xs font-extrabold text-slate-800 dark:text-white block">Floating Developer HUD Overlay</span>
@@ -1440,6 +1746,7 @@ export function SettingsEditor() {
                     )}
                   </button>
                 </div>
+                )}
 
                 {/* Community Voice Gallery */}
                 <div className="p-4 bg-slate-50/60 dark:bg-slate-900/40 rounded-2xl border border-slate-102 dark:border-slate-850/50 space-y-3 text-left">
@@ -1619,6 +1926,9 @@ export function SettingsEditor() {
             <div className="space-y-3 text-left">
               <span className="text-xs font-black text-slate-400 uppercase tracking-widest block font-mono">My Reported Posts ({posts.length})</span>
               <div className="space-y-2">
+                {posts.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">You haven't posted anything yet.</p>
+                )}
                 {posts.map((post) => (
                   <div key={post.id} className="p-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-2xl relative select-none">
                     <p className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300 pr-12 line-clamp-2 leading-relaxed">{post.content}</p>
@@ -1673,6 +1983,9 @@ export function SettingsEditor() {
             <div className="pt-4 border-t border-slate-100 dark:border-slate-850 space-y-3 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">Blocked & Muted Neighbors</span>
               <div className="space-y-2">
+                {blockedUsers.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">You haven't blocked anyone.</p>
+                )}
                 {blockedUsers.map((bl) => (
                   <div key={bl.name} className="p-3 bg-rose-50/40 dark:bg-slate-905 border border-rose-100/50 rounded-2xl flex justify-between items-center text-xs font-extrabold flex-row select-none">
                     <div>
@@ -1799,8 +2112,8 @@ export function SettingsEditor() {
                   onClick={() => {
                     haptics.light();
                     const userId = profile?.uid || 'guest_user';
-                    localStorage.removeItem(`urbanNet_tour_completed_${userId}`);
-                    localStorage.removeItem('urbanNet_tour_completed_guest_user');
+                    resetTourLocally(userId);
+                    resetTourLocally('guest_user');
                     window.dispatchEvent(new CustomEvent('launch-guided-tour'));
                     triggerSaveNotification('Tour progress reset! Re-playing step-by-step guide...');
                   }}
@@ -2396,6 +2709,9 @@ export function SettingsEditor() {
             <div className="space-y-2 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">User Management Registry</span>
               <div className="space-y-1.5">
+                {adminUsers.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No users to moderate right now.</p>
+                )}
                 {adminUsers.map((u, i) => (
                   <div key={i} className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-xl flex justify-between items-center flex-row text-xs font-bold">
                     <span className="font-extrabold text-slate-800 dark:text-slate-200">{u.name}</span>
@@ -2419,6 +2735,9 @@ export function SettingsEditor() {
             <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-850 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">Reported Reviews & Swaps Queue</span>
               <div className="space-y-2">
+                {pendingReviews.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No reported reviews waiting.</p>
+                )}
                 {pendingReviews.map((rev, i) => (
                   <div key={i} className="p-3 bg-rose-50/20 dark:bg-slate-950/25 border border-rose-100/35 rounded-2xl flex flex-col space-y-1.5 select-none">
                     <div className="flex justify-between items-center flex-row">
@@ -2450,6 +2769,164 @@ export function SettingsEditor() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+
+        {/* 9. COMPLETE APPLICATION CODEBASE PDF EXPORT */}
+        {activeTab === 'codebase_pdf' && (
+          <div className="space-y-6 animate-fade-in text-slate-900 dark:text-white select-none">
+            <div className="flex justify-between items-center flex-row">
+              <span className="text-[9px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 dark:bg-indigo-950 px-2.5 py-0.5 rounded border border-indigo-150 dark:border-indigo-900">
+                Official Source Code Dossier
+              </span>
+              <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">Complete Codebase PDF</h4>
+            </div>
+
+            {/* Hero Banner with Stats */}
+            <div className="p-5 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl border border-indigo-500/30 shadow-xl relative overflow-hidden">
+              <div className="relative z-10 space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 bg-indigo-500/20 text-indigo-400 rounded-xl border border-indigo-400/30">
+                    <FileText size={22} />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black tracking-tight">KonnectS Source Code Dossier</h3>
+                    <p className="text-[11px] text-indigo-200">Production-grade compiled PDF covering all architectural and client code</p>
+                  </div>
+                </div>
+
+                {/* 4 Stat Badges */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+                  <div className="p-2.5 bg-white/5 rounded-2xl border border-white/10 text-center">
+                    <span className="text-[9px] uppercase tracking-wider text-indigo-300 font-bold block">Pages</span>
+                    <span className="text-xl font-black text-white">561</span>
+                  </div>
+                  <div className="p-2.5 bg-white/5 rounded-2xl border border-white/10 text-center">
+                    <span className="text-[9px] uppercase tracking-wider text-emerald-300 font-bold block">Files</span>
+                    <span className="text-xl font-black text-emerald-400">75</span>
+                  </div>
+                  <div className="p-2.5 bg-white/5 rounded-2xl border border-white/10 text-center">
+                    <span className="text-[9px] uppercase tracking-wider text-amber-300 font-bold block">Lines of Code</span>
+                    <span className="text-xl font-black text-amber-400">43,168</span>
+                  </div>
+                  <div className="p-2.5 bg-white/5 rounded-2xl border border-white/10 text-center">
+                    <span className="text-[9px] uppercase tracking-wider text-sky-300 font-bold block">Dossier Size</span>
+                    <span className="text-xl font-black text-sky-400">12.9 MB</span>
+                  </div>
+                </div>
+
+                {/* Direct Action Buttons */}
+                <div className="flex flex-wrap gap-2.5 pt-3">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={isDownloadingPdf}
+                    className="flex-1 min-w-[210px] py-3 px-5 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 disabled:opacity-60 text-white font-extrabold rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25 transition-all cursor-pointer border-none"
+                  >
+                    {isDownloadingPdf ? (
+                      <>
+                        <RefreshCw size={16} className="animate-spin" />
+                        <span>Downloading File (12.9 MB)...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download size={16} />
+                        <span>Download Complete PDF (12.9 MB)</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      haptics.light();
+                      handleDownloadPdf();
+                    }}
+                    className="py-3 px-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 border border-white/15 transition-all cursor-pointer"
+                  >
+                    <Download size={15} />
+                    <span>Save to Device</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyPdfUrl}
+                    className="py-3 px-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-2xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 border border-white/15 transition-all cursor-pointer"
+                  >
+                    {copiedPdfUrl ? (
+                      <>
+                        <Check size={15} className="text-emerald-400" />
+                        <span className="text-emerald-300">URL Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={15} />
+                        <span>Copy URL</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Categorized Source Breakdown */}
+            <div className="space-y-3 text-left">
+              <h5 className="text-xs font-black uppercase tracking-widest text-slate-400">Included Modules & Coverage</h5>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded-2xl space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Architecture & Server</span>
+                    <span className="text-[10px] font-mono text-indigo-500 font-bold">8 files • 3,240 lines</span>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    server.ts, package.json, firestore.rules, firebase-blueprint.json, vite.config.ts, tsconfig.json, index.html.
+                  </p>
+                </div>
+
+                <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded-2xl space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Worker Experience Reels & Camera</span>
+                    <span className="text-[10px] font-mono text-emerald-500 font-bold">4 files • 2,180 lines</span>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    WorkerReelsModule.tsx, ReelViewerModal.tsx, ReportIssueModal.tsx (device camera evidence capture), reels.ts, reelsData.ts.
+                  </p>
+                </div>
+
+                <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded-2xl space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">UI Components & Services Views</span>
+                    <span className="text-[10px] font-mono text-amber-500 font-bold">40 files • 28,450 lines</span>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    HomeView, ServicesView, WorkerView, AdminDashboard, MarketplaceView, RidesView, FetchView, CharityView, ChatView, CommunityMap, ConflictResolution.
+                  </p>
+                </div>
+
+                <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded-2xl space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Services, Cloud & Local DB Sync</span>
+                    <span className="text-[10px] font-mono text-sky-500 font-bold">23 files • 9,298 lines</span>
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    geminiService.ts, dbSyncService.ts, firebase.ts, calendarService.ts, indexedDB.ts, haptics.ts, backgroundSyncManager.ts.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Print & Formatting Highlights */}
+            <div className="p-4 bg-indigo-50/50 dark:bg-slate-900/50 border border-indigo-100 dark:border-indigo-900/50 rounded-2xl flex items-start gap-3">
+              <CheckCircle2 size={18} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+              <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                <span className="font-extrabold text-slate-800 dark:text-slate-100 block">Dossier Layout Highlights:</span>
+                <p>• Clean Monospace Courier font with line-numbered margins (`001 | ...`)</p>
+                <p>• Two-page exhaustive Table of Contents indexed with exact page destinations</p>
+                <p>• Header & footer metadata banner on every single page with category breadcrumbs</p>
               </div>
             </div>
           </div>

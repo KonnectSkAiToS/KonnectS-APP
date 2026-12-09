@@ -45,7 +45,7 @@ const INITIAL_COMMUNITY_MESSAGES: Record<string, { id: string, senderId: string,
 };
 
 export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) {
-  const { user, profile } = useAuth() as any;
+  const { user, profile, requireAccount } = useAuth() as any;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversations, setConversations] = useState<any[]>([]);
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
@@ -82,6 +82,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   const [disputeIssue, setDisputeIssue] = useState('Property Leakage & Quality of Repair Completed');
   const [claimantMessage, setClaimantMessage] = useState('The drainage sealant failed 2 hours after the provider checked out of Hoxton Court. Water flooded the lower hall. I request partial refund for cleanup.');
   const [disputeResult, setDisputeResult] = useState<any>(null);
+  const [disputeError, setDisputeError] = useState<string | null>(null);
 
   // Evidence Locker states for autonomous AI dispute verification
   const [evidenceFiles, setEvidenceFiles] = useState<Array<{
@@ -143,6 +144,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     haptics.beacon();
     setIsDisputing(true);
     setDisputeResult(null);
+    setDisputeError(null);
     try {
       const chatHistory = messages.map(m => ({
         sender: m.senderId === user?.uid ? 'User' : recipientName || 'Counterparty',
@@ -156,7 +158,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           issue: disputeIssue,
           claimantMessage: claimantMessage,
           chatHistory: chatHistory,
-          evidenceFiles: evidenceFiles // Send cryptographic audit telemetry
+          evidenceFiles: evidenceFiles
         })
       });
       if (!res.ok) throw new Error("Dispute service failed");
@@ -165,28 +167,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       haptics.success();
     } catch (err) {
       console.error("Failed to arbitrate dispute:", err);
-      
-      const hasVerifiedEvidence = evidenceFiles.some(f => f.status === 'verified');
-      const refundPct = hasVerifiedEvidence ? 85 : 50;
-      const payoutPct = 100 - refundPct;
-      
-      const rationale = hasVerifiedEvidence 
-        ? `We analyzed your secure Evidence Locker files. Cryptographic metadata checks out at G-sensor and GPS layers. The visual defect verified is consistent with immediate repair failure. Suggested 85% consumer refund split under automated Settle-Safe protocol.`
-        : `Central AI arbitration server is busy. Suggested standard equal 50/50 split as interim backup resolution. Please attach image or video proof to auto-escalate dispute value split.`;
-
-      setDisputeResult({
-        ticketId: `DISP-${Math.floor(Math.random() * 80000 + 10000)}`,
-        issueSummary: disputeIssue,
-        confidenceScore: hasVerifiedEvidence ? 0.96 : 0.72,
-        recommendedSplit: {
-          userRefundPercent: refundPct,
-          providerSharePercent: payoutPct,
-          userRefundAmount: parseFloat((selectedDisputeTx.amount * (refundPct / 100)).toFixed(2)),
-          providerShareAmount: parseFloat((selectedDisputeTx.amount * (payoutPct / 100)).toFixed(2))
-        },
-        aiAnalysisRationale: rationale,
-        suggestedProtocol: hasVerifiedEvidence ? "Cryptographic Evidence Arbitration Tier-2" : "Autonomous Superapp Fast-Settle Offer"
-      });
+      setDisputeError("We couldn't reach the dispute service, so no decision has been made and no money has moved. Please use Report a problem so KonnectS support can review your case.");
       haptics.error();
     } finally {
       setIsDisputing(false);
@@ -379,6 +360,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   };
 
   const handleSend = async () => {
+    if (!requireAccount()) return;
     if (!input.trim() || !user?.uid || !activeRecipient || isSending) return;
     
     setIsSending(true);
@@ -525,12 +507,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                      {conv.lastMessage}
                    </p>
                 </div>
-                {/* Mock unread count - in production this would be real data */}
-                {(i % 2 === 0) && activeRecipient?.id !== conv.otherId && (
-                  <div className="w-6 h-6 bg-brand rounded-full flex items-center justify-center border-2 border-white shadow-sm">
-                     <span className="text-[10px] font-black text-white">{i + 1}</span>
-                  </div>
-                )}
+
               </motion.button>
             ))
           )}
@@ -912,116 +889,35 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       <ShieldCheck size={14} />
                     </div>
                     <div>
-                      <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-800">Geotagged Evidence Locker</h4>
-                      <p className="text-[8.5px] font-bold text-slate-400 font-mono">Secure Audit Cryptographic Integrity Vault</p>
+                      <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-800">Evidence Locker</h4>
+                      <p className="text-[8.5px] font-bold text-slate-400 font-mono">Photo & video proof for your case</p>
                     </div>
                   </div>
 
                   <p className="text-[10px] text-slate-500 leading-normal">
-                     Upload high-resolution photographs or timestamped video logs. Our specialized AI Vision pipeline automatically extracts EXIF telemetry, G-sensor axes, and pixel coherence values to verify claims.
+                     Photo and video evidence upload is coming soon. For now, describe what happened above — support can ask for photos by email if your case needs them.
                   </p>
 
-                  {/* Simulated interactive drag & drop, file selection simulator */}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        haptics.light();
-                        setIsUploadingEvidence(true);
-                        setTimeout(() => {
-                          const newFile = {
-                            id: `ev-${Date.now()}`,
-                            name: `video_log_leakage_${Math.floor(Math.random()*800+100)}.mp4`,
-                            size: '18.4 MB',
-                            type: 'video' as const,
-                            timestamp: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB') + ' (UTC)',
-                            status: 'analyzing' as const,
-                            metadata: []
-                          };
-                          setEvidenceFiles(prev => [...prev, newFile]);
-                          setIsUploadingEvidence(false);
-                          haptics.beacon();
-                          
-                          // Run mock AI analysis completion
-                          setTimeout(() => {
-                            setEvidenceFiles(current => 
-                              current.map(f => f.id === newFile.id ? {
-                                ...f,
-                                status: 'verified' as const,
-                                metadata: [
-                                  `📍 GPS: Shoreditch High St +/- 4m`,
-                                  `⏱️ Timeline validated via block-time`,
-                                  `🤖 Audio-video codec validated: Passed`
-                                ]
-                              } : f)
-                            );
-                            haptics.success();
-                            alert(`AI Verification Complete: "${newFile.name}" successfully validated. Exif telemetry synced!`);
-                          }, 2500);
-
-                        }, 1000);
-                      }}
-                      disabled={isUploadingEvidence}
-                      className="p-3 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all flex flex-col items-center justify-center text-center space-y-1.5 cursor-pointer"
+                      disabled
+                      className="p-3 bg-slate-100 border border-slate-200 rounded-xl flex flex-col items-center justify-center text-center space-y-1.5 cursor-not-allowed opacity-60"
                     >
-                      <Video size={16} className="text-amber-500" />
-                      <span className="text-[10px] font-bold text-slate-800">Add Video Log</span>
-                      <span className="text-[7.5px] text-slate-400 font-bold uppercase tracking-wide font-mono">60s Limit</span>
+                      <Video size={16} className="text-slate-400" />
+                      <span className="text-[10px] font-bold text-slate-500">Add Video Log</span>
+                      <span className="text-[7.5px] text-slate-400 font-bold uppercase tracking-wide font-mono">Coming soon</span>
                     </button>
-
                     <button
                       type="button"
-                      onClick={() => {
-                        haptics.light();
-                        setIsUploadingEvidence(true);
-                        setTimeout(() => {
-                          const newFile = {
-                            id: `ev-${Date.now()}`,
-                            name: `photo_on_site_${Math.floor(Math.random()*800+100)}.png`,
-                            size: '3.1 MB',
-                            type: 'photo' as const,
-                            timestamp: new Date().toLocaleDateString('en-GB') + ' ' + new Date().toLocaleTimeString('en-GB') + ' (UTC)',
-                            status: 'analyzing' as const,
-                            metadata: []
-                          };
-                          setEvidenceFiles(prev => [...prev, newFile]);
-                          setIsUploadingEvidence(false);
-                          haptics.beacon();
-                          
-                          // Run mock AI analysis completion
-                          setTimeout(() => {
-                            setEvidenceFiles(current => 
-                              current.map(f => f.id === newFile.id ? {
-                                ...f,
-                                status: 'verified' as const,
-                                metadata: [
-                                  `📍 Location accuracy matched`,
-                                  `⏱️ Camera original timestamp matched`,
-                                  `🤖 No synthetic alteration detected`
-                                ]
-                              } : f)
-                            );
-                            haptics.success();
-                            alert(`AI Verification Complete: Photo successfully validated. EXIF metadata matched!`);
-                          }, 2500);
-
-                        }, 1000);
-                      }}
-                      disabled={isUploadingEvidence}
-                      className="p-3 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all flex flex-col items-center justify-center text-center space-y-1.5 cursor-pointer"
+                      disabled
+                      className="p-3 bg-slate-100 border border-slate-200 rounded-xl flex flex-col items-center justify-center text-center space-y-1.5 cursor-not-allowed opacity-60"
                     >
-                      <Image size={16} className="text-indigo-500" />
-                      <span className="text-[10px] font-bold text-slate-800">Add Photo Proof</span>
-                      <span className="text-[7.5px] text-slate-400 font-bold uppercase tracking-wide font-mono">High Resolution</span>
+                      <Image size={16} className="text-slate-400" />
+                      <span className="text-[10px] font-bold text-slate-500">Add Photo Proof</span>
+                      <span className="text-[7.5px] text-slate-400 font-bold uppercase tracking-wide font-mono">Coming soon</span>
                     </button>
                   </div>
-
-                  {isUploadingEvidence && (
-                    <div className="flex items-center justify-center space-x-2 py-2 text-slate-400">
-                      <div className="w-3.5 h-3.5 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
-                      <span className="text-[9px] font-extrabold text-[#d97706]/100 text-amber-600 uppercase tracking-widest animate-pulse">Hashing to Secure Vault...</span>
-                    </div>
-                  )}
 
                   {/* Stored Files */}
                   {evidenceFiles.length > 0 && (
@@ -1089,7 +985,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                   {isDisputing ? (
                     <>
                       <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      <span>Simulating AI Jury Split...</span>
+                      <span>Reviewing your dispute...</span>
                     </>
                   ) : (
                     <>
@@ -1098,6 +994,12 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                     </>
                   )}
                 </button>
+
+                {disputeError && (
+                  <div className="p-4 bg-rose-50 border border-rose-200 rounded-[20px] text-left">
+                    <p className="text-[11px] font-semibold text-rose-800 leading-relaxed">{disputeError}</p>
+                  </div>
+                )}
 
                 {/* Dispute Triage Result Display */}
                 {disputeResult && (
@@ -1154,20 +1056,16 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       <p className="font-semibold text-slate-700">{disputeResult.aiAnalysisRationale}</p>
                     </div>
 
+                    <p className="text-[10px] text-slate-500 text-center font-semibold leading-relaxed">
+                      This is a recommendation only — no payment has been made. KonnectS support reviews every dispute before any refund is issued. To open your case, use Report a problem.
+                    </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        haptics.success();
-                        alert(`Agreement Signed! Total refund of £${disputeResult.recommendedSplit.userRefundAmount} is processing immediately to your cards under the KonnectS Settle-Safe protocol.`);
-                        setShowDisputeModal(false);
-                      }}
-                      className="w-full py-3 bg-emerald-650 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-md transition-all active:scale-[0.98] border-none cursor-pointer"
+                      onClick={() => setShowDisputeModal(false)}
+                      className="w-full py-3 bg-slate-900 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-md transition-all active:scale-[0.98] border-none cursor-pointer"
                     >
-                      Instant Settlement Agreement (Accept Split)
+                      Close
                     </button>
-                    <p className="text-[8px] text-slate-400 text-center font-bold uppercase tracking-wider">
-                      🤝 Mutual Acceptance fast-tracks transfer. Opt-out escalates to humans.
-                    </p>
                   </motion.div>
                 )}
               </div>

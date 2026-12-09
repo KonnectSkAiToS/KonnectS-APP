@@ -78,22 +78,14 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       setSosTriggered(true);
       setIsPressingSOS(false);
       
-      let lat = 51.5260;
-      let lng = -0.0780; // defaults Shoreditch
-      
+      const sendWithCoords = (lat: number | null, lng: number | null) => sendSosToFirestore(lat, lng);
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            lat = pos.coords.latitude;
-            lng = pos.coords.longitude;
-            sendSosToFirestore(lat, lng);
-          },
-          () => {
-            sendSosToFirestore(lat, lng);
-          }
+          (pos) => sendWithCoords(pos.coords.latitude, pos.coords.longitude),
+          () => sendWithCoords(null, null)
         );
       } else {
-        sendSosToFirestore(lat, lng);
+        sendWithCoords(null, null);
       }
     }, 1200); // 1.2 seconds long-press
   };
@@ -103,34 +95,26 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     if (sosTimerRef.current) clearTimeout(sosTimerRef.current);
   };
 
-  const sendSosToFirestore = async (lat: number, lng: number) => {
+  const sendSosToFirestore = async (lat: number | null, lng: number | null) => {
     if (!requireAccount()) return;
     try {
-      await addDoc(collection(db, 'safety_alerts'), {
+      await addDoc(collection(db, 'sos_alerts'), {
         userId: profile?.uid || 'anonymous',
-        username: profile?.username || 'Guest Neighbor',
-        message: '🚨 One-Tap Emergency SOS long-press triggered from Bottom Navigation!',
-        location: { lat, lng },
-        coordinates: `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        userName: profile?.username || 'Guest Resident',
+        contactName: localStorage.getItem('konnects_sos_name') || '',
+        contactPhone: localStorage.getItem('konnects_sos_phone') || '',
         status: 'active',
-        timestamp: serverTimestamp()
+        coords: lat !== null && lng !== null ? { lat, lng } : null,
+        address: lat !== null && lng !== null
+          ? `GPS Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`
+          : 'Location unavailable (device did not share GPS)',
+        triggeredAt: serverTimestamp()
       });
-      alert(`🚨 EMERGENCY SOS SENT SUCCESSFULLY!\nCommunity support response services are matching with your coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}.`);
-      
-      const sosNotif = new CustomEvent('urbanNet_new_notification', {
-        detail: {
-          id: 'sos-alert-' + Date.now(),
-          type: 'sos',
-          title: '🚨 EMERGENCY ALERT ACTIVE',
-          message: `Shared real-time coordinates ${lat.toFixed(4)}, ${lng.toFixed(4)} with Shoreditch civic response team.`,
-          timestamp: new Date().toLocaleTimeString(),
-          isRead: false
-        }
-      });
-      window.dispatchEvent(sosNotif);
+      alert('SOS alert recorded in KonnectS. No call or text is sent automatically — call your emergency contact or 999 now if you need help.');
     } catch(err) {
-      console.warn('Silent safety log fallback:', err);
-      alert(`Emergency SOS Offline Broadcast Simulated: Coordinates coord: ${lat.toFixed(4)}, ${lng.toFixed(4)}.`);
+      console.warn('SOS alert write failed:', err);
+      setSosTriggered(false);
+      alert('We could not record your SOS alert. If you are in danger, call 999 now.');
     }
   };
 
@@ -143,36 +127,81 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     { id: 'profile', icon: User, label: t('nav.profile') },
   ];
 
+  const sosButton = (
+    <button
+      onMouseDown={startSosTimer}
+      onMouseUp={cancelSosTimer}
+      onMouseLeave={cancelSosTimer}
+      onTouchStart={startSosTimer}
+      onTouchEnd={cancelSosTimer}
+      className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shadow-lg transition-all border outline-none cursor-pointer ${
+        isPressingSOS 
+          ? 'bg-rose-600 border-rose-700 text-white animate-pulse scale-95 ring-4 ring-rose-400/30' 
+          : sosTriggered 
+          ? 'bg-rose-700 border-rose-800 text-white' 
+          : 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+      }`}
+      title="Long-press for 1.2s to record an SOS alert with your location"
+    >
+      <ShieldAlert size={14} className={isPressingSOS ? 'animate-spin text-white' : 'text-rose-500'} />
+      <span>{isPressingSOS ? 'Holding...' : sosTriggered ? 'SOS Active' : 'SOS'}</span>
+      {isPressingSOS && (
+        <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+      )}
+    </button>
+  );
+
   return (
     <>
-      {/* Floating Emergency SOS Long-Press Safety Control (Cleanly positioned above navigation without tab overlap) */}
-      <div className="fixed bottom-20 left-4 z-40 select-none">
-        <button
-          onMouseDown={startSosTimer}
-          onMouseUp={cancelSosTimer}
-          onMouseLeave={cancelSosTimer}
-          onTouchStart={startSosTimer}
-          onTouchEnd={cancelSosTimer}
-          className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shadow-lg transition-all border outline-none cursor-pointer ${
-            isPressingSOS 
-              ? 'bg-rose-600 border-rose-700 text-white animate-pulse scale-95 ring-4 ring-rose-400/30' 
-              : sosTriggered 
-              ? 'bg-rose-700 border-rose-800 text-white' 
-              : 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-          }`}
-          title="Long-press for 1.2s to broadcast emergency SOS with coordinates"
-        >
-          <ShieldAlert size={14} className={isPressingSOS ? 'animate-spin text-white' : 'text-rose-500'} />
-          <span>{isPressingSOS ? 'Holding...' : sosTriggered ? 'SOS Active' : 'SOS'}</span>
-          {isPressingSOS && (
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
-          )}
-        </button>
+      {/* Floating Emergency SOS Long-Press Safety Control (Positioned cleanly above right-side floating controls) */}
+      <div className="fixed bottom-[220px] right-6 z-40 select-none lg:hidden">
+        {sosButton}
       </div>
 
-      {/* Main Bottom Navigation Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg">
-        <div className="max-w-md mx-auto flex items-center justify-around h-16 px-1">
+      {/* Laptop top navigation (lg and up) */}
+      <nav className="fixed top-0 inset-x-0 z-40 hidden lg:block bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-sm select-none">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
+          <button
+            onClick={() => { haptics.light(); setActiveTab('home'); }}
+            className="flex shrink-0 items-center gap-2.5 cursor-pointer outline-none"
+            aria-label="KonnectS home"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25 font-black text-base">
+              K
+            </span>
+            <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
+          </button>
+          <div className="flex flex-1 items-center justify-center gap-1">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => { haptics.light(); setActiveTab(tab.id); }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors cursor-pointer outline-none ${
+                    isActive
+                      ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+                  <span>{tab.label}</span>
+                  {tab.id === 'showcase' && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="shrink-0">{sosButton}</div>
+        </div>
+      </nav>
+
+      {/* Mobile/tablet bottom navigation (below lg) */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg lg:hidden">
+        <div className="max-w-md md:max-w-2xl mx-auto flex items-center justify-around h-16 md:h-[72px] px-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -201,7 +230,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   )}
                 </div>
 
-                <span className={`text-[9.5px] font-bold tracking-tight transition-all ${
+                <span className={`text-[9.5px] md:text-[11px] font-bold tracking-tight transition-all ${
                   isActive ? 'font-black text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'
                 }`}>
                   {tab.label}

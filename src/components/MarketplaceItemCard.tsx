@@ -45,6 +45,7 @@ export function MarketplaceItemCard({
   onMakeOffer, 
   onUpdateStatus, 
   onAddPhoto, 
+  onOpenAiStudio,
   onShare, 
   isUploading, 
   renderRating, 
@@ -55,7 +56,7 @@ export function MarketplaceItemCard({
   const [currentImg, setCurrentImg] = useState(0);
   const images = item.images && item.images.length > 0 ? item.images : [null];
 
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [isHovered, setIsHovered] = useState(false);
   const [isHidden, setIsHidden] = useState(false);
 
@@ -254,7 +255,7 @@ export function MarketplaceItemCard({
   }, [user?.uid, item.id]);
 
   const saveCurrentArPlacement = async (customScale = arScale, customRotate = arRotate, customOffset = arDragOffset) => {
-    if (!user?.uid) return;
+    if (!user?.uid || !requireAccount()) return;
     const docId = `${user.uid}_${item.id}`;
     const pathForWrite = 'ar_library';
     try {
@@ -273,7 +274,7 @@ export function MarketplaceItemCard({
   };
 
   const toggleSaveToArLibrary = async () => {
-    if (!user?.uid) return;
+    if (!user?.uid || !requireAccount()) return;
     const docId = `${user.uid}_${item.id}`;
     const pathForWrite = 'ar_library';
     try {
@@ -826,6 +827,15 @@ export function MarketplaceItemCard({
         <div className="mt-auto space-y-3">
           {tab === 'browse' || tab === 'saved' || tab === 'cart' ? (
             <div className="flex flex-col space-y-2.5 pt-3 border-t border-slate-50">
+              {onOpenAiStudio && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); onOpenAiStudio(); }}
+                  className="w-full py-2.5 bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 hover:from-sky-600 hover:to-purple-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center space-x-1.5 border-none cursor-pointer"
+                >
+                  <Sparkles size={12} className="text-sky-200 animate-pulse" />
+                  <span>Google Specs & AI Photo Studio</span>
+                </button>
+              )}
               {profile?.savedItems?.includes(item.id) && (
                 <button
                   onClick={(e) => { e.stopPropagation(); openARViewer(); }}

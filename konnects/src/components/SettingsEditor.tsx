@@ -342,27 +342,12 @@ export function SettingsEditor() {
   const [isRoaming, setIsRoaming] = useState(() => localStorage.getItem('konnects_is_roaming') === 'true');
 
   // 6. Security & Login History
-  const [devices, setDevices] = useState([
-    { name: 'iPhone 15 Pro Max', location: 'London, UK (Active Now)', id: 'dev-1' },
-    { name: 'Chrome (MacBook Pro)', location: 'London, UK (Last activity: 2 hours ago)', id: 'dev-2' },
-    { name: 'Safari (iPad Air)', location: 'Bristol, UK (Last activity: May 24)', id: 'dev-3' }
-  ]);
-  const [logins, setLogins] = useState([
-    { time: 'June 07 15:12', device: 'Chrome / MacOS', status: 'Success - Match' },
-    { time: 'June 06 18:24', device: 'iOS App Client', status: 'Success' },
-    { time: 'May 31 11:05', device: 'Safari / iPad OS', status: 'Success' },
-  ]);
+  const [devices, setDevices] = useState([]);
+  const [logins, setLogins] = useState([]);
 
   // 7. Content & Activity Settings
-  const [posts, setPosts] = useState([
-    { id: 'p-1', content: 'Looking for a certified electrician to fix warehouse fuse box inside Pitfield Street tonight!', replies: 4 },
-    { id: 'p-2', content: 'Carpooling offer: Driving from Shoreditch to Heathrow early Tuesday morning. Seats available!', replies: 1 },
-    { id: 'p-3', content: 'Swap: Trading a solid walnut coffee table for locally brewed micro-malt vouchers.', replies: 7 }
-  ]);
-  const [blockedUsers, setBlockedUsers] = useState([
-    { name: 'FakeSeller99', reason: 'Spamming listings' },
-    { name: 'TrollAccount0', reason: 'Uncivil message behavior' }
-  ]);
+  const [posts, setPosts] = useState([]);
+  const [blockedUsers, setBlockedUsers] = useState([]);
 
   // 8. Appearance Preference
   const [defaultHomeTab, setDefaultHomeTab] = useState<string>(() => {
@@ -428,15 +413,8 @@ export function SettingsEditor() {
   const [hasReportedProblem, setHasReportedProblem] = useState(false);
 
   // 10. Admin & Moderator Center Console
-  const [adminUsers, setAdminUsers] = useState([
-    { name: 'Alice Jenkins', reports: 0, status: 'Active Verified' },
-    { name: 'John Doe', reports: 3, status: 'Flagged Muted' },
-    { name: 'Marcus Smith', reports: 1, status: 'Active' }
-  ]);
-  const [pendingReviews, setPendingReviews] = useState([
-    { author: 'SpammerBob', item: 'Tokens swap hack software script', reason: 'Malicious Swap' },
-    { author: 'RidesAlerter2', item: 'Double pricing fare complaints', reason: 'Review reported' }
-  ]);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [pendingReviews, setPendingReviews] = useState([]);
 
   const triggerSaveNotification = (message: string) => {
     haptics.success();
@@ -1118,6 +1096,9 @@ export function SettingsEditor() {
             <div className="space-y-3.5 pt-4 border-t border-slate-100 select-none text-slate-900 dark:text-white">
               <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Authenticated Devices ({devices.length})</h5>
               <div className="space-y-2">
+                {devices.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">Device sessions aren't shown here yet — you're signed in on this device.</p>
+                )}
                 {devices.map((dev) => (
                   <div key={dev.id} className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-xl flex justify-between items-center flex-row">
                     <div className="text-left">
@@ -1140,9 +1121,10 @@ export function SettingsEditor() {
                 ))}
               </div>
               <button
+                disabled={devices.length === 0}
                 onClick={() => {
                   haptics.heavy();
-                  setDevices([devices[0]]);
+                  setDevices(devices.slice(0, 1));
                   triggerSaveNotification('Logged out from all other remote devices.');
                 }}
                 className="w-full py-3 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-[18px] text-[9.5px] font-black uppercase tracking-widest border border-rose-100 cursor-pointer"
@@ -1155,6 +1137,9 @@ export function SettingsEditor() {
             <div className="space-y-3 pt-4 border-t border-slate-100">
               <h5 className="text-[10px] font-black uppercase tracking-widest text-slate-400">Login Audit Trail (Last 3 attempts)</h5>
               <div className="p-3 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[20px] divide-y divide-slate-100 dark:divide-slate-850">
+                {logins.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No sign-in history to show yet.</p>
+                )}
                 {logins.map((lg, index) => (
                   <div key={index} className="py-2.5 flex justify-between items-center text-[10px] font-bold flex-row select-none">
                     <span className="text-slate-400">{lg.time}</span>
@@ -1705,7 +1690,8 @@ export function SettingsEditor() {
                   </div>
                 )}
 
-                {/* Developer HUD Overlay Toggle */}
+                {/* Developer HUD Overlay Toggle (development builds only) */}
+                {import.meta.env.DEV && (
                 <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl flex items-center justify-between">
                   <div>
                     <span className="text-xs font-extrabold text-slate-800 dark:text-white block">Floating Developer HUD Overlay</span>
@@ -1730,6 +1716,7 @@ export function SettingsEditor() {
                     )}
                   </button>
                 </div>
+                )}
 
                 {/* Community Voice Gallery */}
                 <div className="p-4 bg-slate-50/60 dark:bg-slate-900/40 rounded-2xl border border-slate-102 dark:border-slate-850/50 space-y-3 text-left">
@@ -1909,6 +1896,9 @@ export function SettingsEditor() {
             <div className="space-y-3 text-left">
               <span className="text-xs font-black text-slate-400 uppercase tracking-widest block font-mono">My Reported Posts ({posts.length})</span>
               <div className="space-y-2">
+                {posts.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">You haven't posted anything yet.</p>
+                )}
                 {posts.map((post) => (
                   <div key={post.id} className="p-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-2xl relative select-none">
                     <p className="text-[11.5px] font-bold text-slate-700 dark:text-slate-300 pr-12 line-clamp-2 leading-relaxed">{post.content}</p>
@@ -1963,6 +1953,9 @@ export function SettingsEditor() {
             <div className="pt-4 border-t border-slate-100 dark:border-slate-850 space-y-3 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">Blocked & Muted Neighbors</span>
               <div className="space-y-2">
+                {blockedUsers.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">You haven't blocked anyone.</p>
+                )}
                 {blockedUsers.map((bl) => (
                   <div key={bl.name} className="p-3 bg-rose-50/40 dark:bg-slate-905 border border-rose-100/50 rounded-2xl flex justify-between items-center text-xs font-extrabold flex-row select-none">
                     <div>
@@ -2686,6 +2679,9 @@ export function SettingsEditor() {
             <div className="space-y-2 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">User Management Registry</span>
               <div className="space-y-1.5">
+                {adminUsers.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No users to moderate right now.</p>
+                )}
                 {adminUsers.map((u, i) => (
                   <div key={i} className="p-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-xl flex justify-between items-center flex-row text-xs font-bold">
                     <span className="font-extrabold text-slate-800 dark:text-slate-200">{u.name}</span>
@@ -2709,6 +2705,9 @@ export function SettingsEditor() {
             <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-850 text-left">
               <span className="text-xs font-black text-slate-405 uppercase tracking-widest block font-mono">Reported Reviews & Swaps Queue</span>
               <div className="space-y-2">
+                {pendingReviews.length === 0 && (
+                  <p className="text-[10px] text-slate-400 font-semibold py-2">No reported reviews waiting.</p>
+                )}
                 {pendingReviews.map((rev, i) => (
                   <div key={i} className="p-3 bg-rose-50/20 dark:bg-slate-950/25 border border-rose-100/35 rounded-2xl flex flex-col space-y-1.5 select-none">
                     <div className="flex justify-between items-center flex-row">

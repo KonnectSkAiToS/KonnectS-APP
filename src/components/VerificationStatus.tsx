@@ -229,44 +229,6 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
     }, 1500);
   };
 
-  // Instant Mock Approval function for testing and demonstration
-  const handleInstantApprove = async () => {
-    if (!profile?.uid) return;
-    setSubmitting(true);
-    haptics.success();
-    
-    setTimeout(async () => {
-      try {
-        await updateDoc(doc(db, 'users', profile.uid), {
-          verificationStatus: 'verified',
-          verificationStep: 'Fully Approved & Registered',
-          hasUploadedDocs: true,
-          updatedAt: serverTimestamp()
-        });
-
-        // Seed details
-        localStorage.setItem('konnects_vehicle_proof_submitted', 'true');
-        localStorage.setItem('konnects_driver_licence', 'SMITH905204SM99');
-        localStorage.setItem('konnects_driver_rc', 'LV19 GDX');
-
-        // Fill all slots
-        setDocs({
-          idProof: { name: 'passport_scan.jpg', dataUrl: 'https://images.unsplash.com/photo-1554774853-aae0a22c8aa4', size: '120 KB' },
-          drivingLicense: { name: 'driving_licence.jpg', dataUrl: 'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846', size: '110 KB' },
-          vehicleRc: { name: 'logbook_v5c.jpg', dataUrl: 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf', size: '180 KB' },
-          insurance: { name: 'admiral_insurance.jpg', dataUrl: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40', size: '200 KB' }
-        });
-
-        setSuccessMessage("Developer Pass: This profile has been instantly accredited with FULL VERIFIED PRO status!");
-        setSubmitting(false);
-        playTTS("Developer override active. Your professional credentials are fully verified. All services unlocked.");
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-        setSubmitting(false);
-      }
-    }, 800);
-  };
-
   return (
     <div className="bg-slate-50 dark:bg-slate-900 rounded-[32px] p-6 border border-slate-100 dark:border-slate-800 space-y-6 text-left relative overflow-hidden">
       
@@ -433,18 +395,6 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
           <ArrowRight size={14} />
         </button>
 
-        {(import.meta as any).env?.DEV && (
-          <>
-          {/* MOCK/TEST AUTO-APPROVE (Highly descriptive for developers and reviewers to test the approved status instantly) */}
-          <button
-            onClick={handleInstantApprove}
-            className="w-full py-3 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 hover:from-emerald-500/30 hover:to-teal-500/30 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 dark:border-emerald-800/40 text-[10px] font-black uppercase tracking-wider rounded-2xl cursor-pointer transition-all flex items-center justify-center gap-1.5 active:scale-95 shadow-sm"
-          >
-            <Star size={13} className="fill-emerald-500/20 animate-spin-slow" />
-            <span>Instant Mock Approved Profile (For Review & Testing)</span>
-          </button>
-          </>
-        )}
       </div>
 
     </div>

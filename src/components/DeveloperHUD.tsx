@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { devHudTracker } from '../utils/devHudTracker';
-import { Terminal, Database, Activity, RefreshCw, X, ShieldAlert, Battery, Cpu, Zap, Radio, Trash2, CheckCircle } from 'lucide-react';
+import { Terminal, Database, Activity, RefreshCw, X, ShieldAlert, Battery, Cpu, Zap, Radio, Trash2, CheckCircle, FileText, Download } from 'lucide-react';
 import { haptics } from '../utils/haptics';
 import { offlineSyncQueue, clearOfflineQueue, logSyncEvent } from '../services/dbSyncService';
 import { getSyncQueue } from '../utils/indexedDB';
@@ -14,6 +14,39 @@ export function DeveloperHUD() {
   const [selectedResolutions, setSelectedResolutions] = useState<Record<string, 'firebase' | 'supabase'>>({});
   const [isResolving, setIsResolving] = useState(false);
   const [isSyncingEngine, setIsSyncingEngine] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    haptics.medium();
+    try {
+      let response = await fetch('/KonnectS_Codebase.pdf');
+      if (!response.ok) {
+        response = await fetch('/api/download-codebase-pdf');
+      }
+      if (!response.ok) throw new Error('Fetch failed');
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = 'KonnectS_Codebase.pdf';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        if (a.parentNode) {
+          document.body.removeChild(a);
+        }
+        window.URL.revokeObjectURL(blobUrl);
+      }, 1500);
+      haptics.success();
+    } catch (e) {
+      console.warn('Codebase download failed:', e);
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
+
   const [successfulUploadsCount, setSuccessfulUploadsCount] = useState(() => {
     return parseInt(localStorage.getItem('successful_sync_uploads_count') || '14');
   });
@@ -242,7 +275,8 @@ export function DeveloperHUD() {
     }, 1200);
   };
 
-  if (!enabled) return null;
+  // Developer tooling only: never render in production builds.
+  if (!import.meta.env.DEV || !enabled) return null;
 
   return (
     <>
@@ -359,14 +393,35 @@ export function DeveloperHUD() {
             </div>
 
             {/* Conflicts Alert Area */}
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              onClick={handleManualResolveConflict}
-              className="w-full mt-2 py-2 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/40 text-amber-300 font-bold rounded-xl text-[9px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:bg-amber-500/30 transition-all font-sans"
-            >
-              <ShieldAlert size={12} className="shrink-0" />
-              <span>Conflict Drift</span>
-            </motion.button>
+            <div className="grid grid-cols-2 gap-1.5 mt-2">
+              <motion.button
+                whileTap={{ scale: 0.95 }}
+                onClick={handleManualResolveConflict}
+                className="py-1.5 bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500/40 text-amber-300 font-bold rounded-xl text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer hover:bg-amber-500/30 transition-all font-sans"
+              >
+                <ShieldAlert size={11} className="shrink-0" />
+                <span>Conflict Drift</span>
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isDownloadingPdf}
+                className="py-1.5 bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 font-bold rounded-xl text-[8.5px] uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer hover:bg-indigo-500/30 transition-all font-sans disabled:opacity-60"
+              >
+                {isDownloadingPdf ? (
+                  <>
+                    <RefreshCw size={11} className="shrink-0 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Download size={11} className="shrink-0" />
+                    <span>Code PDF (561p)</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
 

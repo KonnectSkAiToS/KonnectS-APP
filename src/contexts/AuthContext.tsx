@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, OAuthProvider, GoogleAuthProvider, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, OAuthProvider, GoogleAuthProvider, signInAnonymously, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
@@ -240,6 +240,16 @@ interface AuthContextType {
   sendPhoneCode: (phoneNumber: string, recaptchaContainerId: string) => Promise<void>;
   confirmPhoneCode: (code: string) => Promise<void>;
   logout: () => Promise<void>;
+  // Guest browsing: anonymous session that can view everything public but
+  // must complete a real sign-in before any action (create, chat, book...).
+  isGuest: boolean;
+  enterGuestMode: () => Promise<void>;
+  requireAccount: () => boolean;
+  signInPromptOpen: boolean;
+  dismissSignInPrompt: () => void;
+  authEntryMode: 'signup' | 'login' | null;
+  openAuth: (mode: 'signup' | 'login') => void;
+  closeAuth: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -252,6 +262,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const signingUpRef = useRef(false);
+  const [signInPromptOpen, setSignInPromptOpen] = useState(false);
+  const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
+
+  const isGuest = Boolean(user?.isAnonymous);
+
+  // Guest browsing: an anonymous Firebase session. Guests can view all
+  // public surfaces (the rules allow anonymous reads) but every action
+  // routes through requireAccount() and prompts for a real sign-in.
+  const enterGuestMode = async () => {
+    try {
+      await signInAnonymously(auth);
+    } catch (err: any) {
+      if (err?.code === 'auth/operation-not-allowed') {
+        throw new Error('Guest browsing is not switched on yet. Please create an account or log in.');
+      }
+      throw err;
+    }
+  };
+
+  const requireAccount = (): boolean => {
+    if (user && !user.isAnonymous) return true;
+    setSignInPromptOpen(true);
+    return false;
+  };
+
+  const dismissSignInPrompt = () => setSignInPromptOpen(false);
+
+  const openAuth = (mode: 'signup' | 'login') => {
+    setSignInPromptOpen(false);
+    setAuthEntryMode(mode);
+  };
+
+  const closeAuth = () => setAuthEntryMode(null);
+
+  // Once a real (non-anonymous) account signs in, close any auth overlay.
+  useEffect(() => {
+    if (user && !user.isAnonymous) {
+      setAuthEntryMode(null);
+      setSignInPromptOpen(false);
+    }
+  }, [user]);
 
   // Sync profile details to Supabase upon any local update or change
   useEffect(() => {
@@ -262,7 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Automatic cache migration (Supabase authenticates with the Firebase ID token; no second password)
   useEffect(() => {
-    if (user) {
+    if (user && !user.isAnonymous) {
       migrateLocalCacheToSupabase(user.uid);
     }
   }, [user]);
@@ -281,7 +332,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const docSnap = await getDoc(docRef);
             
-            if (!docSnap.exists() && !signingUpRef.current) {
+            if (!docSnap.exists() && !signingUpRef.current && !user.isAnonymous) {
               try {
                 // Demo personas only exist in development / when explicitly enabled.
                 const emailKey = (user.email || '').toLowerCase().trim();
@@ -306,6 +357,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   referralCode: Math.random().toString(36).substring(7).toUpperCase(),
                   carbonSavingsKg: 0,
                   earnedBadges: [],
+                  hasCompletedOnboarding: false,
                   createdAt: serverTimestamp(),
                 }) as unknown as UserProfile;
                 await setDoc(docRef, newProfile);
@@ -431,12 +483,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleWorkerMode = async () => {
+    if (!requireAccount()) return;
     const currentMode = !!profile?.isWorkerMode;
     const nextMode = !currentMode;
     await updateProfile({
       isWorkerMode: nextMode,
       isWorker: true,
-      workerType: profile?.workerType || 'cleaner',
+      // Never invent a trade: Services falls back to
+      // "Service Professional" until the provider sets skills.
+      ...(profile?.workerType ? { workerType: profile.workerType } : {}),
       updatedAt: serverTimestamp() as any
     });
   };
@@ -469,6 +524,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             carbonSavingsKg: 0,
             earnedBadges: [],
             loginCount: 1,
+            hasCompletedOnboarding: false,
             createdAt: serverTimestamp(),
           };
           await setDoc(docRef, newProfile);
@@ -563,6 +619,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         earnedBadges: [],
         referralCode: Math.random().toString(36).substring(7).toUpperCase(),
         isWorker: false,
+        hasCompletedOnboarding: false,
+        // Email/password accounts must verify their address before onboarding (PR #33 parity).
+        requiresEmailVerification: true,
         createdAt: serverTimestamp(),
       };
       try {
@@ -668,6 +727,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           earnedBadges: [],
           referralCode: Math.random().toString(36).substring(7).toUpperCase(),
           isWorker: false,
+          hasCompletedOnboarding: false,
           createdAt: serverTimestamp(),
         };
         try {
@@ -695,7 +755,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendVerificationEmail, sendPhoneCode, confirmPhoneCode, logout }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendVerificationEmail, sendPhoneCode, confirmPhoneCode, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
     </AuthContext.Provider>
   );

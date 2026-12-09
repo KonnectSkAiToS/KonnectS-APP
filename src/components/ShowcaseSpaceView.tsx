@@ -53,7 +53,7 @@ const generateUniqueId = (prefix: string): string => {
 const getCurrentIsoString = (): string => new Date().toISOString();
 
 export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSpaceViewProps) {
-  const { profile } = useAuth();
+  const { profile, requireAccount } = useAuth();
   
   // The primary 3 spaces requested by user
   const [activeSpace, setActiveSpace] = useState<'reels' | 'pics' | 'posts'>(initialSpace);
@@ -568,6 +568,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Submit Handler
   const handlePublish = async (e: React.FormEvent) => {
+    if (!requireAccount()) return;
     e.preventDefault();
     if (!titleInput.trim()) {
       setErrorMsg('Please enter a title');
@@ -584,21 +585,25 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
     try {
       if (createType === 'reel') {
-        const fallbackVideo = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4';
+        if (!mediaUrlInput && !(beforeImgInput && afterImgInput)) {
+          setErrorMsg('Add your own video, or before/after photos of your work — showcase posts must show your real work.');
+          setSubmitting(false);
+          return;
+        }
         const newReel: WorkerReel = {
           id: generateUniqueId('reel'),
           workerId: profile?.uid || 'worker_me',
           workerName,
           workerRole,
           workerAvatar: avatar,
-          workerRating: 4.98,
-          workerBadge: 'Verified Trade Pro',
-          workerHourlyRate: 55,
+          workerRating: (profile as any)?.rating || 0,
+          workerBadge: profile?.verificationStatus === 'verified' ? 'Verified Trade Pro' : 'New on KonnectS',
+          workerHourlyRate: (profile as any)?.hourlyRate || 0,
           title: titleInput.trim(),
           tradeCategory: tradeInput,
           mediaType: beforeImgInput && afterImgInput ? 'before_after' : 'video',
-          mediaUrl: mediaUrlInput || fallbackVideo,
-          thumbnailUrl: afterImgInput || beforeImgInput || 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?q=80&w=800&auto=format&fit=crop',
+          mediaUrl: mediaUrlInput || '',
+          thumbnailUrl: afterImgInput || beforeImgInput || mediaUrlInput || '',
           beforeImageUrl: beforeImgInput || undefined,
           afterImageUrl: afterImgInput || undefined,
           description: contentInput.trim() || 'Work evidence showcase demonstrating professional craftsmanship.',
@@ -620,17 +625,22 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
         } catch (e) { console.warn(e); }
       } 
       else if (createType === 'photo') {
+        if (!afterImgInput && !mediaUrlInput) {
+          setErrorMsg('Add a photo of your own work — showcase posts must show your real work.');
+          setSubmitting(false);
+          return;
+        }
         const newPhoto: WorkPhotoItem = {
           id: generateUniqueId('photo'),
           workerId: profile?.uid || 'worker_me',
           workerName,
           workerRole,
           workerAvatar: avatar,
-          workerRating: 4.95,
-          workerBadge: 'Verified Pro',
+          workerRating: (profile as any)?.rating || 0,
+          workerBadge: profile?.verificationStatus === 'verified' ? 'Verified Pro' : 'New on KonnectS',
           title: titleInput.trim(),
           tradeCategory: tradeInput,
-          imageUrl: afterImgInput || mediaUrlInput || 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=1200&auto=format&fit=crop',
+          imageUrl: afterImgInput || mediaUrlInput || '',
           beforeImageUrl: beforeImgInput || undefined,
           afterImageUrl: afterImgInput || undefined,
           description: contentInput.trim() || 'Physical evidence of completed trade installation.',
@@ -852,6 +862,10 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
               </div>
             </div>
           </div>
+
+          {playableStories.length === 0 && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold leading-relaxed px-1 pb-2">No showcase stories yet — when local tradespeople post their work, it will appear here. Tap + Create to share yours.</p>
+          )}
 
           {/* Horizontal Scrollable Carousel of Story Circles */}
           <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1 px-1 -mx-1 select-none">

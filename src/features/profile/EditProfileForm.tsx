@@ -10,13 +10,11 @@ import {
   CheckCircle2,
   Loader2,
   Mail,
-  Phone,
   User,
 } from "lucide-react";
 import { auth, db } from "../../lib/firebase";
 import { useAuth } from "../../contexts/AuthContext";
 import { haptics } from "../../utils/haptics";
-import { cleanMobile } from "../../lib/contactValidation";
 import { AvatarUploader } from "./AvatarUploader";
 import type { ToastApi } from "./useToast";
 import {
@@ -214,7 +212,10 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
   const nameChanged =
     values.firstName.trim() !== original.firstName.trim() ||
     values.lastName.trim() !== original.lastName.trim();
-  const phoneChanged = values.mobile.trim() !== original.mobile.trim();
+  // NOTE: there is deliberately no phoneChanged/mobileNumber write here.
+  // The rules only accept a mobileNumber equal to the number Firebase Auth
+  // verified by SMS, so numbers are added/verified via PhoneVerification
+  // (rendered below this form in ProfileView), never typed into this form.
   const emailChanged =
     canEditEmail &&
     values.email.trim().toLowerCase() !== original.email.trim().toLowerCase();
@@ -225,7 +226,6 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
   const anyChange =
     nameChanged ||
     usernameChanged ||
-    phoneChanged ||
     emailChanged ||
     rateChanged ||
     typeChanged ||
@@ -283,7 +283,6 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
           displayName: fullName,
         });
       if (usernameChanged) updates.username = newUsername;
-      if (phoneChanged) updates.mobileNumber = cleanMobile(values.mobile);
       if (rateChanged) updates.hourlyRate = Number(values.hourlyRate) || 0;
       if (typeChanged) updates.workerType = workerType;
       if (neighborhoodChanged) {
@@ -330,10 +329,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
       }
 
       haptics.success();
-      const phoneNote = phoneChanged
-        ? " Your new number is saved but not verified yet."
-        : "";
-      toast.success(`Profile updated successfully!${phoneNote}${emailNote}`);
+      toast.success(`Profile updated successfully!${emailNote}`);
       if (emailProblem)
         toast.error(`Your email was not changed: ${emailProblem}`);
       onDone();
@@ -513,35 +509,13 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
             )}
           </div>
 
-          <div className="space-y-2">
-            <label htmlFor="ep-phone" className={LABEL}>
-              Mobile number
-            </label>
-            <div className="relative">
-              <Phone
-                size={16}
-                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-600 dark:text-slate-300"
-              />
-              <input
-                id="ep-phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                value={values.mobile}
-                onChange={(e) => set("mobile", e.target.value)}
-                onBlur={() => blur("mobile")}
-                placeholder="+44 7700 900123"
-                className={`${INPUT} pl-11 ${showErr("mobile") ? INPUT_ERROR : ""}`}
-              />
-            </div>
-            <FieldError msg={showErr("mobile")} />
-            {phoneChanged && !errors.mobile && (
-              <p className="ml-1 mt-1 text-sm font-medium text-slate-600 dark:text-slate-300">
-                A changed number is saved as unverified until SMS verification
-                is available.
-              </p>
-            )}
-          </div>
+          {/* Mobile numbers are verified by SMS in the section below this
+              form — they are never written from here (the rules only accept
+              the number Firebase Auth verified). */}
+          <p className="ml-1 text-sm font-medium text-slate-600 dark:text-slate-300">
+            Mobile number: verify by SMS below — a changed number is only
+            saved once the SMS code is accepted.
+          </p>
 
           <div className="space-y-2">
             <label htmlFor="ep-email" className={LABEL}>

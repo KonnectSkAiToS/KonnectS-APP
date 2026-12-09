@@ -4,15 +4,45 @@
  */
 
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDocFromServer } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  connectAuthEmulator,
+} from 'firebase/auth';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  getDocFromServer,
+  connectFirestoreEmulator,
+} from 'firebase/firestore';
+import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+// Local emulators (dev only): set VITE_USE_FIREBASE_EMULATORS=true to run
+// against the Firebase emulators instead of the live project.
+const useEmulators =
+  import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+
+const app = initializeApp(
+  useEmulators
+    ? {
+        apiKey: 'demo-key',
+        authDomain: 'demo-konnects.firebaseapp.com',
+        projectId: 'demo-konnects',
+        storageBucket: 'demo-konnects.appspot.com',
+      }
+    : firebaseConfig,
+);
+
 // Offline cache lives in IndexedDB, so feeds keep working offline and snapshots report metadata.fromCache.
 const databaseId = (firebaseConfig as any).firestoreDatabaseId;
 function createDb() {
+  if (useEmulators) {
+    return getFirestore(app);
+  }
   try {
     return initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }, databaseId);
   } catch {
@@ -25,6 +55,12 @@ export const auth = getAuth(app);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 export { firebaseConfig };
+
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099');
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+}
 
 // Connection test helper
 async function testConnection() {

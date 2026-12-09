@@ -8,6 +8,7 @@
     "start": "node init && node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit && eslint src server.ts \"server/**/*.ts\" support-portal/src",
+    "generate:pdf": "tsx scripts/generate_code_pdf.ts",
     "test": "vitest run --passWithNoTests",
     "test:rules": "npx -y firebase-tools@15 emulators:exec --only firestore --project demo-konnects \"vitest run --config vitest.rules.config.ts\""
   },

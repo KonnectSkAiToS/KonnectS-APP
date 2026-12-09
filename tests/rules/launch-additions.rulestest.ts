@@ -51,10 +51,11 @@ describe('sign-up and onboarding fields', () => {
     }));
   });
 
-  it('accepts the live sign-up create with an unverified mobile number (temporary allowance)', async () => {
-    // Mirrors the live konnects/ emailSignUp payload: the form requires a
-    // mobile number, but the demo OTP sets no verified phone claim.
-    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'), {
+  it('rejects a sign-up create carrying an unverified mobile number', async () => {
+    // The root app stores mobileNumber only after SMS verification, so a
+    // create carrying an unverified number is rejected (the accepted
+    // create above omits it).
+    await assertFails(setDoc(doc(as('alice'), 'users', 'alice'), {
       uid: 'alice', email: 'alice@example.com', username: 'alice',
       firstName: 'Alice', lastName: '', fullName: 'Alice',
       dateOfBirth: '', gender: '', mobileNumber: '+447700900123',
@@ -74,10 +75,14 @@ describe('sign-up and onboarding fields', () => {
     }));
   });
 
-  it('lets the owner set a plausible mobile number by update', async () => {
+  it('lets the owner set the mobile number only after SMS verification', async () => {
     await seedUser('alice');
-    await assertSucceeds(updateDoc(doc(as('alice'), 'users', 'alice'), {
-      mobileNumber: '+44 7700 900123',
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      mobileNumber: '+447700900123',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(as('alice', { phone_number: '+447700900123' }), 'users', 'alice'), {
+      mobileNumber: '+447700900123',
       updatedAt: serverTimestamp(),
     }));
   });
@@ -251,6 +256,34 @@ describe('support portal access', () => {
     }));
     await assertFails(updateDoc(doc(as('nataraj'), 'support_tickets', 't1'), {
       status: 'Resolved', updatedAt: serverTimestamp(),
+    }));
+  });
+});
+
+// ================= EMAIL VERIFICATION FLAG (PR #33 parity) =================
+describe('email verification flag', () => {
+  const profile = (extra: Record<string, unknown> = {}) => ({
+    uid: 'alice', email: 'alice@example.com', username: 'alice',
+    firstName: 'Alice', lastName: '', fullName: 'Alice',
+    rewardsPoints: 0, carbonSavingsKg: 0, earnedBadges: [],
+    referralCode: 'ABC123', isWorker: false,
+    hasCompletedOnboarding: false, createdAt: serverTimestamp(), ...extra,
+  });
+
+  it('accepts an email sign-up create carrying requiresEmailVerification: true', async () => {
+    await assertSucceeds(setDoc(doc(as('alice'), 'users', 'alice'),
+      profile({ requiresEmailVerification: true })));
+  });
+
+  it('rejects a non-boolean requiresEmailVerification', async () => {
+    await assertFails(setDoc(doc(as('alice'), 'users', 'alice'),
+      profile({ requiresEmailVerification: 'yes' })));
+  });
+
+  it('does not let a user clear the flag by update', async () => {
+    await seedUser('alice', { requiresEmailVerification: true });
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), {
+      requiresEmailVerification: false, updatedAt: serverTimestamp(),
     }));
   });
 });
