@@ -417,7 +417,7 @@ function AppContent() {
           className="pb-24 lg:pb-0"
         >
           {isGuest && (
-            <div className="sticky top-0 lg:top-[72px] z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+            <div className="sticky top-0 lg:top-[72px] z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
               <p className="text-[11px] font-bold leading-tight">
                 You're browsing as a guest — sign in to buy, book, chat and more.
               </p>
@@ -429,6 +429,7 @@ function AppContent() {
               </button>
             </div>
           )}
+          {isGuest && <div className="h-4 lg:h-5" aria-hidden="true" />}
           <Routes location={location}>
             <Route
               path="/"
@@ -516,7 +517,7 @@ function AppContent() {
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.95 }}
           onClick={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
-          className="w-12 h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
+          className="w-11 h-11 lg:w-12 lg:h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
           title="Report an Issue"
         >
           <Bug size={20} />

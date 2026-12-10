@@ -381,7 +381,7 @@ export function GlobalVoiceCommand() {
       {/* Floating Help Icon right above the Mic button */}
       <button
         onClick={() => { haptics.light(); setShowHelpOpen(true); }}
-        className="fixed bottom-[136px] left-4 z-40 p-3 rounded-full shadow-lg bg-white hover:bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-100 border border-slate-200/70 dark:border-slate-800 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+        className="fixed bottom-[128px] left-4 z-40 p-2.5 rounded-full shadow-lg bg-white hover:bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-100 border border-slate-200/70 dark:border-slate-800 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
         title="Voice Command Help Guide"
       >
         <HelpCircle size={18} className="text-indigo-600 dark:text-indigo-400" />
@@ -396,7 +396,7 @@ export function GlobalVoiceCommand() {
         }}
         onTouchStart={startLongPress}
         onTouchEnd={endLongPress}
-        className={`fixed bottom-20 left-4 z-40 p-4.5 rounded-full shadow-2xl transition-all active:scale-90 border-none cursor-pointer ${
+        className={`fixed bottom-[76px] left-4 z-40 p-3.5 rounded-full shadow-2xl transition-all active:scale-90 border-none cursor-pointer ${
           isListening 
             ? 'bg-rose-600 text-white animate-pulse ring-4 ring-rose-300 dark:ring-rose-950' 
             : 'bg-slate-900 text-slate-100 hover:bg-slate-800'
