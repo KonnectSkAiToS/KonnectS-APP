@@ -564,7 +564,7 @@ function AppContent() {
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10">
       {isGuest && (
-        <div className="sticky top-0 lg:top-16 z-40 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+        <div className="sticky top-0 lg:top-16 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
           <p className="text-[11px] font-bold leading-tight">
             You're browsing as a guest — sign in to buy, book, chat and more.
           </p>
@@ -584,6 +584,7 @@ function AppContent() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -10 }}
           transition={{ duration: 0.2 }}
+          className={isGuest ? "pt-4 lg:pt-5" : undefined}
         >
           {renderView()}
         </motion.div>
@@ -638,7 +639,7 @@ function AppContent() {
       )}
 
       {/* Floating Report Issue Trigger */}
-      <div className="fixed right-6 bottom-40 z-45">
+      <div className="fixed right-6 bottom-[136px] lg:bottom-40 z-45">
         <motion.button
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.95 }}
@@ -646,7 +647,7 @@ function AppContent() {
             haptics.light();
             setShowReportModal(true);
           }}
-          className="w-12 h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
+          className="w-11 h-11 lg:w-12 lg:h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
           title="Report an Issue"
         >
           <Bug size={20} />
