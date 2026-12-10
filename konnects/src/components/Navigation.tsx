@@ -158,47 +158,47 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         {sosButton}
       </div>
 
-      {/* Laptop top navigation (lg and up) */}
-      <nav className="fixed top-0 inset-x-0 z-40 hidden lg:block bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-sm select-none">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
-          <div className="flex flex-1 items-center justify-center gap-1">
-            {tabs.map((tab, idx) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <>
-                {idx === 3 && (
-                  <button
-                    key="nav-logo"
-                    onClick={() => { haptics.light(); setActiveTab('home'); }}
-                    className="flex shrink-0 items-center gap-2 mx-2 cursor-pointer outline-none"
-                    aria-label="KonnectS home"
-                  >
-                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-10 w-10 rounded-full object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25 ring-2 ring-indigo-100" />
-                    <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
-                  </button>
-                )}
+      {/* Laptop footer navigation (lg and up): nav + logo in the footer bar */}
+      <nav className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">
+        <div className="pointer-events-auto flex h-16 items-center gap-1 rounded-full border border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3 shadow-2xl shadow-slate-900/10">
+          {tabs.map((tab, idx) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <>
+              {idx === 3 && (
                 <button
-                  key={tab.id}
-                  onClick={() => { haptics.light(); setActiveTab(tab.id); }}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors cursor-pointer outline-none ${
-                    isActive
-                      ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
-                  }`}
+                  key="footer-logo"
+                  onClick={() => { haptics.light(); setActiveTab('home'); }}
+                  className="relative flex shrink-0 flex-col items-center justify-center mx-1 cursor-pointer outline-none"
+                  aria-label="KonnectS home"
                 >
-                  <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
-                  <span>{tab.label}</span>
-                  {tab.id === 'showcase' && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-                  )}
+                  <span className="-mt-9 flex h-14 w-14 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-slate-900 overflow-hidden">
+                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
+                  </span>
+                  <span className="text-[9px] font-black tracking-tight text-slate-500 dark:text-slate-400 -mt-0.5">KonnectS</span>
                 </button>
-                </>
-              );
-            })}
-          </div>
-          <div className="shrink-0">{sosButton}</div>
+              )}
+              <button
+                key={tab.id}
+                onClick={() => { haptics.light(); setActiveTab(tab.id); }}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-bold transition-colors cursor-pointer outline-none ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                }`}
+              >
+                <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+                <span>{tab.label}</span>
+                {tab.id === 'showcase' && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+                )}
+              </button>
+              </>
+            );
+          })}
+          <div className="shrink-0 ml-1">{sosButton}</div>
         </div>
       </nav>
 
