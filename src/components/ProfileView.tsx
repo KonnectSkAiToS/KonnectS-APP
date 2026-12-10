@@ -1097,7 +1097,7 @@ Your transaction is secured with ISO-27001 standard.
   );
 
   return (
-    <div className="app-page relative mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8">
+    <div className="app-page relative mx-auto min-h-screen w-full max-w-7xl px-4 pb-6 pt-6 sm:px-6 lg:min-h-[calc(100dvh-72px)] lg:px-8 lg:pt-10">
       <AnimatePresence mode="wait">
         {view === 'main' ? (
           <motion.div className="profile-dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} key="main">

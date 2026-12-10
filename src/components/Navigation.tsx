@@ -178,12 +178,26 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     </button>
   );
 
-  const renderTabs = (variant: 'desktop' | 'mobile') => tabs.map((tab) => {
+  const renderTabs = (variant: 'desktop' | 'mobile') => tabs.flatMap((tab, idx) => {
+    const logoButton = variant === 'mobile' && idx === 3 ? (
+      <button
+        key="footer-logo"
+        type="button"
+        onClick={() => { haptics.light(); setActiveTab('home'); }}
+        aria-label="KonnectS home"
+        className="relative flex flex-1 flex-col items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation bg-transparent border-0 cursor-pointer"
+      >
+        <span className="-mt-8 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-surface overflow-hidden">
+          <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
+        </span>
+        <span className="text-[9.5px] font-black tracking-tight text-slate-500 dark:text-muted mt-0.5">KonnectS</span>
+      </button>
+    ) : null;
     const Icon = tab.icon;
     const isActive = activeTab === tab.id;
     const isDesktop = variant === 'desktop';
 
-    return (
+    const tabButton = (
       <button
         key={tab.id}
         type="button"
@@ -211,6 +225,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         )}
       </button>
     );
+    return logoButton ? [logoButton, tabButton] : [tabButton];
   });
 
   return (
@@ -224,7 +239,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             aria-label="KonnectS home"
             className="flex items-center gap-2 border-0 bg-transparent p-0 text-left cursor-pointer"
           >
-            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
             <span className="text-base font-black tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
           </button>
           <div className="shrink-0">{renderSosButton('!px-3 !py-2')}</div>
@@ -292,7 +306,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
       <nav role="navigation" aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
         <div className="relative mx-auto flex h-[4.5rem] md:h-20 max-w-xl md:max-w-2xl items-center px-2">
-          <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
+          <div className="absolute -top-3.5 right-3">
             {renderSyncIndicator()}
           </div>
           <div className="absolute -top-7 left-3 flex items-center gap-1.5 text-2xs font-medium text-subtle">
