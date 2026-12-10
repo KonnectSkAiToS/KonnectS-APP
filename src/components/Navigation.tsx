@@ -179,18 +179,24 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   );
 
   const renderTabs = (variant: 'desktop' | 'mobile') => tabs.flatMap((tab, idx) => {
-    const logoButton = variant === 'mobile' && idx === 3 ? (
+    const logoButton = idx === 3 ? (
       <button
         key="footer-logo"
         type="button"
         onClick={() => { haptics.light(); setActiveTab('home'); }}
         aria-label="KonnectS home"
-        className="relative flex flex-1 flex-col items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation bg-transparent border-0 cursor-pointer"
+        className={variant === 'mobile'
+          ? "relative flex flex-1 flex-col items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation bg-transparent border-0 cursor-pointer"
+          : "flex shrink-0 items-center gap-2 mx-1 bg-transparent border-0 cursor-pointer"}
       >
-        <span className="-mt-8 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-surface overflow-hidden">
+        <span className={variant === 'mobile'
+          ? "-mt-8 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-surface overflow-hidden"
+          : "flex h-10 w-10 items-center justify-center rounded-full bg-[#fdf9f6] shadow-md shadow-indigo-500/25 ring-2 ring-indigo-100 overflow-hidden"}>
           <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
         </span>
-        <span className="text-[9.5px] font-black tracking-tight text-slate-500 dark:text-muted mt-0.5">KonnectS</span>
+        <span className={variant === 'mobile'
+          ? "text-[9.5px] font-black tracking-tight text-slate-500 dark:text-muted mt-0.5"
+          : "text-base font-black tracking-tight text-slate-900 dark:text-foreground"}>KonnectS</span>
       </button>
     ) : null;
     const Icon = tab.icon;
@@ -254,7 +260,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             aria-label="KonnectS home"
             className="flex shrink-0 items-center gap-3 border-0 bg-transparent p-0 text-left"
           >
-            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-10 w-10 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
             <span className="hidden rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 xl:inline-flex dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">UrbanNet</span>
           </button>

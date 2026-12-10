@@ -161,19 +161,23 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       {/* Laptop top navigation (lg and up) */}
       <nav className="fixed top-0 inset-x-0 z-40 hidden lg:block bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-sm select-none">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
-          <button
-            onClick={() => { haptics.light(); setActiveTab('home'); }}
-            className="flex shrink-0 items-center gap-2.5 cursor-pointer outline-none"
-            aria-label="KonnectS home"
-          >
-            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
-            <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
-          </button>
           <div className="flex flex-1 items-center justify-center gap-1">
-            {tabs.map((tab) => {
+            {tabs.map((tab, idx) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
+                <>
+                {idx === 3 && (
+                  <button
+                    key="nav-logo"
+                    onClick={() => { haptics.light(); setActiveTab('home'); }}
+                    className="flex shrink-0 items-center gap-2 mx-2 cursor-pointer outline-none"
+                    aria-label="KonnectS home"
+                  >
+                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-10 w-10 rounded-full object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25 ring-2 ring-indigo-100" />
+                    <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
+                  </button>
+                )}
                 <button
                   key={tab.id}
                   onClick={() => { haptics.light(); setActiveTab(tab.id); }}
@@ -190,6 +194,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                     <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
                   )}
                 </button>
+                </>
               );
             })}
           </div>
