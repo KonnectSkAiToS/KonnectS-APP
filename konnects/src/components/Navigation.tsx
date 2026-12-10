@@ -205,7 +205,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             className="flex items-center gap-2 cursor-pointer outline-none"
             aria-label="KonnectS home"
           >
-            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
             <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
           <div className="shrink-0">{sosButton}</div>
@@ -215,10 +214,24 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       {/* Mobile/tablet bottom navigation (below lg) */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg lg:hidden">
         <div className="max-w-md md:max-w-2xl mx-auto flex items-center justify-around h-16 md:h-[72px] px-1">
-          {tabs.map((tab) => {
+          {tabs.map((tab, idx) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
+              <>
+              {idx === 3 && (
+                <button
+                  key="footer-logo"
+                  onClick={() => { haptics.light(); setActiveTab('home'); }}
+                  className="relative flex-1 flex flex-col items-center justify-center h-full cursor-pointer outline-none"
+                  aria-label="KonnectS home"
+                >
+                  <span className="-mt-7 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-slate-900 overflow-hidden">
+                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
+                  </span>
+                  <span className="text-[9.5px] md:text-[11px] font-black tracking-tight text-slate-500 dark:text-slate-400 mt-0.5">KonnectS</span>
+                </button>
+              )}
               <button
                 key={tab.id}
                 onClick={() => {
@@ -256,6 +269,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   />
                 )}
               </button>
+              </>
             );
           })}
         </div>

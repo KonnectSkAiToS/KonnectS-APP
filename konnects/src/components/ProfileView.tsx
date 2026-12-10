@@ -1580,7 +1580,7 @@ Your transaction is secured with ISO-27001 standard.
   );
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-6xl px-4 pb-32 pt-6 sm:px-6 lg:px-8">
+    <div className="relative mx-auto min-h-screen w-full max-w-6xl px-4 pb-32 pt-6 sm:px-6 lg:px-8 lg:pt-24">
       {ToastHost}
       <AnimatePresence mode="wait">
         {view === "main" ? (
