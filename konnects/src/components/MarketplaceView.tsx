@@ -3,7 +3,7 @@ import { ShoppingBag, Search, Filter, Plus, Tag, MapPin, Star, Clock, ChevronRig
 import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { motion, AnimatePresence } from 'framer-motion';
-import { collection, query, where, getDocs, orderBy, onSnapshot, doc, updateDoc, addDoc, serverTimestamp, getDoc, arrayUnion, arrayRemove, setDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, orderBy, limit, onSnapshot, doc, updateDoc, addDoc, serverTimestamp, getDoc, arrayUnion, arrayRemove, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { MarketplaceItem, ItemStatus, UserProfile, ItemCondition } from '../types';
@@ -706,13 +706,14 @@ export function MarketplaceView() {
       });
     }
 
-    let q = query(collection(db, 'items'));
+    // Cap reads: newest 48 only, so a busy day cannot exhaust the
+    // database read quota. Status is filtered client-side to avoid
+    // needing a composite index.
+    let q = query(collection(db, 'items'), orderBy('createdAt', 'desc'), limit(48));
 
-    if (tab === 'browse' || tab === 'cart') {
-      q = query(collection(db, 'items'), where('status', '==', 'available'));
-    } else if (tab === 'my-listings') {
+    if (tab === 'my-listings') {
       const currentSellerId = user?.uid || profile?.uid || 'guest-user';
-      q = query(collection(db, 'items'), where('sellerId', '==', currentSellerId));
+      q = query(collection(db, 'items'), where('sellerId', '==', currentSellerId), limit(48));
     }
 
     const unsubscribe = onSnapshot(q, async (snap) => {
@@ -747,7 +748,21 @@ export function MarketplaceView() {
         return getMillis(b.createdAt) - getMillis(a.createdAt);
       });
       
+      if (tab === 'browse') {
+        fetchedItems = fetchedItems.filter(item => item.status === 'available');
+      }
+
       if (tab === 'saved' && profile?.savedItems) {
+        // Saved items may be older than the newest-48 window: fetch
+        // any missing ones directly by id (capped at 30 extra reads).
+        const have = new Set(fetchedItems.map(i => i.id));
+        const missing = profile.savedItems.filter(id => !have.has(id)).slice(0, 30);
+        for (const id of missing) {
+          try {
+            const d = await getDoc(doc(db, 'items', id));
+            if (d.exists()) fetchedItems.push({ id: d.id, ...d.data() } as MarketplaceItem);
+          } catch {}
+        }
         fetchedItems = fetchedItems.filter(item => profile.savedItems?.includes(item.id));
       }
 
