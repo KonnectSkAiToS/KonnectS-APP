@@ -817,33 +817,37 @@ export function MarketplaceView() {
   const renderRating = (sellerId: string, item?: any) => {
     const profile = sellerProfiles[sellerId];
     if (!profile) return null;
+    const reviews = profile.reviewCount || 0;
     return (
-      <div className="flex flex-col space-y-1 mt-1 text-left">
-        <div className="flex items-center space-x-2">
-          <span className="text-[10px] font-black text-slate-900 uppercase">@{profile.username}</span>
-          {profile.verificationStatus === 'verified' && (
-             <ShieldCheck size={12} className="text-brand fill-brand/10" />
-          )}
-          {profile.verificationStatus === 'in_progress' && (
-             <Clock size={10} className="text-amber-500" />
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            haptics.light();
-            if (item) {
-              setReviewingItem(item);
-            }
-          }}
-          className="flex items-center space-x-1 border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 px-1.5 py-0.5 rounded-lg active:scale-95 transition-all text-left bg-transparent cursor-pointer w-fit"
-          title="Click to view & write reviews"
-        >
-          <Star size={10} className="text-amber-400 fill-amber-400 shrink-0" />
-          <span className="text-[10px] font-bold text-slate-705 dark:text-slate-300">{profile.rating?.toFixed(1) || '5.0'}</span>
-          <span className="text-[10px] text-slate-400">({profile.reviewCount || 0}) • <span className="text-indigo-650 font-black uppercase text-[8px]">Reviews</span></span>
-        </button>
+      <div className="flex items-center gap-1.5 mt-1 text-left min-w-0">
+        <span className="text-[11px] font-bold text-slate-700 truncate">@{profile.username}</span>
+        {profile.verificationStatus === 'verified' && (
+           <ShieldCheck size={12} className="text-brand fill-brand/10 shrink-0" />
+        )}
+        {profile.verificationStatus === 'in_progress' && (
+           <Clock size={10} className="text-amber-500 shrink-0" />
+        )}
+        <span className="text-slate-300 text-[10px]">·</span>
+        {reviews > 0 ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              haptics.light();
+              if (item) {
+                setReviewingItem(item);
+              }
+            }}
+            className="flex items-center space-x-1 hover:bg-slate-100 px-1 py-0.5 rounded-md active:scale-95 transition-all bg-transparent cursor-pointer shrink-0 border-none"
+            title="Click to view & write reviews"
+          >
+            <Star size={10} className="text-amber-400 fill-amber-400 shrink-0" />
+            <span className="text-[10px] font-bold text-slate-700">{profile.rating?.toFixed(1)}</span>
+            <span className="text-[10px] text-slate-400">({reviews})</span>
+          </button>
+        ) : (
+          <span className="text-[10px] font-semibold text-slate-400 shrink-0">New seller</span>
+        )}
       </div>
     );
   };
