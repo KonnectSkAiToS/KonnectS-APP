@@ -203,17 +203,30 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
       {/* Top Location and Resident Status Bar */}
       <div 
         id="header-location-bar"
-        className="flex justify-between items-center mb-3 text-slate-600 dark:text-slate-400 text-xs px-1 select-none"
+        className="flex justify-between items-center gap-3 mb-3 text-slate-600 dark:text-slate-400 text-xs px-1 select-none"
       >
-        <div className="flex items-center space-x-1.5 text-slate-700 dark:text-slate-300 font-semibold">
+        {/* Brand: phones and tablets (laptops show it in the top navigation bar) */}
+        <div className="flex items-center gap-2 shrink-0 lg:hidden">
+          <img
+            src="/assets/logo-emblem-v4.png"
+            alt=""
+            aria-hidden="true"
+            width={40}
+            height={40}
+            className="h-10 w-10 rounded-xl bg-[#fdf9f6] object-cover ring-1 ring-black/5 shadow-md shadow-indigo-500/20"
+          />
+          <span className="text-lg font-black tracking-tight text-[#5b21b6] dark:text-violet-300">KonnectS</span>
+        </div>
+
+        <div className="flex min-w-0 items-center space-x-1.5 text-slate-700 dark:text-slate-300 font-semibold">
           <MapPin size={13} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <span className="font-bold tracking-tight text-[11px]">
+          <span className="truncate font-bold tracking-tight text-[11px]">
             {profile?.location?.address || 'London · Shoreditch E1'}
           </span>
         </div>
 
-        <div className="flex items-center space-x-2">
-          {/* Click to Copy User ID */}
+        <div className="hidden sm:flex items-center space-x-2 shrink-0">
+          {/* Click to Copy User ID (phones already show it in the profile card below) */}
           <button
             type="button"
             onClick={copyUserId}
@@ -265,11 +278,6 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
             </span>
           </div>
         </button>
-
-        {/* Center Title or Mode Badge */}
-        <div className="hidden md:flex items-center space-x-2 select-none pointer-events-none">
-          <span className="text-[10px] font-black tracking-[0.2em] text-slate-800 dark:text-slate-200 uppercase">UrbanNet</span>
-        </div>
 
         {/* Action Controls: Mode Switch & Notifications */}
         <div className="flex items-center space-x-2">
