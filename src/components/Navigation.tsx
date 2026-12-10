@@ -215,6 +215,22 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   return (
     <>
+      {/* Mobile/tablet top header (below lg): logo + SOS on every page */}
+      <header className="sticky top-0 z-40 lg:hidden border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 select-none">
+        <div className="flex h-14 items-center justify-between px-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            aria-label="KonnectS home"
+            className="flex items-center gap-2 border-0 bg-transparent p-0 text-left cursor-pointer"
+          >
+            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
+            <span className="text-base font-black tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
+          </button>
+          <div className="shrink-0">{renderSosButton('!px-3 !py-2')}</div>
+        </div>
+      </header>
+
       <nav aria-label="Main navigation" className="sticky top-0 z-40 hidden border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 lg:block">
         <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-indigo-600 via-violet-500 to-indigo-300" />
         <div className="mx-auto flex h-[72px] max-w-7xl items-center gap-5 px-6">
@@ -224,7 +240,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             aria-label="KonnectS home"
             className="flex shrink-0 items-center gap-3 border-0 bg-transparent p-0 text-left"
           >
-            <img src="/assets/logo-emblem-v4.png" alt="KonnectS" className="h-10 w-10 rounded-xl object-cover shadow-md shadow-indigo-500/25" />
+            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-10 w-10 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
             <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
             <span className="hidden rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 xl:inline-flex dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300">UrbanNet</span>
           </button>
