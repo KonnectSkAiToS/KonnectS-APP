@@ -166,7 +166,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             className="flex shrink-0 items-center gap-2.5 cursor-pointer outline-none"
             aria-label="KonnectS home"
           >
-            <img src="/assets/logo-emblem-v4.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-cover shadow-md shadow-indigo-500/25" />
+            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
             <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
           <div className="flex flex-1 items-center justify-center gap-1">
@@ -196,6 +196,21 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
           <div className="shrink-0">{sosButton}</div>
         </div>
       </nav>
+
+      {/* Mobile/tablet top header (below lg): logo + SOS on every page */}
+      <header className="fixed top-0 inset-x-0 z-40 lg:hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 select-none">
+        <div className="flex h-14 items-center justify-between px-4">
+          <button
+            onClick={() => { haptics.light(); setActiveTab('home'); }}
+            className="flex items-center gap-2 cursor-pointer outline-none"
+            aria-label="KonnectS home"
+          >
+            <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-9 w-9 rounded-xl object-contain bg-[#fdf9f6] shadow-md shadow-indigo-500/25" />
+            <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
+          </button>
+          <div className="shrink-0">{sosButton}</div>
+        </div>
+      </header>
 
       {/* Mobile/tablet bottom navigation (below lg) */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg lg:hidden">

@@ -522,7 +522,7 @@ export function MarketplaceItemCard({
       }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className={`MarketplaceItemCard bg-white rounded-[40px] overflow-hidden border flex flex-col group relative ${
+      className={`MarketplaceItemCard bg-white rounded-2xl overflow-hidden border flex flex-col group relative w-full ${
         isSelected ? 'border-indigo-600 ring-2 ring-indigo-600/10 shadow-lg' : 'border-slate-100 shadow-sm'
       }`}
     >
@@ -546,7 +546,7 @@ export function MarketplaceItemCard({
       )}
 
       {/* Item Image Carousel Container */}
-      <div className="h-48 bg-slate-50 relative overflow-hidden">
+      <div className="aspect-[4/5] w-full bg-slate-50 relative overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentImg}
@@ -588,64 +588,35 @@ export function MarketplaceItemCard({
           </>
         )}
 
-        <div className={`absolute top-4 ${tab === 'my-listings' ? 'right-4' : 'left-4'}`}>
-          <span className={`px-3 py-1.5 rounded-2xl text-[10px] font-black uppercase tracking-tighter shadow-lg ${
-            item.isFree ? 'bg-emerald-500 text-white' : 'bg-white text-slate-900 border border-slate-100'
-          }`}>
-            {item.isFree ? 'Free' : `\u00A3${item.price}`}
-          </span>
-        </div>
-
-        {tab !== 'my-listings' && (
-          <div className="absolute top-4 right-4 flex flex-col space-y-2">
-            <button 
-              onClick={(e) => { e.stopPropagation(); onSave(); }}
-              className={`p-3 rounded-[20px] backdrop-blur-md transition-all active:scale-90 ${isSaved ? 'bg-rose-500 text-white shadow-lg shadow-rose-200' : 'bg-white/90 text-slate-400 hover:text-rose-500 hover:bg-white'}`}
-            >
-              <Heart size={18} fill={isSaved ? 'white' : 'none'} strokeWidth={2.5} />
-            </button>
-            <button 
-              onClick={(e) => { e.stopPropagation(); toggleSubscription(); }}
-              className={`p-3 rounded-[20px] backdrop-blur-md transition-all active:scale-90 ${isSubscribed ? 'bg-amber-500 text-white shadow-lg shadow-amber-200' : 'bg-white/90 text-slate-400 hover:text-amber-500 hover:bg-white'}`}
-              title={isSubscribed ? 'Subscribed to price drops!' : 'Subscribe to price drops'}
-            >
-              <Bell size={18} fill={isSubscribed ? 'white' : 'none'} strokeWidth={2.5} />
-            </button>
-            <button 
-              onClick={(e) => { e.stopPropagation(); toggleSaveToArLibrary(); }}
-              className={`p-3 rounded-[20px] backdrop-blur-md transition-all active:scale-90 ${isSavedToArLibrary ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-300/30' : 'bg-white/90 text-slate-400 hover:text-indigo-600 hover:bg-white'}`}
-              title={isSavedToArLibrary ? 'Saved in AR Library!' : 'Save to AR Library'}
-            >
-              <Bookmark size={18} fill={isSavedToArLibrary ? 'white' : 'none'} strokeWidth={2.5} />
-            </button>
-            <button 
-              onClick={(e) => { e.stopPropagation(); onShare(); }}
-              className="p-3 bg-white/90 backdrop-blur-md text-slate-400 rounded-[20px] active:scale-90 transition-all hover:bg-white hover:text-brand"
-            >
-              <Share2 size={18} strokeWidth={2.5} />
-            </button>
+        {item.isFree && (
+          <div className={`absolute top-2 ${tab === 'my-listings' ? 'right-2' : 'left-2'}`}>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wide shadow bg-emerald-500 text-white">
+              Free
+            </span>
           </div>
         )}
 
-        {/* KEYBOARD SHORTCUT TOGGLE BUTTON FOR AR */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setShortcutEnabled(!shortcutEnabled);
-          }}
-          className={`absolute bottom-3 left-3 z-30 px-3 py-1.5 rounded-2xl border backdrop-blur-md text-[8px] font-black uppercase tracking-wider flex items-center space-x-1.5 active:scale-95 transition-all duration-300 ${
-            shortcutEnabled 
-              ? 'bg-indigo-600 text-white border-indigo-500 shadow-md shadow-indigo-500/30' 
-              : 'bg-white/90 text-slate-500 border-slate-100 hover:bg-white hover:text-indigo-600'
-          }`}
-          title="Toggle 'A' key shortcut for AR view"
-        >
-          <span className={`w-1.5 h-1.5 rounded-full ${shortcutEnabled ? 'bg-white animate-pulse' : 'bg-slate-400'}`} />
-          <span>Quick Key [A] {shortcutEnabled ? 'On' : 'Off'}</span>
-        </button>
+        {tab !== 'my-listings' && (
+          <div className="absolute top-2 right-2 flex flex-col space-y-1.5">
+            <button
+              onClick={(e) => { e.stopPropagation(); onSave(); }}
+              className={`p-2 rounded-full backdrop-blur-md transition-all active:scale-90 shadow ${isSaved ? 'bg-rose-500 text-white shadow-rose-200' : 'bg-white/90 text-slate-400 hover:text-rose-500 hover:bg-white'}`}
+              title={isSaved ? 'Saved' : 'Save item'}
+            >
+              <Heart size={15} fill={isSaved ? 'white' : 'none'} strokeWidth={2.5} />
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); toggleSubscription(); }}
+              className={`p-2 rounded-full backdrop-blur-md transition-all active:scale-90 shadow ${isSubscribed ? 'bg-amber-500 text-white shadow-amber-200' : 'bg-white/90 text-slate-400 hover:text-amber-500 hover:bg-white'}`}
+              title={isSubscribed ? 'Subscribed to price drops!' : 'Subscribe to price drops'}
+            >
+              <Bell size={15} fill={isSubscribed ? 'white' : 'none'} strokeWidth={2.5} />
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="p-6 flex-1 flex flex-col">
+      <div className="p-3 flex-1 flex flex-col">
         <div className="flex justify-between items-start mb-2">
           <p className="text-[9px] text-brand font-black uppercase tracking-widest">
             {item.category} • {item.condition?.replace('_', ' ') || 'Good'}
@@ -666,52 +637,15 @@ export function MarketplaceItemCard({
           </AnimatePresence>
         </div>
         
-        <h4 className="font-bold text-sm mb-1 line-clamp-1 text-slate-900 tracking-tight">{item.title}</h4>
+        <div className="flex items-baseline gap-2 mt-0.5">
+          <span className="text-lg font-black text-slate-900 tracking-tight">{item.isFree ? 'Free' : `\u00A3${item.price}`}</span>
+          <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">{item.condition?.replace('_', ' ') || 'Good'}</span>
+        </div>
+        <h4 className="font-semibold text-[13px] leading-snug mb-0.5 line-clamp-2 text-slate-800">{item.title}</h4>
         
         {renderRating(item.sellerId, item)}
 
-        {/* RECHARTS PRICE FLUCTUATIONS SPARKLINE */}
-        <div className="mt-3 p-3 bg-slate-50 rounded-2xl border border-slate-100 flex flex-col">
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-[9px] text-slate-400 font-extrabold uppercase tracking-wider flex items-center space-x-1">
-              {isSubscribed && <Bell size={10} className="text-amber-500 fill-amber-500 animate-bounce" />}
-              <span>Price Tendency</span>
-            </span>
-            <span className={`text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded ${
-              pctDiff >= 0 ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
-            }`}>
-              {pctDiff >= 0 ? '↗' : '↘'} {Math.abs(pctDiff).toFixed(1)}% bid variance
-            </span>
-          </div>
-          <div className="h-10 w-full mt-1">
-            <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={100}>
-              <LineChart data={fluctuations}>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      return (
-                        <div className="bg-slate-900 bg-opacity-95 text-white p-1 rounded text-[8px] font-mono border border-slate-850 shadow-xl">
-                          £{payload[0].value}
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Line 
-                  type="monotone" 
-                  dataKey="price" 
-                  stroke={pctDiff >= 0 ? '#10b981' : '#f43f5e'} 
-                  strokeWidth={2} 
-                  dot={{ r: 1.5, strokeWidth: 1 }} 
-                  activeDot={{ r: 3 }} 
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between text-slate-400 mt-3 mb-4">
+        <div className="flex items-center justify-between text-slate-400 mt-2 mb-2">
           <button 
             type="button"
             onClick={(e) => { e.stopPropagation(); setIsMapOpen(!isMapOpen); }}
@@ -824,98 +758,65 @@ export function MarketplaceItemCard({
           )}
         </AnimatePresence>
         
-        <div className="mt-auto space-y-3">
+        <div className="mt-auto pt-2">
           {tab === 'browse' || tab === 'saved' || tab === 'cart' ? (
-            <div className="flex flex-col space-y-2.5 pt-3 border-t border-slate-50">
-              {onOpenAiStudio && (
-                <button
-                  onClick={(e) => { e.stopPropagation(); onOpenAiStudio(); }}
-                  className="w-full py-2.5 bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 hover:from-sky-600 hover:to-purple-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center space-x-1.5 border-none cursor-pointer"
-                >
-                  <Sparkles size={12} className="text-sky-200 animate-pulse" />
-                  <span>Google Specs & AI Photo Studio</span>
-                </button>
-              )}
-              {profile?.savedItems?.includes(item.id) && (
-                <button
-                  onClick={(e) => { e.stopPropagation(); openARViewer(); }}
-                  className="w-full py-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-750 hover:to-indigo-750 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-md flex items-center justify-center space-x-1.5 border-none"
-                >
-                  <Sparkles size={12} className="text-violet-200 animate-pulse" />
-                  <span>Quick Preview</span>
-                </button>
-              )}
-              
+            <div className="flex flex-col space-y-1.5">
               {user?.uid && item.sellerId === user.uid ? (
-                <div className="space-y-2.5">
-                  <div className="w-full py-3.5 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center">
+                <div className="space-y-1.5">
+                  <div className="w-full py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center justify-center">
                     Your listing
                   </div>
-                  <p className="text-[10px] text-slate-400 font-semibold text-center leading-relaxed px-1">
-                    Buyers see Make Offer and Add to Bag here. Manage this item in My Listings.
-                  </p>
                   <button
                     onClick={(e) => { e.stopPropagation(); onShare(); }}
-                    className="w-full py-3.5 bg-slate-50 text-slate-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer"
+                    className="w-full py-2 bg-slate-50 text-slate-600 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer"
                   >
-                    <Share2 size={13} strokeWidth={3} />
+                    <Share2 size={12} strokeWidth={3} />
                     <span>Send Item</span>
                   </button>
                 </div>
               ) : (
               <>
-              <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={(e) => { e.stopPropagation(); onAddToCart(); }}
+                className="w-full py-2.5 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest hover:bg-black transition-all active:scale-95 flex items-center justify-center border-none cursor-pointer"
+              >
+                <ShoppingBag size={13} className="mr-1.5" />
+                Add to Bag
+              </button>
+              <div className="grid grid-cols-2 gap-1.5">
                 {!item.isFree && (
-                  <button 
+                  <button
                     onClick={(e) => { e.stopPropagation(); onMakeOffer(); }}
-                    className="w-full py-3.5 bg-gradient-to-br from-amber-400 to-orange-500 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-xl shadow-amber-200 flex items-center justify-center space-x-1 border-none"
+                    className="w-full py-2 bg-amber-50 border border-amber-200 text-amber-700 rounded-full text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center space-x-1 cursor-pointer"
                   >
-                     <Tag size={13} strokeWidth={3} />
+                     <Tag size={12} strokeWidth={3} />
                      <span>Make Offer</span>
                   </button>
                 )}
-                <button 
+                <button
                   onClick={(e) => { e.stopPropagation(); onShare(); }}
-                  className={`py-3.5 bg-slate-50 text-slate-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 ${item.isFree ? 'col-span-2' : ''}`}
+                  className={`py-2 bg-slate-50 text-slate-600 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer ${item.isFree ? 'col-span-2' : ''}`}
                 >
-                  <Share2 size={13} strokeWidth={3} />
+                  <Share2 size={12} strokeWidth={3} />
                   <span>Send Item</span>
                 </button>
               </div>
-              
-              <div className="grid grid-cols-2 gap-2">
-                <button 
-                  onClick={(e) => { e.stopPropagation(); onAddToCart(); }}
-                  className="w-full py-3.5 bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all active:scale-95 shadow-xl shadow-slate-200 flex items-center justify-center"
-                >
-                  <ShoppingBag size={14} className="mr-1.5" />
-                  Add to Bag
-                </button>
-                <button 
+              <div className="flex items-center justify-center gap-3 pt-0.5">
+                <button
                   onClick={(e) => { e.stopPropagation(); openARViewer(); }}
-                  className="w-full py-3.5 bg-indigo-50 border border-indigo-100 text-indigo-600 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-100/50 transition-all active:scale-95 flex items-center justify-center group-hover:animate-pulse group-hover:bg-indigo-100 group-hover:scale-[1.02]"
-                  title="View in AR: Simulate item placement in your physical surrounding using live camera overlay"
+                  className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 bg-transparent border-none cursor-pointer"
+                  title="View in AR: simulate item placement using live camera overlay"
                 >
-                  <svg 
-                    width="14" 
-                    height="14" 
-                    viewBox="0 0 24 24" 
-                    className="mr-1.5 transform transition-transform duration-300 group-hover:scale-125 text-indigo-600" 
-                    fill="none" 
-                    stroke="currentColor" 
-                    strokeWidth="2.5" 
-                    strokeLinecap="round" 
-                    strokeLinejoin="round"
-                  >
-                    <title>View in AR: Simulate item placement in your physical surrounding using live camera overlay</title>
-                    <path 
-                      className="ar-path-draw" 
-                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" 
-                    />
-                    <circle cx="12" cy="13" r="4" className="ar-path-draw" />
-                  </svg>
                   View in AR
                 </button>
+                {onOpenAiStudio && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onOpenAiStudio(); }}
+                    className="text-[10px] font-bold text-slate-400 hover:text-slate-600 bg-transparent border-none cursor-pointer"
+                  >
+                    AI Specs
+                  </button>
+                )}
               </div>
               </>
               )}
