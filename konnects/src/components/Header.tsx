@@ -205,19 +205,6 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
         id="header-location-bar"
         className="flex justify-between items-center gap-3 mb-3 text-slate-600 dark:text-slate-400 text-xs px-1 select-none"
       >
-        {/* Brand: phones and tablets (laptops show it in the top navigation bar) */}
-        <div className="flex items-center gap-2 shrink-0 lg:hidden">
-          <img
-            src="/assets/logo-emblem-v4.png"
-            alt=""
-            aria-hidden="true"
-            width={40}
-            height={40}
-            className="h-10 w-10 rounded-xl bg-[#fdf9f6] object-cover ring-1 ring-black/5 shadow-md shadow-indigo-500/20"
-          />
-          <span className="text-lg font-black tracking-tight text-[#5b21b6] dark:text-violet-300">KonnectS</span>
-        </div>
-
         <div className="flex min-w-0 items-center space-x-1.5 text-slate-700 dark:text-slate-300 font-semibold">
           <MapPin size={13} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
           <span className="truncate font-bold tracking-tight text-[11px]">
