@@ -6,7 +6,7 @@
 import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud, Film } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
@@ -165,7 +165,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <>
+              <Fragment key={tab.id}>
               {idx === 3 && (
                 <button
                   key="footer-logo"
@@ -174,9 +174,9 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   aria-label="KonnectS home"
                 >
                   <span className="-mt-9 flex h-14 w-14 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-slate-900 overflow-hidden">
-                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
+                    <img src="/assets/logo-emblem-v5.png" alt="" aria-hidden="true" className="h-full w-full object-contain" />
                   </span>
-                  <span className="text-[9px] font-black tracking-tight text-slate-500 dark:text-slate-400 -mt-0.5">KonnectS</span>
+                  <span className="text-[11px] font-black tracking-tight text-slate-600 dark:text-slate-300 -mt-0.5">KonnectS</span>
                 </button>
               )}
               <button
@@ -195,7 +195,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
                 )}
               </button>
-              </>
+              </Fragment>
             );
           })}
           <div className="shrink-0 ml-1">{sosButton}</div>
@@ -223,7 +223,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <>
+              <Fragment key={tab.id}>
               {idx === 3 && (
                 <button
                   key="footer-logo"
@@ -232,9 +232,9 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   aria-label="KonnectS home"
                 >
                   <span className="-mt-7 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-slate-900 overflow-hidden">
-                    <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
+                    <img src="/assets/logo-emblem-v5.png" alt="" aria-hidden="true" className="h-full w-full object-contain" />
                   </span>
-                  <span className="text-[9.5px] md:text-[11px] font-black tracking-tight text-slate-500 dark:text-slate-400 mt-0.5">KonnectS</span>
+                  <span className="text-[10.5px] md:text-[11px] font-black tracking-tight text-slate-600 dark:text-slate-300 mt-0.5">KonnectS</span>
                 </button>
               )}
               <button
@@ -274,7 +274,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   />
                 )}
               </button>
-              </>
+              </Fragment>
             );
           })}
         </div>
