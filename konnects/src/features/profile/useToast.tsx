@@ -37,7 +37,7 @@ export function useToast() {
   };
 
   const ToastHost = (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-[300] flex flex-col items-center gap-2 px-4" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 top-16 lg:top-4 z-[300] flex flex-col items-center gap-2 px-4" aria-live="polite">
       <AnimatePresence>
         {items.map((t) => (
           <motion.div

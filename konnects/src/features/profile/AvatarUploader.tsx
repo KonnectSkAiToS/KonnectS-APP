@@ -18,6 +18,27 @@ interface AvatarUploaderProps {
   buttonClassName?: string;
 }
 
+/** Turns Firebase Storage/Firestore error codes into messages people can act on. */
+function friendlyUploadError(err: any): string {
+  const code: string = err?.code || '';
+  // Our own validation errors carry no code and are already written for users.
+  if (!code) return err?.message || "We couldn't upload that picture. Please try again.";
+  switch (code) {
+    case 'storage/unauthorized':
+    case 'permission-denied':
+    case 'storage/unauthenticated':
+    case 'unauthenticated':
+      return "We couldn't save your picture. Please sign out, sign back in and try again.";
+    case 'storage/canceled':
+      return 'Upload cancelled.';
+    case 'storage/retry-limit-exceeded':
+    case 'unavailable':
+      return 'Upload timed out. Check your internet connection and try again.';
+    default:
+      return 'Photo uploads are temporarily unavailable. Please try again in a little while.';
+  }
+}
+
 /** The profile picture with a clickable camera button that uploads a new one. Falls back to initials. */
 export function AvatarUploader({
   toast,
@@ -54,8 +75,7 @@ export function AvatarUploader({
       toast.success('Profile picture updated!');
     } catch (err: any) {
       console.warn('[AvatarUploader] upload failed:', err);
-      const denied = err?.code === 'storage/unauthorized' || err?.code === 'permission-denied';
-      toast.error(denied ? "We couldn't save your picture (permission denied). Please try again later." : (err?.message || "We couldn't upload that picture. Please try again."));
+      toast.error(friendlyUploadError(err));
     } finally {
       setUploading(false);
     }
