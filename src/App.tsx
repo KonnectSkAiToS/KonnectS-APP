@@ -414,10 +414,10 @@ function AppContent() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -10 }}
           transition={{ duration: 0.2 }}
-          className="pb-24 lg:pb-0"
+          className="pb-24 lg:pb-28"
         >
           {isGuest && (
-            <div className="sticky top-14 lg:top-[72px] z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+            <div className="sticky top-14 lg:top-0 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
               <p className="text-[11px] font-bold leading-tight">
                 You're browsing as a guest — sign in to buy, book, chat and more.
               </p>

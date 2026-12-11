@@ -508,7 +508,7 @@ function AppContent() {
         if (profile?.isWorkerMode) {
           return (
             <div>
-              <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 lg:pt-28">
+              <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-8 lg:pb-28">
                 <div className="flex bg-slate-100 rounded-2xl p-1.5 max-w-md">
                   <button
                     onClick={() => setServicesMode("book")}
@@ -546,7 +546,7 @@ function AppContent() {
         // its invented contacts/tasks as real data in production.
         if (!import.meta.env.DEV) {
           return (
-            <div className="pb-24 lg:pb-12 pt-6 lg:pt-24 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen text-left">
+            <div className="pb-24 lg:pb-28 pt-6 lg:pt-8 px-4 sm:px-6 lg:px-8 max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen text-left">
               <h1 className="text-2xl font-black tracking-tight mb-2 text-slate-900">Workspace</h1>
               <div className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm space-y-1.5">
                 <p className="text-xs font-black text-slate-800">Coming soon</p>
@@ -564,7 +564,7 @@ function AppContent() {
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10 pt-14 lg:pt-0">
       {isGuest && (
-        <div className="sticky top-14 lg:top-16 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+        <div className="sticky top-14 lg:top-0 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
           <p className="text-[11px] font-bold leading-tight">
             You're browsing as a guest — sign in to buy, book, chat and more.
           </p>
