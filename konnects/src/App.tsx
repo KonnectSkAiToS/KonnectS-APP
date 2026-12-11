@@ -639,7 +639,7 @@ function AppContent() {
       )}
 
       {/* Floating Report Issue Trigger */}
-      <div className="fixed right-6 bottom-[136px] lg:bottom-40 z-45">
+      <div className="fixed right-6 bottom-[224px] lg:bottom-[232px] z-40">
         <motion.button
           whileHover={{ scale: 1.08 }}
           whileTap={{ scale: 0.95 }}
@@ -647,8 +647,9 @@ function AppContent() {
             haptics.light();
             setShowReportModal(true);
           }}
-          className="w-11 h-11 lg:w-12 lg:h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
+          className="w-11 h-11 lg:w-12 lg:h-12 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-full flex items-center justify-center shadow-lg border border-slate-200 dark:border-slate-700 cursor-pointer transition-all"
           title="Report an Issue"
+          aria-label="Report an issue"
         >
           <Bug size={20} />
         </motion.button>
@@ -669,7 +670,7 @@ function AppContent() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
             transition={{ type: "spring", stiffness: 350, damping: 25 }}
-            className="fixed top-4 left-4 right-4 z-[9999] max-w-md mx-auto p-4 bg-slate-900 border border-indigo-500/30 text-white rounded-3xl shadow-2xl flex flex-col space-y-3 cursor-pointer select-none"
+            className="fixed top-16 lg:top-4 left-4 right-4 z-[9999] max-w-md mx-auto p-4 bg-slate-900 border border-indigo-500/30 text-white rounded-3xl shadow-2xl flex flex-col space-y-3 cursor-pointer select-none"
             onClick={() => setToastNotification(null)}
           >
             <div className="flex items-start space-x-3 w-full">
