@@ -80,7 +80,8 @@ export function GeminiAssistant() {
         onClick={() => setIsOpen(true)}
         whileHover={{ scale: 1.1 }}
         whileTap={{ scale: 0.9 }}
-        className="fixed right-6 bottom-[76px] w-12 h-12 lg:bottom-24 lg:w-14 lg:h-14 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-2xl z-50 shadow-slate-900/30"
+        aria-label="Open KonnectS Assistant"
+        className="fixed right-6 bottom-[164px] w-12 h-12 lg:w-14 lg:h-14 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-2xl z-50 shadow-slate-900/30"
         id="ai-assistant-btn"
       >
         <Bot size={24} />
