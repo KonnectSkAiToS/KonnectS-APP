@@ -6,7 +6,7 @@
 import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud, Film } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
@@ -153,11 +153,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   return (
     <>
-      {/* Floating Emergency SOS Long-Press Safety Control (Positioned cleanly above right-side floating controls) */}
-      <div className="fixed bottom-[220px] right-6 z-40 select-none lg:hidden">
-        {sosButton}
-      </div>
-
       {/* Laptop footer navigation (lg and up): nav + logo in the footer bar */}
       <nav className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">
         <div className="pointer-events-auto flex h-16 items-center gap-1 rounded-full border border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3 shadow-2xl shadow-slate-900/10">
@@ -165,7 +160,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <>
+              <Fragment key={tab.id}>
               {idx === 3 && (
                 <button
                   key="footer-logo"
@@ -176,7 +171,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   <span className="-mt-9 flex h-14 w-14 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-slate-900 overflow-hidden">
                     <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
                   </span>
-                  <span className="text-[9px] font-black tracking-tight text-slate-500 dark:text-slate-400 -mt-0.5">KonnectS</span>
+                  <span className="text-[11px] font-black tracking-tight text-slate-500 dark:text-slate-400 -mt-0.5">KonnectS</span>
                 </button>
               )}
               <button
@@ -195,7 +190,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
                 )}
               </button>
-              </>
+              </Fragment>
             );
           })}
           <div className="shrink-0 ml-1">{sosButton}</div>
@@ -223,7 +218,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <>
+              <Fragment key={tab.id}>
               {idx === 3 && (
                 <button
                   key="footer-logo"
@@ -274,7 +269,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   />
                 )}
               </button>
-              </>
+              </Fragment>
             );
           })}
         </div>
