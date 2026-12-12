@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
+import { PhoneVerification } from './PhoneVerification';
 import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
 import { resolveLoginIdentifier, lookupLoginIndex, mobileKey } from '../lib/loginIndex';
 import { haptics } from '../utils/haptics';
@@ -62,7 +63,7 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
   );
 }
 
-type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'otp-verification';
+type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'otp-verification' | 'verify-account';
 
 export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | 'login'; onClose?: () => void } = {}) {
   const { signIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode } = useAuth();
@@ -461,6 +462,26 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     </div>
                   </div>
                   <span className="text-lg font-black text-slate-700 group-hover:translate-x-1 transition-transform">→</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.light();
+                    setMode('verify-account');
+                  }}
+                  className="w-full p-5 bg-gradient-to-br from-emerald-50 to-emerald-100 hover:from-emerald-100 hover:to-emerald-200 text-emerald-950 rounded-2xl border border-emerald-200/50 transition-all text-left flex items-center justify-between group shadow-sm active:scale-[0.98]"
+                >
+                  <div className="flex items-center space-x-4">
+                    <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-emerald-600 shadow-sm border border-emerald-100">
+                      <Phone size={22} className="group-hover:scale-110 transition-transform" />
+                    </div>
+                    <div>
+                      <p className="font-black text-xs uppercase tracking-wider">Sign in with Mobile OTP</p>
+                      <p className="text-[10px] text-emerald-600/80 font-bold">We text a 6-digit code to your phone</p>
+                    </div>
+                  </div>
+                  <span className="text-lg font-black text-emerald-600 group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
 
@@ -1147,6 +1168,30 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               >
                 Back to Login
               </button>
+            </motion.div>
+          )}
+
+          {mode === 'verify-account' && (
+            <motion.div
+              key="verify"
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="space-y-6"
+            >
+              <div className="flex items-center space-x-4">
+                <button type="button" onClick={() => setMode('gateway')} className="p-2 bg-slate-50 rounded-xl">
+                  <ArrowLeft size={18} />
+                </button>
+                <h1 className="text-xl font-black tracking-tight">Sign in with mobile OTP</h1>
+              </div>
+
+              <div className="p-6 bg-emerald-50 rounded-3xl border border-emerald-100 space-y-4">
+                <p className="text-xs text-emerald-700 font-medium leading-relaxed italic">
+                  We'll text a 6-digit code to your mobile number (international format, e.g. +44...). Standard SMS rates may apply.
+                </p>
+                <PhoneVerification submitLabel="Verify & Sign In" />
+              </div>
             </motion.div>
           )}
 
