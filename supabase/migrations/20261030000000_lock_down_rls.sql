@@ -3,6 +3,59 @@
 -- Third-Party Auth, using Firebase project "konnects-2f4a5". The Firebase user id is then available
 -- as auth.jwt()->>'sub' and the app sends its Firebase ID token to Supabase.
 
+-- Ensure a fresh Supabase preview has the application tables before RLS policies are applied.
+-- These definitions match the schema used by the app's setup script; existing tables are left intact.
+CREATE TABLE IF NOT EXISTS public.users (
+  uid TEXT PRIMARY KEY,
+  email TEXT,
+  username TEXT,
+  rewards_points INTEGER DEFAULT 0,
+  carbon_savings_kg NUMERIC DEFAULT 0.0,
+  is_worker BOOLEAN DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  raw_data JSONB
+);
+
+CREATE TABLE IF NOT EXISTS public.bookings (
+  id TEXT PRIMARY KEY,
+  customer_id TEXT,
+  worker_id TEXT,
+  service_type TEXT,
+  status TEXT,
+  price NUMERIC,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  raw_data JSONB
+);
+
+CREATE TABLE IF NOT EXISTS public.discussions (
+  id TEXT PRIMARY KEY,
+  title TEXT,
+  author_id TEXT,
+  category TEXT,
+  reactions INTEGER DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  raw_data JSONB
+);
+
+CREATE TABLE IF NOT EXISTS public.items (
+  id TEXT PRIMARY KEY,
+  title TEXT,
+  seller_id TEXT,
+  price NUMERIC,
+  status TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  raw_data JSONB
+);
+
+CREATE TABLE IF NOT EXISTS public.community_pulse (
+  id TEXT PRIMARY KEY,
+  title TEXT,
+  category TEXT,
+  supporters_count INTEGER DEFAULT 0,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  raw_data JSONB
+);
+
 -- Remove the previous wide-open policies (USING (true) / WITH CHECK (true)) that let anyone with the
 -- public anon key read, overwrite and delete every row.
 DROP POLICY IF EXISTS "Allow public select on tables" ON public.users;
