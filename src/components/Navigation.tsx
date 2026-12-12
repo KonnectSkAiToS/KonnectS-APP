@@ -259,11 +259,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         </div>
       </nav>
 
-      {/* Floating Emergency SOS Long-Press Safety Control (Positioned cleanly above right-side floating controls) */}
-      <div className="fixed bottom-[220px] right-6 z-40 select-none lg:hidden">
-        {renderSosButton('!px-3 !py-2 shadow-lg')}
-      </div>
-
       <nav role="navigation" aria-label="Main navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface/95 pb-safe backdrop-blur-xl lg:hidden">
         <div className="relative mx-auto flex h-[4.5rem] md:h-20 max-w-xl md:max-w-2xl items-center px-2">
           <div className="absolute -top-3.5 right-3">

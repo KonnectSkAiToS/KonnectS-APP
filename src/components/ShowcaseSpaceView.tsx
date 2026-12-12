@@ -84,7 +84,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
   const [mediaUrlInput, setMediaUrlInput] = useState('');
   const [beforeImgInput, setBeforeImgInput] = useState('');
   const [afterImgInput, setAfterImgInput] = useState('');
-  const [locationInput, setLocationInput] = useState(profile?.location?.address || 'London • Shoreditch E1');
+  const [locationInput, setLocationInput] = useState(profile?.neighborhood?.name || profile?.location?.address || '');
   const [tagsInput, setTagsInput] = useState('#plumber, #leakrepair, #craftsman');
   const [toolsInput, setToolsInput] = useState('Rothenberger Cutter, MAPP Torch');
   const [projectCostInput, setProjectCostInput] = useState('£160');
@@ -733,9 +733,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 Craft & Community Hub
               </span>
               <span aria-hidden="true">·</span>
-              <span>London E1</span>
-              <span aria-hidden="true">·</span>
-              <span>Shoreditch</span>
+              <span>{profile?.neighborhood?.name || 'Your area'}</span>
             </div>
             <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white mt-1">
               Showcase Space
