@@ -153,10 +153,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   return (
     <>
-      {/* Floating Emergency SOS Long-Press Safety Control (Positioned cleanly above right-side floating controls) */}
-      <div className="fixed bottom-[220px] right-6 z-40 select-none lg:hidden">
-        {sosButton}
-      </div>
 
       {/* Laptop footer navigation (lg and up): nav + logo in the footer bar */}
       <nav className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">

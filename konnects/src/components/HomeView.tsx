@@ -2344,102 +2344,14 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
               </div>
 
               <div className="px-2.5 py-1 bg-amber-500/10 text-amber-500 border border-amber-500/20 rounded-xl text-[9px] font-black uppercase tracking-wider">
-                👑 Shoreditch
+                👑 {profile?.neighborhood?.name || 'Your area'}
               </div>
             </div>
 
-            {/* Interactive Leaderboard List */}
-            <div className="space-y-2.5">
-              {[
-                { rank: 1, name: 'Arthur Pendelton', count: 48, badge: 'Civic Champion 👑', color: 'bg-amber-550 text-white border-amber-300' },
-                { rank: 2, name: 'Sarah Jenkins', count: 41, badge: 'Eco Advocate 🍃', color: 'bg-slate-400 text-white border-slate-300' },
-                { rank: 3, name: 'James McOwen', count: 35, badge: 'Local Hero 🛡️', color: 'bg-amber-700 text-white border-amber-800' },
-                { rank: 4, name: 'Meera Patel', count: 29, badge: 'Support Angel 💖', color: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border-indigo-200/40' },
-                { rank: 5, name: profile?.username || 'You (Rising Star)', count: localStorage.getItem('user_local_assists_count') ? Number(localStorage.getItem('user_local_assists_count')) : 16, badge: 'Rising Star 🌱', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-250/30' }
-              ].sort((a, b) => b.count - a.count).map((hero, idx) => {
-                const isCurrentUser = hero.name === (profile?.username || 'You (Rising Star)');
-                return (
-                  <div 
-                    key={hero.name}
-                    className={`p-3.5 rounded-2xl border transition-all flex items-center justify-between ${
-                      isCurrentUser 
-                        ? 'bg-emerald-500/5 border-emerald-500/30 ring-2 ring-emerald-500/10 scale-[1.01]' 
-                        : 'bg-white dark:bg-slate-905 border-slate-100 dark:border-slate-850 hover:bg-slate-50/50 dark:hover:bg-slate-850/50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      {/* Rank Indicator Badge */}
-                      <span className={`w-6 h-6 rounded-xl flex items-center justify-center font-mono font-black text-[10px] border ${
-                        idx === 0 ? 'bg-amber-400 border-amber-500 text-slate-950 shadow-xs' :
-                        idx === 1 ? 'bg-slate-205 border-slate-300 text-slate-800 dark:text-white' :
-                        idx === 2 ? 'bg-amber-700 border-amber-800 text-white' :
-                        'bg-slate-50 dark:bg-slate-950 border-slate-200/40 text-slate-500'
-                      }`}>
-                        {idx + 1}
-                      </span>
-
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-xs text-slate-850 dark:text-white">
-                            {isCurrentUser ? (profile?.username || 'You (Rising Star)') : (profile?.username ? hero.name : `Contributor #${hero.rank}`)}
-                          </span>
-                          {isCurrentUser && (
-                            <span className="px-1.5 py-0.2 bg-emerald-500 text-white text-[7.5px] font-black uppercase rounded">
-                              YOU
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[9px] text-slate-400 uppercase font-black tracking-wider block mt-0.5">
-                          Badge: <span className="text-indigo-600 dark:text-indigo-400 font-extrabold">{hero.badge}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-right">
-                        <span className="text-xs font-mono font-black text-slate-900 dark:text-white">
-                          {hero.count}
-                        </span>
-                        <span className="text-[8px] text-slate-400 font-extrabold uppercase tracking-wide block">
-                          Assists Resolved
-                        </span>
-                      </div>
-                      
-                      {isCurrentUser && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!requireAccount()) return;
-                            haptics.heavy();
-                            const current = localStorage.getItem('user_local_assists_count') ? Number(localStorage.getItem('user_local_assists_count')) : 16;
-                            const newVal = current + 1;
-                            localStorage.setItem('user_local_assists_count', String(newVal));
-                            
-                            // Trigger rewards points increase too
-                            if (profile?.uid) {
-                              try {
-                                const userRef = doc(db, 'users', profile.uid);
-                                updateDoc(userRef, {
-                                  rewardsPoints: (profile.rewardsPoints || 0) + 15,
-                                  carbonSavingsKg: (profile.carbonSavingsKg || 0) + 1.2
-                                });
-                              } catch (e) {}
-                            }
-
-                            // Trigger parent level update
-                            window.dispatchEvent(new CustomEvent('supabase-sync-updated'));
-                            alert("Excellent job! You successfully resolved a neighbor's local support request in Shoreditch! +1 Assist, +15 Rewards, +1.2kg Carbon savings logged.");
-                          }}
-                          className="p-1.5 bg-emerald-500 text-white border-none rounded-xl cursor-pointer hover:bg-emerald-600 active:scale-90 transition-all"
-                          title="Report Local Support Assist Done"
-                        >
-                          <Plus size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            {/* Leaderboard: real assists only — no invented people or counts */}
+            <div className="p-4 rounded-2xl border border-slate-100 dark:border-slate-850 bg-white dark:bg-slate-900/40 text-center">
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">No assists yet — help a neighbor to appear here.</p>
+              <p className="text-[10px] text-slate-400 font-bold mt-1">Real community assists will be listed here as they happen.</p>
             </div>
 
             {/* Quick Informational Pledge banner */}
@@ -2616,42 +2528,10 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                </button>
             </div>
 
-            {/* Leaderboard Ranking List with Badges */}
-            <div className="space-y-3 pt-1">
-               {[
-                  { rank: 1, name: "Kaito Sen (You)", assists: 48, badge: "Civic Archon 🛡️", color: "from-amber-500 to-indigo-600 text-white bg-gradient-to-r shadow-md shadow-amber-500/10" },
-                  { rank: 2, name: "Elara Vance", assists: 41, badge: "Ecosystem Star 🌟", color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/45 dark:text-emerald-400" },
-                  { rank: 3, name: "Marcus Brody", assists: 34, badge: "Rescue Guard 🏅", color: "bg-sky-50 text-sky-700 dark:bg-sky-950/45 dark:text-sky-400" },
-                  { rank: 4, name: "Suri Jenkins", assists: 26, badge: "Super Neighbor 🤝", color: "bg-rose-50 text-rose-700 dark:bg-rose-950/45 dark:text-rose-450" },
-                  { rank: 5, name: "Aria Patel", assists: 19, badge: "Local Samaritan ❤️", color: "bg-purple-50 text-purple-700 dark:bg-purple-950/45 dark:text-purple-400" }
-               ].map((hero) => (
-                  <motion.div 
-                     key={hero.rank} 
-                     whileHover={{ scale: 1.018, y: -2 }}
-                     whileTap={{ scale: 0.985 }}
-                     className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-slate-900/40 rounded-2xl hover:bg-slate-100/60 dark:hover:bg-slate-900/80 transition-all border border-slate-50 dark:border-slate-900 flex-row cursor-pointer"
-                  >
-                     <div className="flex items-center gap-3">
-                        {/* Circle Badge with Rank */}
-                        <div className={`w-6 h-6 rounded-full flex items-center justify-center font-black text-xs ${
-                           hero.rank === 1 ? 'bg-amber-400 text-slate-900' :
-                           hero.rank === 2 ? 'bg-slate-350 text-slate-800' :
-                           hero.rank === 3 ? 'bg-amber-600/30 text-amber-800' : 'bg-slate-150 text-slate-600 dark:bg-slate-800 dark:text-slate-100'
-                        }`}>
-                           #{hero.rank}
-                        </div>
-                        <div>
-                           <span className="text-[11.5px] font-extrabold text-slate-800 dark:text-slate-200 block">{hero.name}</span>
-                           <span className="text-[9px] text-[#94a3b8] dark:text-slate-500 font-bold uppercase tracking-wider">{hero.assists} civic handshakes completed</span>
-                        </div>
-                     </div>
-                     
-                     {/* Badge Container */}
-                     <span className={`text-[8.5px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${hero.color}`}>
-                        {hero.badge}
-                     </span>
-                  </motion.div>
-               ))}
+            {/* Leaderboard: real assists only — no invented people or counts */}
+            <div className="p-4 rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 text-center">
+               <p className="text-xs font-bold text-slate-600 dark:text-slate-300">No assists yet — help a neighbor to appear here.</p>
+               <p className="text-[10px] text-slate-400 font-bold mt-1">Real community assists will be listed here as they happen.</p>
             </div>
 
             {/* Quick action: Claim/Volunteer helper */}
@@ -2665,19 +2545,19 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                        detail: {
                          id: 'volunteer-' + Date.now(),
                          type: 'service',
-                         title: '💝 Registered Active Helper',
-                         message: 'Thank you! You are officially registered to assist in the upcoming Shoreditch Churchyard Cleanliness drive.',
+                         title: '💝 Helper registration coming soon',
+                         message: 'Helper registration opens soon — browse the community board to find requests near you.',
                          timestamp: new Date().toLocaleTimeString(),
                          isRead: false
                        }
                      });
                      window.dispatchEvent(notificationEvent);
-                     alert("Excellent! You are verified to assist the next request near you. You have been awarded +5 Karma Points!");
+                     alert("Helper registration opens soon. For now, browse the community board above and reply to a request near you.");
                   }}
                   className="w-full py-3 bg-[#111827] dark:bg-indigo-650 hover:bg-slate-850 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest border-none cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 shadow-md text-center"
                >
                   <Award size={14} />
-                  Volunteer for neighborly support (+5 Karma)
+                  Volunteer for neighborly support
                </button>
             </div>
           </div>
