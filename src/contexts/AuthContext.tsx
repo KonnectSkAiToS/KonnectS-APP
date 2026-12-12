@@ -8,7 +8,6 @@ import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmail
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
 import { resolveLoginIdentifier, ensureLoginIndex } from '../lib/loginIndex';
 import { ensurePublicProfile } from '../lib/publicProfile';
@@ -115,101 +114,6 @@ export const MOCK_PROFILES_MAP: Record<string, any> = {
   }
 };
 
-// Helper to push user changes to Supabase (own profile only; sensitive fields are never mirrored)
-const SENSITIVE_PROFILE_KEYS = ['documents', 'verificationPhoto', 'dateOfBirth', 'mobileNumber'];
-
-export async function syncProfileToSupabase(profileData: UserProfile) {
-  if (!isSupabaseConfigured() || !supabase) return;
-  if (!profileData?.uid || profileData.uid === 'guest-user') return;
-  try {
-    const safeData: Record<string, any> = { ...profileData };
-    for (const key of SENSITIVE_PROFILE_KEYS) delete safeData[key];
-
-    // created_at is intentionally not sent: it keeps its original database default on upsert.
-    const { error: upsertErr } = await supabase.from('users').upsert({
-      uid: profileData.uid,
-      email: profileData.email,
-      username: profileData.username || 'User',
-      rewards_points: Number(profileData.rewardsPoints || 0),
-      carbon_savings_kg: Number(profileData.carbonSavingsKg || 0),
-      is_worker: Boolean(profileData.isWorker),
-      raw_data: safeData
-    } as any);
-
-    if (upsertErr) {
-      console.warn('[Dual DB Sync] Supabase profile sync error:', upsertErr.message);
-    }
-  } catch (error) {
-    console.warn('[Dual DB Sync] Supabase profile Sync exception:', error);
-  }
-}
-
-// Local cache migration utility helper
-export async function migrateLocalCacheToSupabase(uid: string) {
-  if (!isSupabaseConfigured() || !supabase) return;
-  const migrationDoneKey = `supabase_cache_migration_done_${uid}`;
-  if (localStorage.getItem(migrationDoneKey) === 'true') return;
-
-  console.log('[Migration System] First-time login detected. Migrating local cache to Supabase PostgreSQL...');
-  let hadError = false;
-  
-  try {
-    // 1. Assists & Rewards Points migration
-    const assistCount = Number(localStorage.getItem('user_local_assists_count') || '16');
-    const savedLaborCredits = Number(localStorage.getItem('saved_labor_credits') || '0');
-    
-    // 2. Scheduled Rides migration
-    const localRidesRaw = localStorage.getItem('konnects_scheduled_rides');
-    if (localRidesRaw) {
-      const localRides = JSON.parse(localRidesRaw);
-      if (Array.isArray(localRides) && localRides.length > 0) {
-        for (const ride of localRides) {
-          const { error } = await supabase.from('bookings').upsert({
-            id: ride.id || `ride-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            service_type: 'ride-share',
-            customer_id: uid,
-            status: ride.status || 'scheduled',
-            price: Number(ride.price || 15.00),
-            created_at: ride.createdAt || new Date().toISOString(),
-            raw_data: ride
-          } as any);
-          if (error) { hadError = true; console.warn('[Migration Warning] Sync scheduled ride failure:', error.message); }
-        }
-      }
-    }
-
-    // 3. Local task/service bookings cache migration
-    const localTasksRaw = localStorage.getItem(`konnects_pending_tasks_cache_${uid}`);
-    if (localTasksRaw) {
-      const localTasks = JSON.parse(localTasksRaw);
-      if (Array.isArray(localTasks) && localTasks.length > 0) {
-        for (const task of localTasks) {
-          const { error } = await supabase.from('bookings').upsert({
-            id: task.id || `service-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            service_type: task.serviceType || 'verified-service',
-            customer_id: uid,
-            status: task.status || 'pending',
-            price: Number(task.price || 25.0),
-            created_at: task.createdAt || new Date().toISOString(),
-            raw_data: task
-          } as any);
-          if (error) { hadError = true; console.warn('[Migration Warning] Sync task booking failure:', error.message); }
-        }
-      }
-    }
-
-    // Finished. Only remember completion if nothing failed, so a failed run is retried next time.
-    if (!hadError) {
-      localStorage.setItem(migrationDoneKey, 'true');
-      console.log('[Migration System] Hybrid database cache migration completed.');
-    } else {
-      console.warn('[Migration System] Some records failed to migrate; will retry on next sign-in.');
-    }
-  } catch (err) {
-    console.warn('[Migration System] Error in cache migration routine:', err);
-  }
-}
-
 const DEFAULT_GUEST_PROFILE: UserProfile = {
   uid: 'guest-user',
   email: 'guest@konnects.dev',
@@ -301,20 +205,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (user && !user.isAnonymous) {
       setAuthEntryMode(null);
       setSignInPromptOpen(false);
-    }
-  }, [user]);
-
-  // Sync profile details to Supabase upon any local update or change
-  useEffect(() => {
-    if (profile) {
-      syncProfileToSupabase(profile);
-    }
-  }, [profile]);
-
-  // Automatic cache migration (Supabase authenticates with the Firebase ID token; no second password)
-  useEffect(() => {
-    if (user && !user.isAnonymous) {
-      migrateLocalCacheToSupabase(user.uid);
     }
   }, [user]);
 

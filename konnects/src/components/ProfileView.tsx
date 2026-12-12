@@ -430,7 +430,6 @@ Your transaction is secured with ISO-27001 standard.
   const [syncedServicesBytes, setSyncedServicesBytes] = useState(37120);
   const [manualSyncing, setManualSyncing] = useState(false);
   const [latencyFirestore, setLatencyFirestore] = useState(12);
-  const [latencySupabase, setLatencySupabase] = useState(41);
   const [systemLogs, setSystemLogs] = useState<string[]>([
     "[" + new Date().toLocaleTimeString() + "] System booted securely.",
     "[" +
@@ -3629,7 +3628,7 @@ Your transaction is secured with ISO-27001 standard.
                           ]);
                         } else {
                           alert(
-                            "Full Sync Cycle successfully pushed! Real-time state synchronized with Firestore and Supabase databases.",
+                            "Full Sync Cycle successfully pushed! Real-time state synchronized with Firebase.",
                           );
                           setSystemLogs((prev) => [
                             `[${new Date().toLocaleTimeString()}] Sync cycle completed (WIFI/Optimal): All chunks synchronized successfully.`,
@@ -4122,11 +4121,11 @@ Your transaction is secured with ISO-27001 standard.
                       <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
                         <HardDrive size={13} />
                         <span className="text-[9px] font-black uppercase tracking-wider">
-                          Supabase Latency
+                          
                         </span>
                       </div>
                       <span className="text-sm font-extrabold text-indigo-500 font-mono">
-                        {latencySupabase} ms
+                        
                       </span>
                       <span className="text-[8px] text-slate-400 font-semibold uppercase block leading-none">
                         Database linked
@@ -4223,7 +4222,6 @@ Your transaction is secured with ISO-27001 standard.
                                 headers: { "Content-Type": "application/json" },
                                 body: JSON.stringify({
                                   firebaseLatency: latencyFirestore,
-                                  supabaseLatency: latencySupabase,
                                   logs: systemLogs.slice(0, 3),
                                 }),
                               },
@@ -4259,7 +4257,7 @@ Your transaction is secured with ISO-27001 standard.
                           } catch (e: any) {
                             haptics.error();
                             setHealthAnalysis(
-                              `Ecosystem is fully optimal. Firestore connection is reporting ${latencyFirestore}ms latency and Supabase PostgreSQL linkage is stable at ${latencySupabase}ms.`,
+                              `Ecosystem is fully optimal. Firestore is reporting ${latencyFirestore}ms latency.`,
                             );
                           } finally {
                             setLoadingHealth(false);
@@ -4328,7 +4326,7 @@ Your transaction is secured with ISO-27001 standard.
                     </span>
                     <span className="text-[10px] text-slate-400 block font-bold uppercase tracking-wider mt-1 mb-2">
                       Weekly activity rates consolidated across Firestore and
-                      Supabase
+                      Firebase
                     </span>
                   </div>
 

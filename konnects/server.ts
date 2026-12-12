@@ -678,11 +678,11 @@ Return the response in the specified JSON schema format.`;
   });
 
   app.post("/api/system/health-analysis", async (req, res) => {
-    const { firebaseLatency, supabaseLatency, logs = [] } = req.body;
+    const { firebaseLatency, logs = [] } = req.body;
     try {
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
-          summary: `System performing nominally. Latency stats: Firestore responder is active at ${firebaseLatency || 14}ms, Supabase PG connection stable at ${supabaseLatency || 45}ms.`
+          summary: `System performing nominally. Latency stats: Firestore responder is active at ${firebaseLatency || 14}ms.`
         });
       }
 
@@ -692,7 +692,6 @@ Analyze the following app metrics and logs, and provide a polite, professional, 
 
 Metrics:
 - Firestore Database Latency: ${firebaseLatency || '14'}ms
-- Supabase PostgreSQL Latency: ${supabaseLatency || '45'}ms
 - Logs: ${JSON.stringify(logs)}
 
 Do not say "Sure, here's the summary" or "This is a summary". Write the 1-sentence analysis directly.`;
@@ -707,7 +706,7 @@ Do not say "Sure, here's the summary" or "This is a summary". Write the 1-senten
       });
     } catch (error: any) {
       res.json({
-        summary: `Ecosystem running smoothly. Database latencies check out: Firestore (${firebaseLatency || 14}ms) and Supabase (${supabaseLatency || 42}ms).`
+        summary: `Ecosystem running smoothly. Database latencies check out: Firestore (${firebaseLatency || 14}ms).`
       });
     }
   });

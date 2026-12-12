@@ -1,6 +1,6 @@
 /**
  * Background Sync Manager
- * Monitors connectivity and reconciles IndexedDB queued actions with Firebase / Supabase.
+ * Monitors connectivity and reconciles IndexedDB queued actions with Firebase.
  */
 
 import { db } from '../lib/firebase';
@@ -56,7 +56,7 @@ export async function processBackgroundSyncQueue() {
       const { id, store, type, payload } = action;
       try {
         if (type === 'create' || type === 'update') {
-          // Put the item in firestore (which will trigger real-time dbSyncService to Supabase)
+          // Put the item in firestore (which will trigger Firestore listener)
           const collectionRef = collection(db, store);
           let docRef;
           

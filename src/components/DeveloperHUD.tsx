@@ -11,7 +11,7 @@ export function DeveloperHUD() {
   const [stats, setStats] = useState(() => devHudTracker.getStats());
   const [showDriftModal, setShowDriftModal] = useState(false);
   const [showSyncOverlay, setShowSyncOverlay] = useState(false);
-  const [selectedResolutions, setSelectedResolutions] = useState<Record<string, 'firebase' | 'supabase'>>({});
+  const [selectedResolutions, setSelectedResolutions] = useState<Record<string, 'firebase' | 'firebase'>>({});
   const [isResolving, setIsResolving] = useState(false);
   const [isSyncingEngine, setIsSyncingEngine] = useState(false);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -66,7 +66,7 @@ export function DeveloperHUD() {
       name: 'User Primary Residence',
       field: 'locationAddress',
       firebase: 'Penthouse Apartment, Mayfair, London',
-      supabase: 'Mayfair Towers Flat 12A, London',
+      firestore:'Mayfair Towers Flat 12A, London',
       timestamp: 'Just now (within 5s drift)'
     },
     {
@@ -74,7 +74,7 @@ export function DeveloperHUD() {
       name: 'Rideshare Fare Transaction #1092',
       field: 'calculatedFareEth',
       firebase: '0.015 ETH (£28.50)',
-      supabase: '0.012 ETH (£22.80)',
+      firestore:'0.012 ETH (£22.80)',
       timestamp: '2 mins ago (network lag)'
     },
     {
@@ -82,7 +82,7 @@ export function DeveloperHUD() {
       name: 'Provider Capability Tags',
       field: 'skills',
       firebase: '["Plumbing", "HMRC Tax Consulting"]',
-      supabase: '["Plumbing", "Private Medical Support"]',
+      firestore:'["Plumbing", "Private Medical Support"]',
       timestamp: '10 mins ago (concurrent update)'
     }
   ];
@@ -142,7 +142,7 @@ export function DeveloperHUD() {
       haptics.success();
       window.dispatchEvent(new Event('offline-queue-updated'));
       devHudTracker.increment('writes', itemsSynced);
-      alert(`Force Sync Completed! Successfully reconciled ${itemsSynced} offline database writes with Supabase & Firestore.`);
+      alert(`Force Sync Completed! Successfully reconciled ${itemsSynced} offline database writes with Firebase.`);
     }, 1500);
   };
 
@@ -337,9 +337,9 @@ export function DeveloperHUD() {
         {/* TAB 1: METRICS */}
         {activeTab === 'metrics' && (
           <div className="space-y-2">
-            {/* Hybrid Operations Block */}
+            {/* Firebase Operations Block */}
             <div className="space-y-1">
-              <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block font-sans">Hybrid DB Engine Ops</div>
+              <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest block font-sans">Firebase DB Engine Ops</div>
               <div className="flex justify-between items-center text-[11px]">
                 <span className="flex items-center gap-1"><Database size={10} className="text-emerald-400" /> Reads:</span>
                 <span className="font-semibold text-emerald-400">{stats.dbOps.reads}</span>
@@ -506,7 +506,7 @@ export function DeveloperHUD() {
                 {/* 3. Sync Reconciler */}
                 <div className="space-y-0.5">
                   <div className="flex justify-between text-[8px] text-slate-300 font-bold">
-                    <span>Dual-DB Sync Reconciler</span>
+                    <span>Firebase Sync Reconciler</span>
                     <span className="font-mono text-slate-400">6.2% CPU | 4.1MB</span>
                   </div>
                   <div className="w-full bg-slate-800 h-1 rounded-full overflow-hidden">
@@ -675,7 +675,7 @@ export function DeveloperHUD() {
                   </div>
                   <div>
                     <h3 className="text-sm font-black uppercase tracking-wider">Database Drift Detected</h3>
-                    <p className="text-[10px] text-slate-400 font-sans">Hybrid Firebase/Supabase Sync conflict resolver engine</p>
+                    <p className="text-[10px] text-slate-400 font-sans">Firebase Firebase Sync conflict resolver engine</p>
                   </div>
                 </div>
                 <button
@@ -688,7 +688,7 @@ export function DeveloperHUD() {
 
               <div className="space-y-4">
                 <p className="text-[11px] text-slate-300 leading-relaxed font-sans font-medium">
-                  The real-time sync channel detected inconsistencies between Firestore and Supabase schemas. 
+                  The real-time sync channel detected inconsistencies between Firestore and Firestore schemas. 
                   Please examine each schema drift item below and choose the precise Source of Truth.
                 </p>
 
@@ -726,22 +726,22 @@ export function DeveloperHUD() {
                             )}
                           </button>
 
-                          {/* Supabase option */}
+                          {/* Firestore option */}
                           <button
                             type="button"
                             onClick={() => {
                               haptics.light();
-                              setSelectedResolutions(prev => ({ ...prev, [item.id]: 'supabase' }));
+                              setSelectedResolutions(prev => ({ ...prev, [item.id]: 'firebase' }));
                             }}
                             className={`p-3 rounded-xl border flex flex-col items-start gap-1 cursor-pointer text-left transition-all relative ${
-                              chosen === 'supabase'
+                              chosen === 'firebase'
                                 ? 'bg-emerald-950/25 border-emerald-500 text-white'
                                 : 'bg-slate-900 border-slate-800 text-slate-500 hover:bg-slate-850'
                             }`}
                           >
-                            <span className="text-[8px] font-black uppercase tracking-wider font-sans">⚡ Supabase (PostgreSQL)</span>
-                            <span className="text-[10px] font-bold break-all leading-snug">{item.supabase}</span>
-                            {chosen === 'supabase' && (
+                            <span className="text-[8px] font-black uppercase tracking-wider font-sans">⚡ Firestore</span>
+                            <span className="text-[10px] font-bold break-all leading-snug">{item.firestore}</span>
+                            {chosen === 'firebase' && (
                               <span className="absolute top-2 right-2 w-1.5 h-1.5 bg-emerald-500 rounded-full" />
                             )}
                           </button>
@@ -796,7 +796,7 @@ export function DeveloperHUD() {
                   </div>
                   <div>
                     <h3 className="text-sm font-black uppercase tracking-widest">Offline-to-Online Reconciliation Manager</h3>
-                    <p className="text-[10px] text-slate-450 font-sans font-semibold">Dual-Database Sync Reconciliation & Offline Queue Inspector</p>
+                    <p className="text-[10px] text-slate-450 font-sans font-semibold">Firebase Sync Reconciliation & Offline Queue Inspector</p>
                   </div>
                 </div>
                 <button

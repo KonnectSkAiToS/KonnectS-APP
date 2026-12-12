@@ -688,7 +688,7 @@ export function GlobalVoiceCommand() {
                     setTranscript("Check my sync status");
                     setIsListening(true);
                     setTimeout(() => {
-                      const statusMsg = "Reconciliation complete. Supabase and Firestore queues are fully aligned with 0 pending writes.";
+                      const statusMsg = "Reconciliation complete. Firebase offline queue are fully aligned with 0 pending writes.";
                       setRecognizedAction("✓ Sync Status Checked");
                       speakGuidance(statusMsg);
                       window.dispatchEvent(new CustomEvent('urbanNet_new_notification', {

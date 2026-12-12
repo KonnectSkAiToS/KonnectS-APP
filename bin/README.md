@@ -29,7 +29,7 @@ bin/<path>` — but only after confirming the live app still builds without it.
   `support-portal/dist`).
 - `.github/`, `firebase.json`, `firestore.rules`, `firestore.support.rules`,
   `firebase-applet-config.json`, `package.json`, `vite.config.ts`,
-  `tsconfig.json`, root `index.html`, `server/` + `server.ts`, `supabase/`,
+  `tsconfig.json`, root `index.html`, `server/` + `server.ts`,
   `tests/`, `docs/`, `public/assets/`, `src/vite-env.d.ts` (Vite client
   types — global, never imported by name) — all live.
 - Test files for live code (`src/features/admin/adminLogic.test.ts`,

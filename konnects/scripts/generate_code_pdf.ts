@@ -106,7 +106,6 @@ function getFiles(): FileEntry[] {
         "src/services/batteryManager.ts",
         "src/lib/firebase.ts",
         "src/lib/sheetsService.ts",
-        "src/lib/supabase.ts",
         "src/tests/dbSyncService.test.ts",
       ],
     },

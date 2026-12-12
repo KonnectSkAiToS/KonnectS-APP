@@ -2,11 +2,9 @@
 
 ## Deploy checklist (these are NOT applied by merging the code)
 1. **Firestore rules**: `firebase deploy --only firestore:rules` (then test with the Firebase emulator / Rules Playground).
-2. **Supabase**: enable *Authentication > Third-Party Auth > Firebase* (project `konnects-2f4a5`), then run
-   `supabase/migrations/20261030000000_lock_down_rls.sql`. Delete the old `dualSecurePass_@@…` Supabase auth users.
-3. **Server**: deploy with `NODE_ENV=production`. Never set `ALLOW_UNAUTHENTICATED_API` in production.
+2. **Server**: deploy with `NODE_ENV=production`. Never set `ALLOW_UNAUTHENTICATED_API` in production.
 4. **Admins**: grant `admin: true` as a Firebase custom claim to admin accounts (AdminDashboard, verification approvals).
-5. **Rotate** any Supabase anon key / Gemini key that was ever used with the old open setup if you think it leaked.
+
 
 ## What changed
 - Rules also cover the new `hubs` and `volunteer_hours` collections (previously unprotected/denied) and the new `public_profiles` directory.
@@ -19,7 +17,6 @@
   dispute endpoint validates inputs, the server owns ticket id and money maths, results are advisory, keyword fallback capped at 50%;
   health-analysis no longer reports "all good" on failure; internal error details no longer leak; security headers.
 - `src/lib/apiAuth.ts` (+ `main.tsx`): attaches the ID token to `/api/*` calls.
-- Supabase: no more deterministic per-user password (uses Firebase ID token); owner-scoped RLS (SQL script + migration).
 - `dbSyncService.ts`: syncs only the signed-in user's own docs; fixed `Raw_data` typo that broke bookings migration; transient errors
   no longer disable a table for the whole session; failures are logged as failed (not "simulated"); sensitive fields not mirrored.
 - `AuthContext.tsx`: fixed returning Google sign-in failing on `loginCount`; profile auto-create no longer fails on `undefined`;
