@@ -246,7 +246,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
         >
           <div className="relative shrink-0">
             <UserAvatar
-              avatarUrl={profile?.avatarUrl}
+              avatarUrl={profile?.avatarUrl || profile?.photoURL}
               firstName={profile?.firstName}
               lastName={profile?.lastName}
               fullName={displayName}

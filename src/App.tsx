@@ -21,6 +21,7 @@ import { WorkerView } from './components/WorkerView';
 import { GeminiAssistant } from './components/GeminiAssistant';
 import { ChatView } from './components/ChatView';
 import { GlobalVoiceCommand } from './components/GlobalVoiceCommand';
+import { QuickActionsFab } from './components/QuickActionsFab';
 import { DeveloperHUD } from './components/DeveloperHUD';
 import { ConflictResolutionModal } from './components/ConflictResolutionModal';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -417,7 +418,7 @@ function AppContent() {
           className="pb-24 lg:pb-28"
         >
           {isGuest && (
-            <div className="sticky top-14 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
+            <div className="sticky top-14 lg:top-0 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
               <p className="text-[11px] font-bold leading-tight">
                 You're browsing as a guest — sign in to buy, book, chat and more.
               </p>
@@ -511,18 +512,11 @@ function AppContent() {
         </div>
       )}
 
-      {/* Floating Report Issue Trigger */}
-      <div className="fixed right-4 bottom-[124px] lg:right-6 lg:bottom-40 z-[45]">
-        <motion.button
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
-          className="w-10 h-10 lg:w-12 lg:h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
-          title="Report an Issue"
-        >
-          <Bug size={20} />
-        </motion.button>
-      </div>
+      {/* Single floating action button: voice, AI, help, report */}
+      <QuickActionsFab
+        activeTab={activeTab}
+        onReport={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
+      />
 
       <ReportIssueModal isOpen={showReportModal} onClose={() => setShowReportModal(false)} activeTab={activeTab} />
 

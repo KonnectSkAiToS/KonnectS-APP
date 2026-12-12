@@ -316,7 +316,7 @@ export function WorkerReelsModule() {
       workerId: profile?.uid || 'worker_me',
       workerName: profile?.fullName || profile?.username || 'Pro Tradesperson',
       workerRole: profile?.workerType ? `${profile.workerType.toUpperCase()} Pro` : `${tradeCategory.toUpperCase()} Specialist`,
-      workerAvatar: profile?.avatarUrl || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop',
+      workerAvatar: (profile?.avatarUrl || profile?.photoURL),
       workerRating: profile?.rating || 4.96,
       workerBadge: profile?.verificationStatus === 'verified' ? 'Verified Trade Pro' : 'Gas Safe / Trade Certified',
       workerHourlyRate: profile?.hourlyRate || 55,

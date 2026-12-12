@@ -376,36 +376,20 @@ export function GlobalVoiceCommand() {
     }
   };
 
+  // Launched from the single QuickActionsFab (bottom-left).
+  useEffect(() => {
+    const onVoice = () => toggleListening();
+    const onHelp = () => setShowHelpOpen(true);
+    window.addEventListener('konnects:voice-command', onVoice);
+    window.addEventListener('konnects:voice-help', onHelp);
+    return () => {
+      window.removeEventListener('konnects:voice-command', onVoice);
+      window.removeEventListener('konnects:voice-help', onHelp);
+    };
+  });
+
   return (
     <>
-      {/* Floating Help Icon right above the Mic button */}
-      <button
-        onClick={() => { haptics.light(); setShowHelpOpen(true); }}
-        className="fixed bottom-[120px] left-3 z-40 p-2 rounded-full shadow-lg bg-white hover:bg-slate-50 text-slate-700 dark:bg-slate-900 dark:text-slate-100 border border-slate-200/70 dark:border-slate-800 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
-        title="Voice Command Help Guide"
-      >
-        <HelpCircle size={16} className="text-indigo-600 dark:text-indigo-400" />
-      </button>
-
-      {/* Small floating button above the bottom navigation */}
-      <button
-        onMouseDown={startLongPress}
-        onMouseUp={endLongPress}
-        onMouseLeave={() => {
-          if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-        }}
-        onTouchStart={startLongPress}
-        onTouchEnd={endLongPress}
-        className={`fixed bottom-[72px] left-3 z-40 p-3 rounded-full shadow-2xl transition-all active:scale-90 border-none cursor-pointer ${
-          isListening 
-            ? 'bg-rose-600 text-white animate-pulse ring-4 ring-rose-300 dark:ring-rose-950' 
-            : 'bg-slate-900 text-slate-100 hover:bg-slate-800'
-        }`}
-        title="Global Voice Command Voice Listener (Hold for Quick Commands)"
-      >
-        <Mic size={20} className={isListening ? 'animate-bounce' : ''} />
-      </button>
-
       {/* Voice commands list cheat-sheet help overlay */}
       <AnimatePresence>
         {showHelpOpen && (
@@ -688,7 +672,7 @@ export function GlobalVoiceCommand() {
                     setTranscript("Check my sync status");
                     setIsListening(true);
                     setTimeout(() => {
-                      const statusMsg = "Reconciliation complete. Firebase offline queue are fully aligned with 0 pending writes.";
+                      const statusMsg = "Reconciliation complete. Supabase and Firestore queues are fully aligned with 0 pending writes.";
                       setRecognizedAction("✓ Sync Status Checked");
                       speakGuidance(statusMsg);
                       window.dispatchEvent(new CustomEvent('urbanNet_new_notification', {

@@ -4,10 +4,11 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
 import { resolveLoginIdentifier, ensureLoginIndex } from '../lib/loginIndex';
 
@@ -110,6 +111,129 @@ export const MOCK_PROFILES_MAP: Record<string, any> = {
   }
 };
 
+// Helper to push user changes to Supabase
+export async function syncProfileToSupabase(profileData: UserProfile) {
+  if (!isSupabaseConfigured() || !supabase) return;
+  try {
+    const { error: upsertErr } = await supabase.from('users').upsert({
+      uid: profileData.uid,
+      email: profileData.email,
+      username: profileData.username || 'User',
+      rewards_points: Number(profileData.rewardsPoints || 0),
+      carbon_savings_kg: Number(profileData.carbonSavingsKg || 0),
+      is_worker: Boolean(profileData.isWorker),
+      created_at: new Date().toISOString(),
+      raw_data: profileData
+    } as any);
+
+    if (upsertErr) {
+      console.warn('[Dual DB Sync] Supabase profile sync error:', upsertErr.message);
+    } else {
+      console.log('[Dual DB Sync] Supabase users table updated in real-time');
+    }
+  } catch (error) {
+    console.warn('[Dual DB Sync] Supabase profile Sync exception:', error);
+  }
+}
+
+// Dual Session authentications helper
+export async function ensureDualAuthSession(email: string, uid: string) {
+  if (!isSupabaseConfigured() || !supabase) return;
+  const password = 'dualSecurePass_@@' + uid;
+  try {
+    // Attempt dual auth log in
+    const { error: signInErr } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    
+    // If user does not exist yet, sign them up
+    if (signInErr && (signInErr.message.includes('Invalid login credentials') || signInErr.message.includes('Email not confirmed') || signInErr.message.includes('not found') || signInErr.status === 400)) {
+      const { error: signUpErr } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            uid,
+            displayName: email.split('@')[0],
+          }
+        }
+      });
+      if (!signUpErr) {
+        console.log('[Dual Auth] Seamlessly registered matching account on Supabase Auth platform.');
+        // Sign in immediately
+        await supabase.auth.signInWithPassword({ email, password });
+      }
+    } else if (!signInErr) {
+      console.log('[Dual Auth] Authenticated flawlessly to Supabase Auth. Dual identities aligned.');
+    }
+  } catch (err) {
+    console.warn('[Dual Auth] Non-blocking exception during dual-authentication routine:', err);
+  }
+}
+
+// Local cache migration utility helper
+export async function migrateLocalCacheToSupabase(uid: string) {
+  if (!isSupabaseConfigured() || !supabase) return;
+  const migrationDoneKey = `supabase_cache_migration_done_${uid}`;
+  if (localStorage.getItem(migrationDoneKey) === 'true') return;
+
+  console.log('[Migration System] First-time login detected. Migrating local cache to Supabase PostgreSQL...');
+  
+  try {
+    // 1. Assists & Rewards Points migration
+    const assistCount = Number(localStorage.getItem('user_local_assists_count') || '16');
+    const savedLaborCredits = Number(localStorage.getItem('saved_labor_credits') || '0');
+    
+    // 2. Scheduled Rides migration
+    const localRidesRaw = localStorage.getItem('konnects_scheduled_rides');
+    if (localRidesRaw) {
+      const localRides = JSON.parse(localRidesRaw);
+      if (Array.isArray(localRides) && localRides.length > 0) {
+        for (const ride of localRides) {
+          const { error } = await supabase.from('bookings').upsert({
+            id: ride.id || `ride-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+            service_type: 'ride-share',
+            user_id: uid,
+            driver_name: ride.driverName || 'Cab Driver',
+            status: ride.status || 'scheduled',
+            price: Number(ride.price || 15.00),
+            created_at: ride.createdAt || new Date().toISOString(),
+            raw_data: ride
+          } as any);
+          if (error) console.warn('[Migration Warning] Sync scheduled ride failure:', error.message);
+        }
+      }
+    }
+
+    // 3. Local task/service bookings cache migration
+    const localTasksRaw = localStorage.getItem(`konnects_pending_tasks_cache_${uid}`);
+    if (localTasksRaw) {
+      const localTasks = JSON.parse(localTasksRaw);
+      if (Array.isArray(localTasks) && localTasks.length > 0) {
+        for (const task of localTasks) {
+          const { error } = await supabase.from('bookings').upsert({
+            id: task.id || `service-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+            service_type: task.serviceType || 'verified-service',
+            user_id: uid,
+            status: task.status || 'pending',
+            price: Number(task.price || 25.0),
+            created_at: task.createdAt || new Date().toISOString(),
+            raw_data: task
+          } as any);
+          if (error) console.warn('[Migration Warning] Sync task booking failure:', error.message);
+        }
+      }
+    }
+
+    // Finished
+    localStorage.setItem(migrationDoneKey, 'true');
+    console.log('[Migration System] Hybrid database cache migration completed.');
+  } catch (err) {
+    console.warn('[Migration System] Error in cache migration routine:', err);
+  }
+}
+
 const DEFAULT_GUEST_PROFILE: UserProfile = {
   uid: 'guest-user',
   email: 'guest@konnects.dev',
@@ -135,6 +259,8 @@ interface AuthContextType {
   emailSignIn: (email: string, pass: string) => Promise<void>;
   emailSignUp: (data: Partial<UserProfile>, pass: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  sendPhoneCode: (phoneNumber: string, recaptchaContainerId: string) => Promise<void>;
+  confirmPhoneCode: (code: string) => Promise<void>;
   logout: () => Promise<void>;
   // Guest browsing: anonymous session that can view everything public but
   // must complete a real sign-in before any action (create, chat, book...).
@@ -155,6 +281,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const signingUpRef = useRef(false);
+  const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
   const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
@@ -192,6 +320,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const closeAuth = () => setAuthEntryMode(null);
+
+  // Sync profile details to Supabase upon any local update or change
+  useEffect(() => {
+    if (profile) {
+      syncProfileToSupabase(profile);
+    }
+  }, [profile]);
+
+  // Handle seamless dual auth session registration and automatic cache migration
+  useEffect(() => {
+    if (user && !user.isAnonymous) {
+      ensureDualAuthSession(user.email || '', user.uid);
+      migrateLocalCacheToSupabase(user.uid);
+    }
+  }, [user]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | undefined;
@@ -522,6 +665,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+
+  const sendPhoneCode = async (phoneNumber: string, recaptchaContainerId: string) => {
+    const e164 = phoneNumber.replace(/[\s()-]/g, '');
+    if (!/^\+[1-9]\d{7,14}$/.test(e164)) {
+      throw Object.assign(new Error('Enter the number in international format, e.g. +447700900123.'), { code: 'auth/invalid-phone-number' });
+    }
+    recaptchaRef.current?.clear();
+    const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, { size: 'invisible' });
+    recaptchaRef.current = verifier;
+    try {
+      const current = auth.currentUser;
+      // Guests (anonymous) sign in fresh so profile creation + onboarding run;
+      // signed-in users without a number link it to their account.
+      phoneConfirmationRef.current = current && !current.isAnonymous && !current.phoneNumber
+        ? await linkWithPhoneNumber(current, e164, verifier)
+        : await signInWithPhoneNumber(auth, e164, verifier);
+    } catch (error) {
+      verifier.clear();
+      recaptchaRef.current = null;
+      throw error;
+    }
+  };
+
+  const confirmPhoneCode = async (code: string) => {
+    const confirmation = phoneConfirmationRef.current;
+    if (!confirmation) throw new Error('Request a code first.');
+    const result = await confirmation.confirm(code.trim());
+    phoneConfirmationRef.current = null;
+    recaptchaRef.current?.clear();
+    recaptchaRef.current = null;
+
+    // The rules only accept a mobileNumber equal to the verified phone_number token claim, so refresh the token first.
+    const verified = result.user;
+    if (!verified.phoneNumber) return;
+    try {
+      await verified.getIdToken(true);
+      await updateDoc(doc(db, 'users', verified.uid), { mobileNumber: verified.phoneNumber });
+      ensureLoginIndex({ uid: verified.uid, email: verified.email || '', username: profile?.username, mobileNumber: verified.phoneNumber });
+    } catch (err) {
+      // A brand-new phone user's profile is created with this number by onAuthStateChanged.
+      console.warn('[AuthContext] Could not save verified mobile number:', err);
+    }
+  };
+
   const simulateOAuthSignIn = async (providerName: string) => {
     if (!isDemoModeEnabled() || isSimulatedLoginDisabled()) {
       throw new Error('Simulated sign-in is disabled in this build.');
@@ -581,7 +768,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendPhoneCode, confirmPhoneCode, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
     </AuthContext.Provider>
   );

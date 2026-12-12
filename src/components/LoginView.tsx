@@ -491,7 +491,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <button type="button" onClick={() => setMode('forgot')} className="text-[10px] font-black text-brand uppercase tracking-widest hover:underline">Forgot password?</button>
                 <div className="flex flex-col items-end space-y-1">
                   <button type="button" onClick={() => setMode('find-account')} className="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:underline">Find account</button>
-                  <button type="button" onClick={() => setMode('verify-account')} className="text-[10px] font-black text-emerald-500 uppercase tracking-widest hover:underline">Sign in with SMS</button>
+                  <button type="button" onClick={() => setMode('verify-account')} className="text-[10px] font-black text-emerald-500 uppercase tracking-widest hover:underline">Sign in with mobile OTP</button>
                 </div>
               </div>
 
@@ -859,7 +859,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <button type="button" onClick={() => setMode('login')} className="p-2 bg-slate-50 rounded-xl">
                   <ArrowLeft size={18} />
                 </button>
-                <h1 className="text-xl font-black tracking-tight">Sign in with SMS</h1>
+                <h1 className="text-xl font-black tracking-tight">Sign in with mobile OTP</h1>
               </div>
 
               <div className="p-6 bg-emerald-50 rounded-3xl border border-emerald-100 space-y-4">
