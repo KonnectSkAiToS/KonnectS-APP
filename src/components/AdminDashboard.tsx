@@ -296,7 +296,7 @@ export function AdminDashboard() {
             <>
               <div className="text-slate-500">[12:01:05] SYSTEM: Initial security check - OK</div>
               <div className="text-slate-500">[12:01:22] SHEETS: OAuth context mapped to https://www.googleapis.com/auth/spreadsheets</div>
-              <div className="text-emerald-500">[12:02:18] DATABASE: Hybrid synchronization with Supabase synced profile tables successfully</div>
+              <div className="text-emerald-500">[12:02:18] DATABASE: Firebase Firestore synchronization synced profile tables successfully</div>
               <div className="text-slate-500">[12:03:00] OFFLINE: Local IndexedDB caches initialized for marketplace, services and sync queue</div>
             </>
           ) : (

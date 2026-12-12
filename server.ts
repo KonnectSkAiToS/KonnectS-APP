@@ -730,13 +730,12 @@ Return the response in the specified JSON schema format.`;
 
   app.post("/api/system/health-analysis", async (req: AuthedRequest, res) => {
     const firebaseLatency = toNumber(req.body?.firebaseLatency, NaN, 0, 600000);
-    const supabaseLatency = toNumber(req.body?.supabaseLatency, NaN, 0, 600000);
-    const logs = (Array.isArray(req.body?.logs) ? req.body.logs : []).slice(-50).map((l: any) => clip(typeof l === "string" ? l : JSON.stringify(l), 300));
+        const logs = (Array.isArray(req.body?.logs) ? req.body.logs : []).slice(-50).map((l: any) => clip(typeof l === "string" ? l : JSON.stringify(l), 300));
     const fmt = (n: number) => (Number.isFinite(n) ? `${n}ms` : "unknown");
     try {
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
-          summary: `AI analysis is not configured. Measured latency: Firestore ${fmt(firebaseLatency)}, Supabase ${fmt(supabaseLatency)}.`,
+          summary: `AI analysis is not configured. Measured latency: Firestore ${fmt(firebaseLatency)}.`,
           degraded: true
         });
       }
@@ -747,7 +746,6 @@ Analyze the following app metrics and logs, and provide a polite, professional, 
 
 Metrics:
 - Firestore Database Latency: ${fmt(firebaseLatency)}
-- Supabase PostgreSQL Latency: ${fmt(supabaseLatency)}
 - Logs: ${JSON.stringify(logs)}
 
 Do not say "Sure, here's the summary" or "This is a summary". Write the 1-sentence analysis directly.`;
@@ -758,13 +756,13 @@ Do not say "Sure, here's the summary" or "This is a summary". Write the 1-senten
       });
 
       res.json({
-        summary: response.text ? response.text.trim() : `Analysis returned no content. Measured latency: Firestore ${fmt(firebaseLatency)}, Supabase ${fmt(supabaseLatency)}.`
+        summary: response.text ? response.text.trim() : `Analysis returned no content. Measured latency: Firestore ${fmt(firebaseLatency)}.`
       });
     } catch (error: any) {
       console.error("Health analysis error:", error);
       // Be honest: report that analysis failed instead of claiming everything is fine.
       res.json({
-        summary: `Health analysis is temporarily unavailable. Measured latency: Firestore ${fmt(firebaseLatency)}, Supabase ${fmt(supabaseLatency)}.`,
+        summary: `Health analysis is temporarily unavailable. Measured latency: Firestore ${fmt(firebaseLatency)}.`,
         degraded: true
       });
     }

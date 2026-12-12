@@ -1,6 +1,6 @@
 {
   "name": "KonnectS",
-  "description": "UK's super app with a real-time twin Supabase + Firebase hybrid cloud storage bridge, AI diagnostics, marketplaces, rides, and local services.",
+  "description": "UK's super app with a real-time twin Firebase Auth and Firestore backend, AI diagnostics, marketplaces, rides, and local services.",
   "requestFramePermissions": [
     "camera",
     "microphone",
