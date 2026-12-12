@@ -3,8 +3,7 @@
 ## Deploy checklist (these are NOT applied by merging the code)
 1. **Firestore rules**: `firebase deploy --only firestore:rules` (then test with the Firebase emulator / Rules Playground).
 2. **Server**: deploy with `NODE_ENV=production`. Never set `ALLOW_UNAUTHENTICATED_API` in production.
-4. **Admins**: grant `admin: true` as a Firebase custom claim to admin accounts (AdminDashboard, verification approvals).
-
+3. **Admins**: grant `admin: true` as a Firebase custom claim to admin accounts (AdminDashboard, verification approvals).
 
 ## What changed
 - Rules also cover the new `hubs` and `volunteer_hours` collections (previously unprotected/denied) and the new `public_profiles` directory.
@@ -17,11 +16,10 @@
   dispute endpoint validates inputs, the server owns ticket id and money maths, results are advisory, keyword fallback capped at 50%;
   health-analysis no longer reports "all good" on failure; internal error details no longer leak; security headers.
 - `src/lib/apiAuth.ts` (+ `main.tsx`): attaches the ID token to `/api/*` calls.
-- `dbSyncService.ts`: syncs only the signed-in user's own docs; fixed `Raw_data` typo that broke bookings migration; transient errors
-  no longer disable a table for the whole session; failures are logged as failed (not "simulated"); sensitive fields not mirrored.
+- `dbSyncService.ts`: Supabase mirroring removed; Firebase remains the app's data store with an IndexedDB offline queue.
 - `AuthContext.tsx`: fixed returning Google sign-in failing on `loginCount`; profile auto-create no longer fails on `undefined`;
   demo personas / simulated sign-in only in dev (random per-device credentials otherwise); wrong-password on a demo email no longer
-  shows "email already in use"; migration uses real column names and retries on failure; `created_at` no longer overwritten;
+  shows "email already in use"; 
   profile updates roll back when the write is rejected; logout clears cached personal data.
 - `LoginView.tsx`: plaintext password no longer stored in localStorage; fake "biometric" login removed; username/mobile lookup via `login_index`.
 - Dev-only "instant verify" buttons hidden outside dev builds; premium upgrade shows a real error instead of failing silently.
