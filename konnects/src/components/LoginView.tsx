@@ -462,8 +462,9 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         animate={{ opacity: 1, scale: 1 }}
         className="w-full max-w-md bg-white rounded-[40px] shadow-2xl shadow-slate-200/50 p-8 border border-white"
       >
-        <div className="flex justify-center mb-6">
-          <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="w-28 h-28 rounded-[28px] object-cover shadow-lg shadow-brand/20" />
+        <div className="flex flex-col items-center mb-6">
+          <img src="/assets/logo-emblem-v5.png" alt="KonnectS" width={128} height={128} className="w-32 h-32 rounded-[32px] bg-[#fdf9f6] object-contain shadow-lg shadow-brand/20" />
+          <p className="mt-3 text-base font-semibold italic tracking-tight text-[#5b21b6]">Third hand for you</p>
         </div>
 
         <AnimatePresence mode="wait">
