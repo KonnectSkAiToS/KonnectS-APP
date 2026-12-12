@@ -39,6 +39,7 @@ export async function saveOnboarding(
       name,
       radiusKm: choices.radiusKm,
     },
+    onboardingRole: 'community_member',
     hasCompletedOnboarding: true,
     updatedAt: serverTimestamp(),
   });
