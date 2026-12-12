@@ -178,27 +178,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     </button>
   );
 
-  const renderTabs = (variant: 'desktop' | 'mobile') => tabs.flatMap((tab, idx) => {
-    const logoButton = idx === 3 ? (
-      <button
-        key="footer-logo"
-        type="button"
-        onClick={() => { haptics.light(); setActiveTab('home'); }}
-        aria-label="KonnectS home"
-        className={variant === 'mobile'
-          ? "relative flex flex-1 flex-col items-center justify-center min-h-[44px] min-w-[44px] touch-manipulation bg-transparent border-0 cursor-pointer"
-          : "flex shrink-0 items-center gap-2 mx-1 bg-transparent border-0 cursor-pointer"}
-      >
-        <span className={variant === 'mobile'
-          ? "-mt-8 flex h-12 w-12 items-center justify-center rounded-full bg-[#fdf9f6] shadow-lg shadow-indigo-500/25 ring-4 ring-white dark:ring-surface overflow-hidden"
-          : "flex h-10 w-10 items-center justify-center rounded-full bg-[#fdf9f6] shadow-md shadow-indigo-500/25 ring-2 ring-indigo-100 overflow-hidden"}>
-          <img src="/assets/logo-emblem-v5.png" alt="KonnectS" className="h-full w-full object-contain" />
-        </span>
-        <span className={variant === 'mobile'
-          ? "text-[9.5px] font-black tracking-tight text-slate-500 dark:text-muted mt-0.5"
-          : "text-base font-black tracking-tight text-slate-900 dark:text-foreground"}>KonnectS</span>
-      </button>
-    ) : null;
+  const renderTabs = (variant: 'desktop' | 'mobile') => tabs.map((tab) => {
     const Icon = tab.icon;
     const isActive = activeTab === tab.id;
     const isDesktop = variant === 'desktop';
@@ -231,27 +211,38 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         )}
       </button>
     );
-    return logoButton ? [logoButton, tabButton] : [tabButton];
+    return tabButton;
   });
 
   return (
     <>
-      {/* Mobile/tablet top header (below lg): logo + SOS on every page */}
-      <header className="sticky top-0 z-40 lg:hidden border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 select-none">
-        <div className="flex h-14 items-center justify-between px-4">
+      {/* Top header: logo + KonnectS name on every page */}
+      <header className="sticky top-0 z-40 border-b border-emerald-100 bg-white/95 shadow-sm backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95 select-none">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
           <button
             type="button"
-            onClick={() => setActiveTab('home')}
+            onClick={() => {
+              haptics.light();
+              setActiveTab('home');
+            }}
             aria-label="KonnectS home"
-            className="flex items-center gap-2 border-0 bg-transparent p-0 text-left cursor-pointer"
+            className="flex items-center gap-2.5 border-0 bg-transparent p-0 text-left cursor-pointer"
           >
-            <span className="text-base font-black tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
+            <img
+              src="/assets/logo-emblem-v5.png"
+              alt=""
+              aria-hidden="true"
+              width={44}
+              height={44}
+              className="h-11 w-11 shrink-0 rounded-lg bg-[#fdf9f6] object-contain"
+            />
+            <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-foreground">KonnectS</span>
           </button>
-          <div className="shrink-0">{renderSosButton('!px-3 !py-2')}</div>
+          <div className="shrink-0 lg:hidden">{renderSosButton('!px-3 !py-2')}</div>
         </div>
       </header>
 
-      {/* Desktop footer navigation (lg and up): nav + logo in the footer bar */}
+      {/* Desktop footer navigation (lg and up) */}
       <nav aria-label="Main navigation" className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">
         <div className="pointer-events-auto flex h-16 items-center gap-1 rounded-full border border-emerald-100 bg-white/95 px-3 shadow-2xl shadow-slate-900/10 backdrop-blur-xl dark:border-border-subtle dark:bg-surface/95">
           {renderTabs('desktop')}
