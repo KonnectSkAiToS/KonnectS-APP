@@ -254,7 +254,7 @@ export function WorkspaceHub() {
         <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl -mr-20 -mt-20"></div>
         
         <div>
-          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-400">UrbanNet Power Suite</span>
+          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-400">KonnectS Power Suite</span>
           <h2 className="text-xl font-black tracking-tight text-white mt-1">Google Workspace Hub</h2>
           <p className="text-[11px] text-slate-350 leading-relaxed max-w-md font-medium mt-1">
             Seamless administration powered by 10+ Google Cloud Workspace APIs. Create spreadsheets, presentations, scheduled conferences, classroom lists, and tasks in real-time.

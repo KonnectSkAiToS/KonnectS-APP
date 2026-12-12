@@ -694,7 +694,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const simulateOAuthSignIn = async (providerName: string) => {
-    if (isSimulatedLoginDisabled()) {
+    if (!isDemoModeEnabled() || isSimulatedLoginDisabled()) {
       throw new Error('Simulated sign-in is disabled in this build.');
     }
     // Unique random credentials per device: there is no shared, guessable "tester" password.

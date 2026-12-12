@@ -6,10 +6,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
-import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, Fingerprint, ScanFace, FileText, Info, Compass } from 'lucide-react';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
 import { resolveLoginIdentifier, lookupLoginIndex, mobileKey } from '../lib/loginIndex';
-import { db, firebaseConfig } from '../lib/firebase';
 import { PhoneVerification } from './PhoneVerification';
 import { haptics } from '../utils/haptics';
 
@@ -54,7 +52,7 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
 type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'verify-account';
 
 export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | 'login'; onClose?: () => void } = {}) {
-  const { signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode } = useAuth();
+  const { signIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode ?? 'gateway');
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
   // Leaving the sign-up flow starts it fresh next time.
@@ -66,12 +64,10 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
   const [error, setError] = useState<string | null>(null);
   const [foundAccounts, setFoundAccounts] = useState<any[]>([]);
 
-  // Custom added biometric & terms states
-  const [agreeTerms, setAgreeTerms] = useState(true);
-  const [agreeEmailContact, setAgreeEmailContact] = useState(true);
+  // Terms & consent states (unticked by default: consent must be an active choice)
+  const [agreeTerms, setAgreeTerms] = useState(false);
+  const [agreeEmailContact, setAgreeEmailContact] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
-  const [showBiometricModal, setShowBiometricModal] = useState(false);
-  const [biometricStatus, setBiometricStatus] = useState<'idle' | 'scanning' | 'success' | 'error'>('idle');
 
   // Form State
   const [formData, setFormData] = useState({
@@ -87,57 +83,9 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
   });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
+    const value = e.target.name === 'username' ? e.target.value.toLowerCase() : e.target.value;
+    setFormData(prev => ({ ...prev, [e.target.name]: value }));
     setError(null);
-  };
-
-  const handleBiometricAuth = async () => {
-    setError(null);
-    const isEnrolled = localStorage.getItem('biometricsEnabled') === 'true';
-    
-    if (!isEnrolled) {
-      setError("WebAuthn pairing credential not found on this device. Please log in normally and activate Biometric Authentication in your Profile Settings first.");
-      haptics.heavy();
-      return;
-    }
-
-    setShowBiometricModal(true);
-    setBiometricStatus('scanning');
-
-    // Try starting native WebAuthn scanner assertion
-    try {
-      if (typeof window !== 'undefined' && navigator.credentials?.get) {
-        const challenge = new Uint8Array(32);
-        window.crypto.getRandomValues(challenge);
-        
-        // Construct standard PublicKeyCredentialRequestOptions for secure biometric assertion
-        const options: CredentialRequestOptions = {
-          publicKey: {
-            challenge,
-            rpId: window.location.hostname,
-            userVerification: 'required',
-            timeout: 60000,
-          }
-        };
-
-        console.log("Requesting WebAuthn assertion signature...", options);
-        
-        // Trigger actual Web Authentication API
-        const credential = await navigator.credentials.get(options);
-        console.log("WebAuthn assertion success:", credential);
-      }
-    } catch (err: any) {
-      console.warn("WebAuthn assertion blocked or failed. Activating secure sandbox-safe biometric fallback:", err);
-    }
-
-    // Security: we never keep a password on the device and never sign in on a fake biometric
-    // success. Until passkey-backed sign-in is wired to the server, direct the user to log in.
-    setTimeout(() => {
-      setShowBiometricModal(false);
-      setBiometricStatus('idle');
-      setError("This device has no registered passkey yet, so biometric sign-in is unavailable. Please sign in with your password.");
-      haptics.heavy();
-    }, 1200);
   };
 
   const handleAuth = async (e: React.FormEvent) => {
@@ -189,6 +137,9 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         if (!agreeTerms) {
           throw new Error("You must agree to the Terms and Conditions of service.");
         }
+        if (!/^[a-z0-9_.]+$/.test(formData.username.trim().toLowerCase())) {
+          throw new Error("Username can only use lowercase letters, numbers, underscores and dots.");
+        }
         localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
         if (formData.password !== formData.confirmPassword) {
           throw new Error("Passwords do not match");
@@ -208,7 +159,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
       } else if (code.includes('auth/network-request-failed')) {
         msg = "Network error. Check your connection and try again.";
       } else if (code.includes('auth/operation-not-allowed')) {
-        msg = "SIGN-IN METHOD DISABLED: Email/Password login is not enabled. Go to the Firebase Console -> Authentication -> Sign-in method and enable 'Email/Password'.";
+        msg = "This sign-in method is not available yet. Please sign in with your email and password instead.";
       } else if (code.includes('auth/email-already-in-use')) {
         msg = "This email is already registered. Try logging in instead.";
       } else if (code.includes('auth/wrong-password') || code.includes('auth/user-not-found') || code.includes('auth/invalid-credential')) {
@@ -261,30 +212,22 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         return;
       }
       if (code.includes('auth/unauthorized-domain')) {
-        setError("This domain is not authorised for sign-in. Add it under Firebase Console > Authentication > Settings > Authorized domains.");
+        setError("Sign-in is not available from this address yet. Please use konnects.uk, or sign in with your email and password.");
         return;
       }
       
       console.warn(`Social auth notice (${provider}):`, err);
 
-      // Automatic seamless fallback to simulated OAuth profile for Apple / Microsoft / unconfigured providers in dev/sandbox
-      try {
-        await simulateOAuthSignIn(provider);
-        haptics.success();
-        return;
-      } catch (simErr: any) {
-        let msg = `${providerLabel} sign in failed. Please try again.`;
-        if (code.includes('auth/operation-not-allowed')) {
-          if (provider === 'apple') {
-            msg = "APPLE LOGIN DISABLED: The Apple sign-in provider is not enabled in your Firebase project. Please enable it in the console to allow users to sign in with their Apple ID.";
-          } else {
-            msg = `SIGN-IN METHOD DISABLED: ${providerLabel} login is not enabled. Go to the Firebase Console -> Authentication -> Sign-in method and enable '${providerLabel}'.`;
-          }
-        } else if (code.includes('auth/account-exists-with-different-credential')) {
-          msg = "An account already exists with the same email address but different sign-in credentials. Please sign in using your original method.";
-        }
-        setError(msg);
+      // No simulated fallback: if the provider is not enabled, say so honestly.
+      let msg = `${providerLabel} sign in failed. Please try again.`;
+      if (code.includes('auth/operation-not-allowed')) {
+        msg = provider === 'apple'
+          ? "Apple sign-in is not available yet. Please sign in with your email and password, or with Google."
+          : `${providerLabel} sign-in is not available yet. Please sign in with your email and password, or with Google.`;
+      } else if (code.includes('auth/account-exists-with-different-credential')) {
+        msg = "An account already exists with the same email address but different sign-in credentials. Please sign in using your original method.";
       }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -453,39 +396,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     <div className="flex-1">
                       <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Identity Check</p>
                       <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
-                      {(error.includes('DISABLED') || error.includes('auth/operation-not-allowed') || error.toLowerCase().includes('apple')) && (
-                        <div className="space-y-2 mt-3">
-                          <a 
-                            href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`} 
-                            target="_blank" 
-                            referrerPolicy="no-referrer"
-                            className="block w-full py-3 bg-brand text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand/20 active:scale-95 transition-all decoration-none"
-                          >
-                            Enable In Console →
-                          </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setLoading(true);
-                                setError(null);
-                                try {
-                                  const simulatedProvider = error.toLowerCase().includes('apple') ? 'apple' : 'microsoft';
-                                  await simulateOAuthSignIn(simulatedProvider);
-                                  haptics.success();
-                                } catch (simErr: any) {
-                                  setError(`Simulated sign-in failed: ${simErr.message || simErr}`);
-                                } finally {
-                                  setLoading(false);
-                                }
-                              }}
-                              className="block w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-600/20 active:scale-95 transition-all cursor-pointer border-none"
-                            >
-                              🤖 Bypass & Simulate OAuth Login
-                            </button>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 )}
@@ -529,16 +439,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <h1 className="text-xl font-black tracking-tight">Log In</h1>
               </div>
 
-              <div className="text-center mb-6 flex flex-col items-center">
-                <button
-                  type="button"
-                  onClick={handleBiometricAuth}
-                  className="inline-flex items-center space-x-2 px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-800 border border-slate-150 rounded-2xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95"
-                >
-                  <Fingerprint size={15} className="text-indigo-600 animate-pulse" />
-                  <span>Use Biometrics (FaceID/TouchID)</span>
-                </button>
-              </div>
 
               <div className="space-y-3">
                 <div className="relative">
@@ -645,39 +545,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     <div className="flex-1">
                       <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Identity Check</p>
                       <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
-                      {(error.includes('DISABLED') || error.includes('auth/operation-not-allowed')) && (
-                        <div className="space-y-2 mt-3">
-                          <a 
-                            href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`} 
-                            target="_blank" 
-                            referrerPolicy="no-referrer"
-                            className="block w-full py-3 bg-brand text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand/20 active:scale-95 transition-all decoration-none"
-                          >
-                            Enable In Console →
-                          </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setLoading(true);
-                                setError(null);
-                                try {
-                                  const simulatedProvider = error.toLowerCase().includes('apple') ? 'apple' : 'microsoft';
-                                  await simulateOAuthSignIn(simulatedProvider);
-                                  haptics.success();
-                                } catch (simErr: any) {
-                                  setError(`Simulated sign-in failed: ${simErr.message || simErr}`);
-                                } finally {
-                                  setLoading(false);
-                                }
-                              }}
-                              className="block w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-600/20 active:scale-95 transition-all cursor-pointer border-none"
-                            >
-                              🤖 Bypass & Simulate OAuth Login
-                            </button>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 )}
@@ -888,39 +755,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     <div className="flex-1">
                       <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Form Issue</p>
                       <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
-                      {(error.includes('DISABLED') || error.includes('auth/operation-not-allowed')) && (
-                        <div className="space-y-2 mt-3">
-                          <a 
-                            href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`} 
-                            target="_blank" 
-                            referrerPolicy="no-referrer"
-                            className="block w-full py-3 bg-brand text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-brand/20 active:scale-95 transition-all decoration-none"
-                          >
-                            Enable In Console →
-                          </a>
-                          {(error.toLowerCase().includes('apple') || error.toLowerCase().includes('microsoft')) && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                setLoading(true);
-                                setError(null);
-                                try {
-                                  const simulatedProvider = error.toLowerCase().includes('apple') ? 'apple' : 'microsoft';
-                                  await simulateOAuthSignIn(simulatedProvider);
-                                  haptics.success();
-                                } catch (simErr: any) {
-                                  setError(`Simulated sign-in failed: ${simErr.message || simErr}`);
-                                } finally {
-                                  setLoading(false);
-                                }
-                              }}
-                              className="block w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-center rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-600/20 active:scale-95 transition-all cursor-pointer border-none"
-                            >
-                              🤖 Bypass & Simulate OAuth Login
-                            </button>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </motion.div>
                 )}
@@ -1054,15 +888,14 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
               <div className="p-6 bg-brand/5 rounded-3xl border border-brand/10 space-y-4">
                 <p className="text-xs text-slate-600 font-medium leading-relaxed italic">
-                  Enter your mobile number and date of birth to find your account email.
+                  Enter your mobile number to find your account email.
                 </p>
                 <div className="space-y-3">
                   <input name="mobileNumber" type="tel" placeholder="Mobile Number" value={formData.mobileNumber} onChange={handleChange} className="w-full px-4 py-3 bg-white rounded-xl text-xs outline-none font-bold shadow-sm" />
-                  <input name="dob" type="date" value={formData.dob} onChange={handleChange} className="w-full px-4 py-3 bg-white rounded-xl text-xs outline-none font-bold shadow-sm" />
                 </div>
                 <button 
                   onClick={findAccount}
-                  disabled={loading || !formData.mobileNumber || !formData.dob}
+                  disabled={loading || !formData.mobileNumber}
                   className="w-full py-4 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-brand/20 active:scale-95 transition-all"
                 >
                   {loading ? 'Searching...' : 'Search Accounts'}
@@ -1125,61 +958,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
           </div>
         </section>
       </motion.div>
-
-      {/* BIOMETRIC HANDSHAKE HUD */}
-      <AnimatePresence>
-        {showBiometricModal && (
-          <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-slate-900 p-8 rounded-[36px] max-w-sm w-full text-center border border-slate-100 dark:border-slate-800 shadow-2xl flex flex-col items-center space-y-6"
-            >
-              <div className="relative w-24 h-24 bg-indigo-50 dark:bg-indigo-950/30 rounded-full flex items-center justify-center border border-indigo-100/50">
-                <AnimatePresence>
-                  {biometricStatus === 'scanning' && (
-                    <motion.div
-                      animate={{ scale: [1, 1.3, 1], opacity: [0.3, 0.1, 0.3] }}
-                      transition={{ repeat: Infinity, duration: 1.5 }}
-                      className="absolute inset-0 bg-indigo-500 rounded-full"
-                    />
-                  )}
-                </AnimatePresence>
-                
-                {biometricStatus === 'success' ? (
-                  <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }}>
-                    <ShieldCheck size={48} className="text-emerald-500" />
-                  </motion.div>
-                ) : (
-                  <ScanFace size={44} className="text-indigo-600 animate-pulse relative z-10" />
-                )}
-              </div>
-
-              <div>
-                <h3 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
-                  {biometricStatus === 'scanning' ? 'Scanning Biometrics...' : 'Identity Confirmed'}
-                </h3>
-                <p className="text-[11px] text-slate-400 font-extrabold uppercase tracking-widest mt-1">
-                  {biometricStatus === 'scanning' ? 'Touch ID / Face ID Handshake' : 'Webauthn Handshake Complete'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-300 leading-relaxed font-semibold mt-3 max-w-[240px] mx-auto">
-                  {biometricStatus === 'scanning' 
-                    ? 'Place your finger on the sensor or adjust your device camera to authenticate.' 
-                    : 'Success! Logging in via cryptographically signed device key.'
-                  }
-                </p>
-              </div>
-
-              {biometricStatus === 'scanning' && (
-                <div className="w-1/2 p-2 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                  <div className="text-[8px] font-mono font-black text-slate-400 uppercase tracking-widest text-center">Enclave Active</div>
-                </div>
-              )}
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
       {/* PRIVACY TERMS DEFINITION MODAL */}
       <AnimatePresence>
@@ -1248,7 +1026,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <button
                   onClick={() => {
                     setAgreeTerms(true);
-                    setAgreeEmailContact(true);
                     setShowTermsModal(false);
                   }}
                   className="px-6 py-3 bg-[#1e1b4b] text-white rounded-2xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all text-center border-none cursor-pointer"

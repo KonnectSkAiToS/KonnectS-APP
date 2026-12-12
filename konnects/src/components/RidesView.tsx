@@ -263,7 +263,7 @@ export function RidesView() {
       <header className="mb-8">
         <div className="flex justify-between items-center bg-transparent border-none">
           <div>
-            <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">London Rides</h1>
+            <h1 className="text-2xl font-black tracking-tight mb-1 text-slate-900">Rides</h1>
             <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none">Rides launching soon</p>
           </div>
           <div className="flex flex-col items-end space-y-1.5 border-none">

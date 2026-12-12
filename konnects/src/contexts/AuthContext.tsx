@@ -5,11 +5,12 @@
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
+import { resolveLoginIdentifier, ensureLoginIndex } from '../lib/loginIndex';
 
 // Firestore rejects `undefined` field values, so drop them before writing.
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
@@ -410,10 +411,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Set up real-time listener for profile
+        let loginIndexed = false;
         unsubscribeProfile = onSnapshot(docRef, (snap) => {
           if (snap.exists()) {
             const profileData = snap.data() as UserProfile;
             setProfile(profileData);
+            if (!loginIndexed) {
+              loginIndexed = true;
+              ensureLoginIndex(profileData as any);
+            }
             localStorage.setItem(`konnects_profile_cache_${user.uid}`, JSON.stringify(profileData));
             
             // Sync user profile data to Service Worker cache via API endpoint
@@ -567,21 +573,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       let resolvedEmail = identifier.trim().toLowerCase();
       
-      // If identifier doesn't look like an email (doesn't contain '@'), try to resolve by username or mobileNumber
+      // If identifier doesn't look like an email (doesn't contain '@'), resolve it by
+      // username or mobile number through the single-document login index
+      // (the security rules do not allow listing the users collection).
       if (!resolvedEmail.includes('@')) {
-        const qUsername = query(collection(db, 'users'), where('username', '==', resolvedEmail));
-        const snapUsername = await getDocs(qUsername);
-        
-        if (!snapUsername.empty) {
-          resolvedEmail = snapUsername.docs[0].data().email;
-        } else {
-          // If no username found, try mobileNumber
-          const qMobile = query(collection(db, 'users'), where('mobileNumber', '==', resolvedEmail));
-          const snapMobile = await getDocs(qMobile);
-          if (!snapMobile.empty) {
-            resolvedEmail = snapMobile.docs[0].data().email;
-          }
-        }
+        const resolved = await resolveLoginIdentifier(identifier);
+        if (resolved) resolvedEmail = resolved;
       }
       
       // Check if it's one of the 5 demo accounts
@@ -647,6 +644,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (firestoreError) {
         handleFirestoreError(firestoreError, OperationType.CREATE, `users/${user.uid}`);
       }
+      ensureLoginIndex(newProfile as any);
       await sendEmailVerification(user);
     } catch (error) {
       throw error;

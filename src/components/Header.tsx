@@ -183,7 +183,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
       <div className="mb-2 flex items-center justify-between rounded-full border border-slate-200 bg-white/80 px-4 py-2 text-2xs font-medium uppercase tracking-wide text-slate-600 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 sm:mb-3 sm:px-5">
         <div className="flex items-center space-x-1.5 text-indigo-600 dark:text-indigo-400">
           <MapPin size={10} className="text-indigo-600 dark:text-indigo-400 animate-pulse" />
-          <span>London • Shoreditch E1</span>
+          <span>{profile?.location?.address || profile?.neighborhood?.name || 'Your area'}</span>
         </div>
         <div className="font-extrabold text-slate-500 dark:text-slate-400">
           {profile?.isWorkerMode ? 'Worker Dashboard Online' : 'Premium Guest Client'}
@@ -216,7 +216,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
 
         {/* Brand or center label */}
         <div className="hidden sm:block text-center select-none pointer-events-none">
-          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 dark:text-slate-200 uppercase">UrbanNet</span>
+          <span className="text-[10px] font-black tracking-[0.25em] text-slate-800 dark:text-slate-200 uppercase">KonnectS</span>
         </div>
 
         {/* Notifications Icon Button */}

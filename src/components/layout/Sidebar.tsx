@@ -161,7 +161,7 @@ export function Sidebar({ activeTab, setActiveTab, onOpenReportModal }: SidebarP
             </div>
             <div>
               <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white uppercase block leading-none">
-                UrbanNet
+                KonnectS
               </span>
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
                 KonnectS Local
@@ -201,7 +201,7 @@ export function Sidebar({ activeTab, setActiveTab, onOpenReportModal }: SidebarP
         {/* Location Status Pill */}
         <div className="flex items-center space-x-2 px-3 py-2 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-100 dark:border-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-400">
           <MapPin size={13} className="text-indigo-500 shrink-0 animate-pulse" />
-          <span className="truncate">London • Shoreditch E1</span>
+          <span className="truncate">{profile?.location?.address || profile?.neighborhood?.name || 'Your area'}</span>
         </div>
 
         {/* Navigation Items List */}
