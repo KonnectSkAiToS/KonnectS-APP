@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
+import { PhoneVerification } from './PhoneVerification';
 import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
 import { resolveLoginIdentifier, lookupLoginIndex, mobileKey } from '../lib/loginIndex';
 import { haptics } from '../utils/haptics';
@@ -62,10 +63,10 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
   );
 }
 
-type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'otp-verification';
+type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'otp-verification' | 'verify-account' | 'email-link' | 'email-link-sent';
 
 export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | 'login'; onClose?: () => void } = {}) {
-  const { signIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode } = useAuth();
+  const { signIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode, sendEmailSignInLink } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode ?? 'gateway');
   const [showPass, setShowPass] = useState(false);
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
@@ -199,6 +200,15 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
       } else if (mode === 'forgot') {
         await resetPassword(formData.email);
         setMode('forgot-success');
+      } else if (mode === 'email-link') {
+        if (!isValidEmail(formData.email)) {
+          throw new Error("Please enter a valid email address.");
+        }
+        if (!agreeTerms) {
+          throw new Error("Please accept the Terms and Conditions to sign in.");
+        }
+        await sendEmailSignInLink(formData.email);
+        setMode('email-link-sent');
       }
     } catch (err: any) {
       console.error("Auth error detail:", err);
@@ -461,6 +471,46 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     </div>
                   </div>
                   <span className="text-lg font-black text-slate-700 group-hover:translate-x-1 transition-transform">→</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.light();
+                    setMode('verify-account');
+                  }}
+                  className="w-full p-5 bg-gradient-to-br from-emerald-50 to-emerald-100 hover:from-emerald-100 hover:to-emerald-200 text-emerald-950 rounded-2xl border border-emerald-200/50 transition-all text-left flex items-center justify-between group shadow-sm active:scale-[0.98]"
+                >
+                  <div className="flex items-center space-x-4">
+                    <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-emerald-600 shadow-sm border border-emerald-100">
+                      <Phone size={22} className="group-hover:scale-110 transition-transform" />
+                    </div>
+                    <div>
+                      <p className="font-black text-xs uppercase tracking-wider">Sign in with Mobile OTP</p>
+                      <p className="text-[10px] text-emerald-600/80 font-bold">We text a 6-digit code to your phone</p>
+                    </div>
+                  </div>
+                  <span className="text-lg font-black text-emerald-600 group-hover:translate-x-1 transition-transform">→</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.light();
+                    setError(null);
+                    setMode('email-link');
+                  }}
+                  className="w-full p-5 bg-gradient-to-br from-sky-50 to-sky-100 hover:from-sky-100 hover:to-sky-200 text-sky-950 rounded-2xl border border-sky-200/50 transition-all text-left flex items-center justify-between group shadow-sm active:scale-[0.98]"
+                >
+                  <div className="flex items-center space-x-4">
+                    <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-sky-600 shadow-sm border border-sky-100">
+                      <Mail size={22} className="group-hover:scale-110 transition-transform" />
+                    </div>
+                    <div>
+                      <p className="font-black text-xs uppercase tracking-wider">Sign in with Email Link (No SIM Needed)</p>
+                      <p className="text-[10px] text-sky-600/80 font-bold">We email you a link — tap it to sign in</p>
+                    </div>
+                  </div>
+                  <span className="text-lg font-black text-sky-600 group-hover:translate-x-1 transition-transform">→</span>
                 </button>
               </div>
 
@@ -1147,6 +1197,149 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               >
                 Back to Login
               </button>
+            </motion.div>
+          )}
+
+          {mode === 'email-link' && (
+            <motion.form
+              key="email-link"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              onSubmit={handleAuth}
+              className="space-y-6"
+            >
+              <div className="flex items-center space-x-4">
+                <button type="button" onClick={() => setMode('gateway')} className="p-2 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors">
+                  <ArrowLeft size={18} />
+                </button>
+                <h1 className="text-xl font-black tracking-tight">Sign in with email link</h1>
+              </div>
+
+              <div className="bg-sky-50 p-6 rounded-[32px] border border-sky-100">
+                <p className="text-xs text-slate-600 font-medium leading-relaxed mb-6">
+                  No SIM or password needed. Enter your email and we'll send you a sign-in link — tap it and you're in. New here? The link creates your account.
+                </p>
+                <div className="relative mb-4">
+                  <Mail size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="Enter your email"
+                    value={formData.email}
+                    onChange={handleChange}
+                    className="w-full pl-12 pr-4 py-4 bg-white rounded-2xl outline-none focus:ring-2 focus:ring-brand font-bold text-sm shadow-sm"
+                  />
+                </div>
+                <div className="flex items-start space-x-2.5 mb-6">
+                  <input
+                    id="emailLinkAgreeTerms"
+                    type="checkbox"
+                    checked={agreeTerms}
+                    onChange={(e) => { setAgreeTerms(e.target.checked); setError(null); }}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-brand cursor-pointer"
+                  />
+                  <label htmlFor="emailLinkAgreeTerms" className="text-[10px] font-bold text-slate-600 leading-normal select-none">
+                    I accept the Terms and Conditions.
+                  </label>
+                </div>
+                <AnimatePresence>
+                  {error && (
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex items-start space-x-3 mb-4"
+                    >
+                      <HelpCircle size={18} className="text-rose-500 mt-0.5 flex-shrink-0" />
+                      <div className="flex-1">
+                        <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Identity Check</p>
+                        <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-4 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-brand/20 active:scale-95 transition-all disabled:opacity-50"
+                >
+                  {loading ? 'Sending Link...' : 'Email Me a Sign-In Link'}
+                </button>
+              </div>
+            </motion.form>
+          )}
+
+          {mode === 'email-link-sent' && (
+            <motion.div
+              key="email-link-sent"
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="text-center py-8"
+            >
+              <div className="w-20 h-20 bg-emerald-50 rounded-[32px] flex items-center justify-center mx-auto mb-6">
+                <CheckCircle2 size={40} className="text-emerald-500" />
+              </div>
+              <h2 className="text-xl font-black tracking-tight mb-2">Check Your Email</h2>
+              <p className="text-xs text-slate-400 font-medium leading-relaxed px-4 mb-8">
+                We've emailed a sign-in link to <span className="text-slate-900 font-bold">{formData.email}</span>. Tap the link in that email to sign in — it works once and expires, so use it soon. Check spam/junk if it doesn't arrive in a few minutes.
+              </p>
+              {error && (
+                <p className="text-rose-500 text-[11px] font-bold leading-tight px-4 mb-4">{error}</p>
+              )}
+              <div className="flex flex-col items-center space-y-3">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={async () => {
+                    setLoading(true);
+                    setError(null);
+                    try {
+                      await sendEmailSignInLink(formData.email);
+                    } catch (err: any) {
+                      setError(err.message || 'Could not resend the link. Please try again.');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  className="px-8 py-3 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-lg disabled:opacity-50"
+                >
+                  {loading ? 'Sending...' : 'Resend Link'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setError(null); setMode('email-link'); }}
+                  className="text-[10px] font-black text-brand uppercase tracking-widest hover:underline"
+                >
+                  Use a different email
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {mode === 'verify-account' && (
+            <motion.div
+              key="verify"
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="space-y-6"
+            >
+              <div className="flex items-center space-x-4">
+                <button type="button" onClick={() => setMode('gateway')} className="p-2 bg-slate-50 rounded-xl">
+                  <ArrowLeft size={18} />
+                </button>
+                <h1 className="text-xl font-black tracking-tight">Sign in with mobile OTP</h1>
+              </div>
+
+              <div className="p-6 bg-emerald-50 rounded-3xl border border-emerald-100 space-y-4">
+                <p className="text-xs text-emerald-700 font-medium leading-relaxed italic">
+                  We'll text a 6-digit code to your mobile number (international format, e.g. +44...). Standard SMS rates may apply.
+                </p>
+                <PhoneVerification submitLabel="Verify & Sign In" />
+              </div>
             </motion.div>
           )}
 
