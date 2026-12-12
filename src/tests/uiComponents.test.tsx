@@ -224,8 +224,8 @@ describe('UI Core Components System', () => {
           <Sidebar activeTab="home" setActiveTab={() => {}} />
         </TestWrapper>
       );
-      expect(html).toContain('UrbanNet');
-      expect(html).toContain('London • Shoreditch E1');
+      expect(html).toContain('KonnectS');
+      expect(html).toContain('Your area');
       expect(html).toContain('SOS');
     });
 

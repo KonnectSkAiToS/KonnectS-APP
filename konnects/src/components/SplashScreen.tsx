@@ -26,7 +26,7 @@ export function SplashScreen({ showBypass, onEnter }: { showBypass?: boolean; on
         {showBypass && (
           <div className="mt-8 flex flex-col items-center space-y-3 animate-pulse text-center">
             <p className="text-xs text-slate-500 font-medium">
-              Bypassing network sync / auth loading...
+              Taking longer than usual to load.
             </p>
             <button
               onClick={onEnter}

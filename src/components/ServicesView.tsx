@@ -163,7 +163,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       return {
         addon: { name: "Power Surge Protector Unit Diagnostics", price: 20, icon: "⚡" },
         items: [
-          { name: "Smart Wi-Fi Power Strip (3-Port)", price: "18.55", desc: "Remote mobile control from UrbanNet", img: "🔌" },
+          { name: "Smart Wi-Fi Power Strip (3-Port)", price: "18.55", desc: "Remote mobile control from KonnectS", img: "🔌" },
           { name: "Philips Hue Ambiance Master Pack", price: "45.00", desc: "Smart LED color room control bulb pack", img: "💡" }
         ]
       };
@@ -768,7 +768,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       <header className="mb-6 flex justify-between items-start">
         <div>
           <h1 className="app-page-title mb-1">Verified Services</h1>
-          <p className="app-page-description text-2xs font-semibold uppercase tracking-widest">Workers Near You · Shoreditch</p>
+          <p className="app-page-description text-2xs font-semibold uppercase tracking-widest">Workers Near You{profile?.neighborhood?.name ? ` · ${profile.neighborhood.name}` : ''}</p>
         </div>
         <button 
           onClick={() => {
@@ -1823,7 +1823,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
                         <div className="space-y-1.5">
                           <h4 className="text-xs font-extrabold text-violet-100">Complementary Enhancements</h4>
                           <p className="text-[9.5px] text-slate-300 leading-normal">
-                            Based on your booking coordinate context for <span className="text-white font-black">"{selectedService.name}"</span>, UrbanNet recommended additions:
+                            Based on your booking coordinate context for <span className="text-white font-black">"{selectedService.name}"</span>, KonnectS recommended additions:
                           </p>
                         </div>
 

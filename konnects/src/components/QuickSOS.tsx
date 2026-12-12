@@ -320,7 +320,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
               </main>
 
               <footer className="relative z-10 text-center text-[10px] text-white/50 uppercase tracking-widest font-mono">
-                UrbanNet SafeTrack System E1
+                KonnectS SafeTrack System
               </footer>
             </div>
           )}
@@ -526,7 +526,7 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
             </main>
 
             <footer className="relative z-10 text-center text-[10px] text-white/50 uppercase tracking-widest font-mono">
-              UrbanNet SAFE LOCK E1
+              KonnectS SAFE LOCK
             </footer>
           </div>
         )}

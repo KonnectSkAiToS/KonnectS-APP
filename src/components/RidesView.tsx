@@ -264,7 +264,7 @@ export function RidesView() {
       <header className="mb-8">
         <div className="flex justify-between items-center bg-transparent border-none">
           <div>
-            <h1 className="app-page-title mb-1">London Rides</h1>
+            <h1 className="app-page-title mb-1">Rides</h1>
             <p className="app-page-description text-2xs font-semibold uppercase tracking-widest">Find Nearby Drivers Instantly</p>
           </div>
           <div className="flex flex-col items-end space-y-1.5 border-none">
