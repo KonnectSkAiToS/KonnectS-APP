@@ -20,17 +20,6 @@ service cloud.firestore {
       return isSignedIn() && !isAnonymousUser();
     }
 
-    // Guest browsing uses Firebase Anonymous Auth: anonymous sessions may
-    // READ public surfaces (every isSignedIn() read below includes them)
-    // but every write/action requires a real, non-anonymous account.
-    function isAnonymousUser() {
-      return isSignedIn() &&
-             request.auth.token.firebase.sign_in_provider == 'anonymous';
-    }
-    function isRealUser() {
-      return isSignedIn() && !isAnonymousUser();
-    }
-
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -228,19 +217,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- 1.1 Login index ----------
-    // Lets the login screen resolve username/mobile -> email with a single `get`
-    // (no listing / scraping). Keys look like "u_<username>" or "m_<digits>".
+    // ---------- 1.1 Username registry (login_index) ----------
+    // One document per claimed username, key "u_<lowercase username>", value { uid, username }.
+    // It keeps usernames unique. It must NEVER hold an email or phone number: anyone who guesses a key
+    // can read the document, so storing an email here leaked it (fixed 2026-12-13). Old entries that
+    // still carry an `email` field can only be read by their owner or an admin, until the owner's app
+    // rewrites them without it. Mobile-number keys ("m_...") are no longer accepted.
     match /login_index/{key} {
-      allow get: if true;
+      allow get: if isOwner(resource.data.uid) || isAdmin() ||
+                    (isSignedIn() && !('email' in resource.data) && !('mobileNumber' in resource.data));
       allow list: if false;
       function isValidIndexEntry(data) {
-        return data.keys().hasOnly(['uid', 'email', 'username']) &&
+        return data.keys().hasOnly(['uid', 'username']) &&
                data.uid == request.auth.uid &&
-               data.email == request.auth.token.email &&
-               key.size() <= 300;
+               data.username is string &&
+               data.username.matches('^[a-z0-9_]{3,20}$') &&
+               key == 'u_' + data.username;
       }
-      // Create a new key, or re-write one you already own. You can never take over someone else's key.
+      // Claim a free username, or re-write one you already own. You can never take over someone else's key.
       allow create: if isRealUser() && isValidIndexEntry(incoming());
       allow update: if isOwner(existing().uid) && isValidIndexEntry(incoming());
       allow delete: if isOwner(existing().uid);
@@ -512,7 +506,8 @@ service cloud.firestore {
     // ---------- 16. Community pulse ----------
     match /community_pulse/{pulseId} {
       allow read: if isSignedIn();
-      allow create: if isRealUser();
+      // The app never creates pulse items itself; they are published by admins.
+      allow create: if isAdmin();
       // Support (+1) and RSVP (add/remove one entry) only.
       allow update: if isRealUser() &&
                     changed().hasOnly(['supportersCount', 'rsvpedUsers']) &&
@@ -537,15 +532,22 @@ service cloud.firestore {
 
     // ---------- 18. Feedback (write-only for users, readable by admins) ----------
     match /feedback/{feedbackId} {
-      allow create: if isRealUser() && incoming().userId == request.auth.uid;
+      allow create: if isRealUser() && incoming().userId == request.auth.uid &&
+                    incoming().get('description', '') is string && incoming().get('description', '').size() <= 5000 &&
+                    incoming().get('subject', '') is string && incoming().get('subject', '').size() <= 300;
       allow read: if isAdmin();
       allow update: if isAdmin() && changed().hasOnly(['status', 'resolvedBy', 'updatedAt']);
       allow delete: if false;
     }
 
     // ---------- 19. Audit logs (append-only, admin-readable) ----------
+    // Every entry names its writer (actorUid == the signer), so entries cannot be forged in someone else's name.
     match /audit_logs/{logId} {
-      allow create: if isRealUser();
+      allow create: if isRealUser() &&
+                    incoming().actorUid == request.auth.uid &&
+                    incoming().timestamp == request.time &&
+                    incoming().action is string && incoming().action.size() <= 500 &&
+                    incoming().keys().size() <= 12;
       allow read: if isAdmin();
       allow update, delete: if false;
     }
@@ -590,7 +592,11 @@ service cloud.firestore {
     // panel logs actions); only admins may read. Appending must stay open
     // to non-admins or the worker reel-publish log write fails.
     match /activity_logs/{logId} {
-      allow create: if isRealUser();
+      allow create: if isRealUser() &&
+                    incoming().actorUid == request.auth.uid &&
+                    incoming().timestamp == request.time &&
+                    incoming().action is string && incoming().action.size() <= 500 &&
+                    incoming().keys().size() <= 12;
       allow read: if isAdmin();
       allow update, delete: if false;
     }

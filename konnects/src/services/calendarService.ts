@@ -1,5 +1,5 @@
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { haptics } from '../utils/haptics';
 
 export interface CalendarEvent {
@@ -84,6 +84,7 @@ export class CalendarSyncManager {
     // Trigger local audit log in Firestore
     try {
       await addDoc(collection(db, 'audit_logs'), {
+        actorUid: auth.currentUser?.uid ?? null,
         action: 'calendar_sync',
         eventTitle: eventInput.title,
         sourceType: eventInput.sourceType,

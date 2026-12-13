@@ -8,7 +8,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { PhoneVerification } from './PhoneVerification';
 import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
-import { resolveLoginIdentifier, lookupLoginIndex, mobileKey } from '../lib/loginIndex';
 import { haptics } from '../utils/haptics';
 
 // The OTP step is a simulation: the code is generated in the browser and nothing is actually sent.
@@ -63,7 +62,7 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
   );
 }
 
-type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'find-account' | 'results' | 'otp-verification' | 'verify-account' | 'email-link' | 'email-link-sent';
+type AuthMode = 'gateway' | 'login' | 'signup' | 'forgot' | 'forgot-success' | 'otp-verification' | 'verify-account' | 'email-link' | 'email-link-sent';
 
 export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | 'login'; onClose?: () => void } = {}) {
   const { signIn, emailSignIn, emailSignUp, resetPassword, enterGuestMode, sendEmailSignInLink } = useAuth();
@@ -72,7 +71,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
   const [signupStep, setSignupStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [foundAccounts, setFoundAccounts] = useState<any[]>([]);
 
   // OTP Verification preference & input states
   const [otpChannel, setOtpChannel] = useState<'mobile' | 'email'>('mobile');
@@ -130,17 +128,13 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
           throw new Error("Please accept the Terms and Conditions to log in.");
         }
         localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
-        let finalEmail = formData.email;
+        const finalEmail = formData.email;
 
-        // Support User ID (username) or mobile number if not a standard email.
-        // Uses the single-document login index instead of scanning the users collection
-        // (the security rules do not allow listing users).
+        // Sign-in is by email only. Looking up a username or mobile number before sign-in would
+        // let anyone read other people's email addresses, so that lookup was removed.
+        // Mobile users sign in with a text code instead (the "verify-account" screen).
         if (formData.email && !formData.email.includes('@')) {
-          const resolved = await resolveLoginIdentifier(formData.email);
-          if (!resolved) {
-            throw new Error("No registered account matches this User ID (username) or Mobile Number.");
-          }
-          finalEmail = resolved;
+          throw new Error("Please sign in with your email address. If you use a mobile number, choose \"Sign in with mobile code\".");
         }
 
         await emailSignIn(finalEmail, formData.password);
@@ -312,23 +306,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
     setError(null);
     focusOtpBox(0);
     haptics.success();
-  };
-
-  const findAccount = async () => {
-    setLoading(true);
-    setFoundAccounts([]);
-    try {
-      // Lookup by mobile number through the single-document login index
-      // (users can no longer be listed; no date-of-birth lookup).
-      const entry = formData.mobileNumber ? await lookupLoginIndex(mobileKey(formData.mobileNumber)) : null;
-      const accounts = entry ? [{ id: entry.uid || 'match', username: entry.username || 'Account', email: entry.email }] : [];
-      setFoundAccounts(accounts);
-      setMode('results');
-    } catch (err) {
-      setError("Search failed");
-    } finally {
-      setLoading(false);
-    }
   };
 
   const handleSocialLogin = async (provider: 'google' | 'apple' | 'microsoft') => {
@@ -576,7 +553,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     name="email"
                     type="text"
                     required
-                    placeholder="User ID, Email, or Mobile Number"
+                    placeholder="Email address"
                     value={formData.email}
                     onChange={handleChange}
                     className="w-full pl-12 pr-4 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all text-xs"
@@ -616,7 +593,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               <div className="flex justify-between px-1">
                 <button type="button" onClick={() => setMode('forgot')} className="text-[10px] font-black text-brand uppercase tracking-widest hover:underline">Forgot password?</button>
                 <div className="flex flex-col items-end space-y-1">
-                  <button type="button" onClick={() => setMode('find-account')} className="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:underline">Find account</button>
+                  <button type="button" onClick={() => setMode('verify-account')} className="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:underline">Sign in with mobile code</button>
                 </div>
               </div>
 
@@ -1343,86 +1320,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
             </motion.div>
           )}
 
-          {mode === 'find-account' && (
-            <motion.div 
-              key="find"
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="space-y-6"
-            >
-              <div className="flex items-center space-x-4">
-                <button type="button" onClick={() => setMode('login')} className="p-2 bg-slate-50 rounded-xl">
-                  <ArrowLeft size={18} />
-                </button>
-                <h1 className="text-xl font-black tracking-tight">Recovery</h1>
-              </div>
-
-              <div className="p-6 bg-brand/5 rounded-3xl border border-brand/10 space-y-4">
-                <p className="text-xs text-slate-600 font-medium leading-relaxed italic">
-                  Enter your mobile number to find your account email.
-                </p>
-                <div className="space-y-3">
-                  <input name="mobileNumber" type="tel" placeholder="Mobile Number" value={formData.mobileNumber} onChange={handleChange} className="w-full px-4 py-3 bg-white rounded-xl text-xs outline-none font-bold shadow-sm" />
-                </div>
-                <button 
-                  onClick={findAccount}
-                  disabled={loading || !formData.mobileNumber || !formData.dob}
-                  className="w-full py-4 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-brand/20 active:scale-95 transition-all"
-                >
-                  {loading ? 'Searching...' : 'Search Accounts'}
-                </button>
-              </div>
-            </motion.div>
-          )}
-
-          {mode === 'results' && (
-            <motion.div 
-              key="results"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-6"
-            >
-              <div className="flex items-center space-x-4">
-                <button type="button" onClick={() => setMode('find-account')} className="p-2 bg-slate-50 rounded-xl">
-                  <ArrowLeft size={18} />
-                </button>
-                <h1 className="text-xl font-black tracking-tight">Matches Found</h1>
-              </div>
-
-              {foundAccounts.length === 0 ? (
-                <div className="text-center p-10 bg-slate-50 rounded-3xl border-2 border-dashed border-slate-100">
-                  <HelpCircle size={40} className="mx-auto mb-4 text-slate-300" />
-                  <p className="text-xs font-bold text-slate-400 uppercase tracking-widest leading-relaxed">No accounts found with these details.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {foundAccounts.map((acc, i) => (
-                    <motion.button
-                      key={i}
-                      whileTap={{ scale: 0.98 }}
-                      onClick={() => {
-                        setFormData(prev => ({ ...prev, email: acc.email }));
-                        setMode('login');
-                      }}
-                      className="w-full p-4 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between group"
-                    >
-                      <div className="flex items-center space-x-3">
-                         <div className="w-10 h-10 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400">
-                            <User size={20} />
-                         </div>
-                         <div className="text-left">
-                            <p className="font-black text-sm">{acc.username}</p>
-                            <p className="text-[10px] text-slate-400 font-bold">{acc.email.replace(/(.{3}).*(@.*)/, "$1***$2")}</p>
-                         </div>
-                      </div>
-                      <CheckCircle2 size={18} className="text-emerald-500 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </motion.button>
-                  ))}
-                </div>
-              )}
-            </motion.div>
-          )}
         </AnimatePresence>
 
         <p className="mt-6 border-t border-slate-100 pt-5 text-center text-[10px] font-black uppercase italic tracking-[0.2em] text-slate-500">

@@ -67,7 +67,7 @@ import {
   serverTimestamp,
   addDoc,
 } from "firebase/firestore";
-import { db, handleFirestoreError, OperationType } from "../lib/firebase";
+import { db, auth, handleFirestoreError, OperationType } from "../lib/firebase";
 import {
   ServiceBooking,
   MarketplaceItem,
@@ -856,6 +856,7 @@ Your transaction is secured with ISO-27001 standard.
       if (feedbackType === "bug") {
         try {
           await addDoc(collection(db, "activity_logs"), {
+            actorUid: auth.currentUser?.uid ?? null,
             action: `🚨 BUG REPORTED [${feedbackSeverity.toUpperCase()}]: "${feedbackSubject.trim().substring(0, 40)}"`,
             targetUser:
               profile?.email || user?.email || profile?.username || "Resident",

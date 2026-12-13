@@ -29,6 +29,13 @@ npm run test:rules        # Firestore rules tests (needs Java + internet to fetc
 
 ## Security model (please read before deploying)
 
+- **Sign-in** is by email + password, Google, email link or a phone text code. Usernames and mobile numbers are
+  not looked up before sign-in: `/login_index` holds only `{ uid, username }` (it used to hold emails, which anyone
+  could read). The rules and `tests/rules/` enforce this.
+- **Guards**: `.github/workflows/repo-guards.yml` runs on every PR, every push to `main` and every Monday. It fails on a
+  second copy of the app, an `init` hook, type errors, failing tests, high/critical `npm audit` findings, or failing
+  Firestore rules tests. A failure on `main` or in the weekly run opens a GitHub issue assigned to the repo owner.
+
 - **Firestore rules** (`firestore.rules`) are the real access control; the Firebase web config is public by design.
   Deploy them with `firebase deploy --only firestore:rules`. Trust fields (`rating`, `reviewCount`, `verificationStatus: verified`,
   `isPremiumWorker`, `featured`) can only be set by an admin/server. Grant admin with a custom claim `admin: true`.

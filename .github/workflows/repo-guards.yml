@@ -1,0 +1,101 @@
+# Guards against the problems fixed on 2026-12-13 coming back:
+#   - a second copy of the app, the `init` malware hook, a codebase PDF (scripts/check-repo-layout.sh)
+#   - type errors or failing tests in the live app (konnects/) and the support portal
+#   - high or critical npm vulnerabilities (also re-checked every Monday, because new advisories appear)
+#   - Firestore rules that do not compile, or that leak emails / allow forged logs (tests/rules/)
+# A failing check blocks the pull request. If a check fails on main or in the weekly run, the last job
+# opens (or comments on) a GitHub issue assigned to the repo owner, so GitHub emails them.
+name: Repo guards
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: One app copy, no init hook, no codebase PDF, no email in the login index
+        run: sh scripts/check-repo-layout.sh
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: konnects
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-fund
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: npx vitest run
+      - name: No high or critical vulnerabilities
+        run: npm audit --audit-level=high
+
+  portal:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: support-portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-fund
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: No high or critical vulnerabilities
+        run: npm audit --audit-level=high
+
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --no-fund
+      - name: Lint firestore.rules and the support portal
+        run: npm run lint
+      - name: No high or critical vulnerabilities (repo tools)
+        run: npm audit --audit-level=high
+      - name: Firestore rules tests (emulator)
+        run: npm run test:rules
+
+  notify:
+    needs: [layout, app, portal, rules]
+    if: ${{ failure() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update an issue so the owner is emailed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          title="Repo guards failing on main"
+          body="A repo guard failed ($GITHUB_EVENT_NAME on $GITHUB_REF_NAME): $RUN_URL"
+          number=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ -n "$number" ]; then
+            gh api "repos/$REPO/issues/$number/comments" -f body="$body"
+          else
+            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" -f "assignees[]=$OWNER"
+          fi

@@ -186,7 +186,7 @@ describe('profile editing fields', () => {
 });
 
 describe('username registry (login_index)', () => {
-  const entry = (uid: string, username: string) => ({ uid, email: `${uid}@example.com`, username });
+  const entry = (uid: string, username: string) => ({ uid, username });
 
   it('lets you claim a free username and release your old one', async () => {
     await seed((db) => setDoc(doc(db, 'login_index', 'u_ada_old'), entry('alice', 'ada_old')));
@@ -226,9 +226,10 @@ describe('admin access and actions', () => {
   });
 
   it('lets an admin verify and moderate a user, but not the user themselves', async () => {
+    // The user cannot verify themselves (checked first, while they are still unverified).
+    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), { verificationStatus: 'verified' }));
     await assertSucceeds(updateDoc(doc(as('root'), 'users', 'alice'), { verificationStatus: 'verified', moderationStatus: 'temp_blocked', moderationNotes: 'spam' }));
     await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), { moderationStatus: 'active' }));
-    await assertFails(updateDoc(doc(as('alice'), 'users', 'alice'), { verificationStatus: 'verified' }));
   });
 
   it('stops a blocked account creating listings, offers and bookings', async () => {
@@ -279,23 +280,63 @@ describe('admin access and actions', () => {
 });
 
 // ================= LOGIN INDEX =================
+// Regression guard for the 2026-12-13 fix: the index must never reveal an email or phone number,
+// and nobody may claim a key that does not match the username they store.
 describe('login_index', () => {
-  const entry = (uid: string) => ({ uid, email: `${uid}@example.com`, username: uid });
+  const entry = (uid: string) => ({ uid, username: uid });
 
-  it('allows an anonymous single lookup but not listing', async () => {
+  it('allows a signed-in single lookup, but no anonymous lookup and no listing', async () => {
     await seed((db) => setDoc(doc(db, 'login_index', 'u_alice'), entry('alice')));
-    await assertSucceeds(getDoc(doc(anon(), 'login_index', 'u_alice')));
-    await assertFails(getDocs(collection(anon(), 'login_index')));
+    await assertSucceeds(getDoc(doc(as('bob'), 'login_index', 'u_alice')));
+    await assertFails(getDoc(doc(anon(), 'login_index', 'u_alice')));
+    await assertFails(getDocs(collection(as('bob'), 'login_index')));
   });
 
-  it('lets you publish your own key only with your own email', async () => {
+  it('refuses to store an email or phone number in the index', async () => {
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_alice'), { ...entry('alice'), email: 'alice@example.com' }));
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_alice'), { ...entry('alice'), mobileNumber: '447700900123' }));
     await assertSucceeds(setDoc(doc(as('alice'), 'login_index', 'u_alice'), entry('alice')));
-    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_x'), { ...entry('alice'), email: 'victim@example.com' }));
+  });
+
+  it('hides old entries that still carry an email from everyone but the owner and admins', async () => {
+    await seed((db) => setDoc(doc(db, 'login_index', 'u_bob'), { uid: 'bob', username: 'bob', email: 'bob@example.com' }));
+    await assertFails(getDoc(doc(as('alice'), 'login_index', 'u_bob')));
+    await assertFails(getDoc(doc(anon(), 'login_index', 'u_bob')));
+    await assertSucceeds(getDoc(doc(as('bob'), 'login_index', 'u_bob')));
+    await assertSucceeds(getDoc(doc(as('root', { admin: true }), 'login_index', 'u_bob')));
+    // The owner can rewrite it without the email.
+    await assertSucceeds(setDoc(doc(as('bob'), 'login_index', 'u_bob'), entry('bob')));
+  });
+
+  it('refuses mobile-number keys and keys that do not match the stored username', async () => {
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'm_447700900123'), entry('alice')));
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_carol'), entry('alice')));
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_Alice'), { uid: 'alice', username: 'Alice' }));
   });
 
   it("blocks taking over someone else's key", async () => {
     await seed((db) => setDoc(doc(db, 'login_index', 'u_bob'), entry('bob')));
-    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_bob'), entry('alice')));
+    await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_bob'), { uid: 'alice', username: 'bob' }));
+  });
+});
+
+// ================= LOGS =================
+describe('audit_logs and activity_logs', () => {
+  for (const col of ['audit_logs', 'activity_logs']) {
+    it(`${col}: only accepts entries written in your own name`, async () => {
+      const db = as('alice');
+      await assertSucceeds(addDoc(collection(db, col), { actorUid: 'alice', action: 'did a thing', timestamp: serverTimestamp() }));
+      await assertFails(addDoc(collection(db, col), { actorUid: 'bob', action: 'forged', timestamp: serverTimestamp() }));
+      await assertFails(addDoc(collection(db, col), { action: 'no author', timestamp: serverTimestamp() }));
+      await assertFails(addDoc(collection(db, col), { actorUid: 'alice', action: 'x'.repeat(501), timestamp: serverTimestamp() }));
+    });
+  }
+});
+
+describe('community_pulse', () => {
+  it('only lets admins create pulse items', async () => {
+    await assertFails(addDoc(collection(as('alice'), 'community_pulse'), { title: 'spam', createdAt: serverTimestamp() }));
+    await assertSucceeds(addDoc(collection(as('root', { admin: true }), 'community_pulse'), { title: 'Clean-up day', createdAt: serverTimestamp() }));
   });
 });
 
@@ -477,7 +518,7 @@ describe('private data', () => {
   });
 
   it('keeps audit logs append-only and admin-readable', async () => {
-    await assertSucceeds(addDoc(collection(as('alice'), 'audit_logs'), { action: 'x', timestamp: serverTimestamp() }));
+    await assertSucceeds(addDoc(collection(as('alice'), 'audit_logs'), { actorUid: 'alice', action: 'x', timestamp: serverTimestamp() }));
     await seed((db) => setDoc(doc(db, 'audit_logs', 'a1'), { action: 'x' }));
     await assertFails(getDoc(doc(as('alice'), 'audit_logs', 'a1')));
     await assertFails(updateDoc(doc(as('alice'), 'audit_logs', 'a1'), { action: 'edited' }));

@@ -1,58 +1,30 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
 
 /**
- * Lets the login screen resolve a username or mobile number to an email with a single
- * document `get` on /login_index/{key} (listing/scraping is blocked by the security rules),
- * instead of querying the whole /users collection as an unauthenticated visitor.
+ * /login_index holds one document per claimed username, key `u_<normalised username>`,
+ * value `{ uid, username }`. It exists only so usernames stay unique.
+ *
+ * It must never hold an email address or a phone number: the document can be read by
+ * anyone who guesses the key, so an email stored there is an email leak. Sign-in is by
+ * email, Google, email link or phone code; usernames and mobile numbers are not resolved
+ * to an email before sign-in. firestore.rules enforces this.
  */
 /** Single source of truth for username normalisation (see also usernameRegistry.ts).
- * Trims, strips a leading '@', lowercases — so every `login_index` key is computed
- * the same way no matter which code path builds it. */
+ * Trims, strips a leading '@', lowercases. */
 export const normalizeUsername = (v: string) => v.trim().replace(/^@/, '').toLowerCase();
-export const normalizeMobile = (v: string) => v.replace(/[^0-9]/g, '');
 export const usernameKey = (v: string) => 'u_' + encodeURIComponent(normalizeUsername(v));
-export const mobileKey = (v: string) => 'm_' + normalizeMobile(v);
 
-export async function lookupLoginIndex(key: string): Promise<{ email: string; username?: string; uid?: string } | null> {
+/** Best-effort: register this signed-in user's username (no email, no phone). */
+export async function ensureLoginIndex(profile: { uid: string; username?: string }) {
+  if (!profile?.uid || profile.uid === 'guest-user') return;
+  if (!profile.username || !profile.username.trim()) return;
   try {
-    const snap = await getDoc(doc(db, 'login_index', key));
-    if (snap.exists() && typeof snap.data().email === 'string') return snap.data() as any;
-  } catch (err) {
-    console.warn('[loginIndex] lookup failed:', err);
-  }
-  return null;
-}
-
-/** Resolve an email / username / mobile number to the email used to sign in. */
-export async function resolveLoginIdentifier(identifier: string): Promise<string | null> {
-  const id = identifier.trim();
-  if (!id) return null;
-  if (id.includes('@')) return id.toLowerCase();
-
-  const byUsername = await lookupLoginIndex(usernameKey(id));
-  if (byUsername) return byUsername.email;
-
-  if (normalizeMobile(id).length >= 7) {
-    const byMobile = await lookupLoginIndex(mobileKey(id));
-    if (byMobile) return byMobile.email;
-  }
-  return null;
-}
-
-/** Best-effort: publish this signed-in user's username/mobile -> email mapping. */
-export async function ensureLoginIndex(profile: { uid: string; email?: string; username?: string; mobileNumber?: string }) {
-  if (!profile?.uid || !profile.email || profile.uid === 'guest-user') return;
-  const entry = { uid: profile.uid, email: profile.email, username: profile.username || '' };
-  const keys: string[] = [];
-  if (profile.username && profile.username.trim()) keys.push(usernameKey(profile.username));
-  if (profile.mobileNumber && normalizeMobile(profile.mobileNumber).length >= 7) keys.push(mobileKey(profile.mobileNumber));
-
-  for (const key of keys) {
-    try {
-      await setDoc(doc(db, 'login_index', key), entry);
-    } catch {
-      // Key already owned by someone else, or offline. Not fatal.
-    }
+    await setDoc(doc(db, 'login_index', usernameKey(profile.username)), {
+      uid: profile.uid,
+      username: normalizeUsername(profile.username),
+    });
+  } catch {
+    // Key already owned by someone else, or offline. Not fatal.
   }
 }

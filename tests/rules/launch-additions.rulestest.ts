@@ -7,7 +7,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp,
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp,
   setDoc, Timestamp, updateDoc, writeBatch,
 } from 'firebase/firestore';
 
@@ -199,7 +199,7 @@ describe('worker showcase collections', () => {
 describe('activity_logs', () => {
   it('lets signed-in users append but only admins read', async () => {
     await assertSucceeds(addDoc(collection(as('wanda'), 'activity_logs'), {
-      action: 'reel_published', timestamp: serverTimestamp(),
+      actorUid: 'wanda', action: 'reel_published', timestamp: serverTimestamp(),
     }));
     await assertFails(getDocs(collection(as('wanda'), 'activity_logs')));
     await assertSucceeds(getDocs(collection(as('root', { admin: true }), 'activity_logs')));
@@ -304,7 +304,7 @@ describe('guest browsing (anonymous auth)', () => {
       uid: 'alice', username: 'alice', displayName: 'Alice',
     }));
     await assertSucceeds(getDoc(doc(asGuest(), 'items', 'item1')));
-    await assertSucceeds(getDocs(collection(asGuest(), 'public_profiles')));
+    await assertSucceeds(getDocs(query(collection(asGuest(), 'public_profiles'), limit(50))));
   });
 
   it('blocks a guest from creating a profile', async () => {

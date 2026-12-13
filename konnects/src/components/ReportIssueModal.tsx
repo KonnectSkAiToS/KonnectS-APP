@@ -379,6 +379,7 @@ export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModa
       try {
         const photoTag = photos.length > 0 ? ` 📷 (${photos.length} Photo${photos.length > 1 ? 's' : ''} Evidence Attached)` : '';
         await addDoc(collection(db, 'activity_logs'), {
+          actorUid: auth.currentUser?.uid ?? null,
           action: `🚨 BUG REPORTED [${category.toUpperCase()}]${photoTag}: "${description.trim().substring(0, 45)}${description.trim().length > 45 ? '...' : ''}"`,
           targetUser: auth.currentUser?.email || auth.currentUser?.displayName || 'Resident',
           adminEmail: 'admin@konnects.co.uk',
