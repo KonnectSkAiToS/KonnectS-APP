@@ -57,6 +57,15 @@ service cloud.firestore {
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isWorker', false) == true;
     }
 
+    // Signed-in users switch between two modes with users/{uid}.isWorkerMode.
+    // Customer mode (off) can only view and buy. Worker mode (on) can also
+    // sell items, post reels/posts/work photos and take service jobs.
+    function inWorkerMode() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isWorkerMode', false) == true;
+    }
+
     // ---------- 1. Users ----------
     match /users/{userId} {
       // mobileNumber may only ever hold the phone number Firebase Auth has verified by SMS
@@ -272,6 +281,7 @@ service cloud.firestore {
     }
 
     // ---------- 2. Marketplace items ----------
+    // Anyone signed in may view; only worker mode may list (sell) a new item.
     match /items/{itemId} {
       function isValidItem(data) {
         return data.keys().hasAll(['sellerId', 'title', 'price', 'isFree', 'status', 'createdAt']) &&
@@ -287,7 +297,7 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn();
-      allow create: if isRealUser() && notBlocked() && isValidItem(incoming()) && incoming().createdAt == request.time;
+      allow create: if isRealUser() && notBlocked() && inWorkerMode() && isValidItem(incoming()) && incoming().createdAt == request.time;
       // Only the seller may update, only whitelisted fields, always re-validated.
       allow update: if (
                       isOwner(existing().sellerId) &&
@@ -381,7 +391,7 @@ service cloud.firestore {
                       (isOwner(existing().customerId) &&
                        changed().hasOnly(['status', 'description', 'updatedAt', 'suggestedPrice', 'autoRenew', 'createdAt'])) ||
                       // A worker claiming an unassigned job (accept or counter-offer)
-                      (isWorkerUser() &&
+                      (isWorkerUser() && inWorkerMode() &&
                        existing().get('workerId', null) == null &&
                        existing().status in ['pending', 'negotiating'] &&
                        changed().hasOnly(['workerId', 'status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']) &&
@@ -602,12 +612,13 @@ service cloud.firestore {
     }
 
     // ---------- 23. Worker showcase: reels, posts & work photos ----------
-    // The Showcase tab and WorkerView reels read and write these. Writes are
+    // The Showcase tab and WorkerView reels read and write these. Anyone
+    // signed in may view them; only worker mode may post new ones. Writes are
     // owner-scoped (workerId must be the caller's uid); anyone signed in may
     // add or remove exactly one like on a reel.
     match /worker_reels/{reelId} {
       allow read: if isSignedIn();
-      allow create: if isRealUser() &&
+      allow create: if isRealUser() && inWorkerMode() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time &&
                     (!('title' in incoming()) || incoming().title is string) &&
@@ -623,7 +634,7 @@ service cloud.firestore {
 
     match /worker_posts/{postId} {
       allow read: if isSignedIn();
-      allow create: if isRealUser() &&
+      allow create: if isRealUser() && inWorkerMode() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time;
       allow update: if isOwner(resource.data.workerId);
@@ -632,7 +643,7 @@ service cloud.firestore {
 
     match /work_photos/{photoId} {
       allow read: if isSignedIn();
-      allow create: if isRealUser() &&
+      allow create: if isRealUser() && inWorkerMode() &&
                     incoming().workerId == request.auth.uid &&
                     incoming().createdAt == request.time;
       allow update: if isOwner(resource.data.workerId);

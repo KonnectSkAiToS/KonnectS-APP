@@ -159,6 +159,7 @@ describe('worker showcase collections', () => {
     }));
 
   it('lets a worker create their own reel, post and work photo', async () => {
+    await seedUser('wanda', { isWorker: true, isWorkerMode: true });
     await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), {
       workerId: 'wanda', title: 'Boiler swap', createdAt: serverTimestamp(),
     }));
@@ -210,11 +211,91 @@ describe('activity_logs', () => {
 // ================= ITEMS TITLE LIMIT =================
 describe('items title limit', () => {
   it('accepts a 150-character listing title', async () => {
-    await seedUser('alice');
+    await seedUser('alice', { isWorkerMode: true });
     await assertSucceeds(addDoc(collection(as('alice'), 'items'), {
       sellerId: 'alice', title: 'x'.repeat(150), price: 10, isFree: false,
       status: 'available', createdAt: serverTimestamp(),
     }));
+  });
+});
+
+// ================= CUSTOMER MODE vs WORKER MODE =================
+// Signed-in users in customer mode (isWorkerMode false or missing) may view
+// and buy only. Selling, posting showcase content and taking service jobs
+// need worker mode.
+describe('customer mode vs worker mode', () => {
+  const item = (sellerId: string) => ({
+    sellerId, title: 'Chair', price: 5, isFree: false, status: 'available', createdAt: serverTimestamp(),
+  });
+  const showcase = (workerId: string) => ({ workerId, title: 'Boiler swap', createdAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    await seedUser('cora');                                              // customer, never a worker
+    await seedUser('wes', { isWorker: true, isWorkerMode: false });      // worker profile, customer mode on
+    await seedUser('wanda', { isWorker: true, isWorkerMode: true });     // worker mode on
+    await seed((db) => setDoc(doc(db, 'items', 'i1'), {
+      sellerId: 'wanda', title: 'Bike', price: 100, isFree: false, status: 'available', createdAt: Timestamp.now(),
+    }));
+    await seed((db) => setDoc(doc(db, 'worker_reels', 'r1'), {
+      workerId: 'wanda', title: 'Boiler swap', likesCount: 0, createdAt: Timestamp.now(),
+    }));
+    await seed((db) => setDoc(doc(db, 'bookings', 'b1'), {
+      customerId: 'cora', serviceType: 'cleaning', status: 'pending', createdAt: Timestamp.now(),
+    }));
+  });
+
+  it('blocks customer mode from selling an item', async () => {
+    await assertFails(addDoc(collection(as('cora'), 'items'), item('cora')));
+    await assertFails(addDoc(collection(as('wes'), 'items'), item('wes')));
+  });
+
+  it('lets worker mode sell an item', async () => {
+    await assertSucceeds(addDoc(collection(as('wanda'), 'items'), item('wanda')));
+  });
+
+  it('blocks customer mode from posting reels, posts and work photos', async () => {
+    for (const uid of ['cora', 'wes']) {
+      await assertFails(addDoc(collection(as(uid), 'worker_reels'), showcase(uid)));
+      await assertFails(addDoc(collection(as(uid), 'worker_posts'), showcase(uid)));
+      await assertFails(addDoc(collection(as(uid), 'work_photos'), showcase(uid)));
+    }
+  });
+
+  it('lets worker mode post reels, posts and work photos', async () => {
+    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), showcase('wanda')));
+    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_posts'), showcase('wanda')));
+    await assertSucceeds(addDoc(collection(as('wanda'), 'work_photos'), showcase('wanda')));
+  });
+
+  it('lets customer mode view and buy: read items and reels, make offers, book services, like reels', async () => {
+    for (const uid of ['cora', 'wes']) {
+      await assertSucceeds(getDoc(doc(as(uid), 'items', 'i1')));
+      await assertSucceeds(getDoc(doc(as(uid), 'worker_reels', 'r1')));
+      await assertSucceeds(addDoc(collection(as(uid), 'offers'), {
+        itemId: 'i1', sellerId: 'wanda', buyerId: uid, offerPrice: 50, status: 'pending', createdAt: serverTimestamp(),
+      }));
+      await assertSucceeds(addDoc(collection(as(uid), 'bookings'), {
+        customerId: uid, serviceType: 'cleaning', status: 'pending', createdAt: serverTimestamp(),
+      }));
+    }
+    await assertSucceeds(updateDoc(doc(as('cora'), 'worker_reels', 'r1'), { likesCount: 1 }));
+  });
+
+  it('blocks a worker in customer mode from taking a service job, but not in worker mode', async () => {
+    await assertFails(updateDoc(doc(as('wes'), 'bookings', 'b1'), { workerId: 'wes', status: 'accepted', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(as('wanda'), 'bookings', 'b1'), { workerId: 'wanda', status: 'accepted', updatedAt: serverTimestamp() }));
+  });
+
+  it('lets a user switch worker mode on and off', async () => {
+    await assertSucceeds(updateDoc(doc(as('cora'), 'users', 'cora'), { isWorkerMode: true, isWorker: true, workerType: 'cleaner', updatedAt: serverTimestamp() }));
+    await assertSucceeds(addDoc(collection(as('cora'), 'items'), item('cora')));
+    await assertSucceeds(updateDoc(doc(as('cora'), 'users', 'cora'), { isWorkerMode: false }));
+    await assertFails(addDoc(collection(as('cora'), 'items'), item('cora')));
+  });
+
+  it('still lets a seller in customer mode mark their own listing sold', async () => {
+    await seed((db) => updateDoc(doc(db, 'users', 'wanda'), { isWorkerMode: false }));
+    await assertSucceeds(updateDoc(doc(as('wanda'), 'items', 'i1'), { status: 'sold' }));
   });
 });
 

@@ -233,7 +233,8 @@ describe('admin access and actions', () => {
   });
 
   it('stops a blocked account creating listings, offers and bookings', async () => {
-    await seed((db) => updateDoc(doc(db, 'users', 'alice'), { moderationStatus: 'perm_blocked' }));
+    // alice is in worker mode, so only the block stops her listing.
+    await seed((db) => updateDoc(doc(db, 'users', 'alice'), { moderationStatus: 'perm_blocked', isWorkerMode: true }));
     await seed((db) => setDoc(doc(db, 'items', 'i1'), { sellerId: 'seller', title: 'Bike', price: 100, isFree: false, status: 'available', createdAt: now() }));
     await assertFails(addDoc(collection(as('alice'), 'items'), { sellerId: 'alice', title: 'Chair', price: 5, isFree: false, status: 'available', createdAt: serverTimestamp() }));
     await assertFails(addDoc(collection(as('alice'), 'offers'), { itemId: 'i1', sellerId: 'seller', buyerId: 'alice', offerPrice: 50, status: 'pending', createdAt: serverTimestamp() }));
@@ -388,7 +389,7 @@ describe('bookings', () => {
   const booking = () => ({ customerId: 'alice', serviceType: 'cleaning', status: 'pending', createdAt: now() });
   beforeEach(async () => {
     await seedUser('alice');
-    await seedUser('bob', { isWorker: true });
+    await seedUser('bob', { isWorker: true, isWorkerMode: true });
     await seedUser('carol');
     await seed((db) => setDoc(doc(db, 'bookings', 'b1'), booking()));
   });

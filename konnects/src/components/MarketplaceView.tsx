@@ -54,7 +54,7 @@ import { Testimonials } from './Testimonials';
 import { LazyImage } from './LazyImage';
 
 export function MarketplaceView() {
-  const { user, profile, requireAccount } = useAuth();
+  const { user, profile, requireAccount, requireWorkerMode } = useAuth();
   const [items, setItems] = useState<MarketplaceItem[]>([]);
   const [activeFilter, setActiveFilter] = useState('all');
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -336,7 +336,8 @@ export function MarketplaceView() {
   const filters = ['all', 'food', 'clothing', 'electronics', 'furniture', 'other'];
 
   const handleCreateListing = async () => {
-    if (!requireAccount()) return;
+    // Selling is a worker-mode action; customer mode can only browse and buy.
+    if (!requireWorkerMode('sell')) return;
     if (!newTitle.trim()) {
       alert("Please provide a title for what you are selling!");
       return;
@@ -1073,7 +1074,8 @@ export function MarketplaceView() {
             )}
           </button>
           <button 
-            onClick={() => { if (requireAccount()) setShowCreateModal(true); }}
+            onClick={() => { if (requireWorkerMode('sell')) setShowCreateModal(true); }}
+            aria-label="Sell an item"
             className="p-3 bg-slate-900 text-white rounded-2xl shadow-lg active:scale-95 transition-all"
           >
             <Plus size={20} />
@@ -1767,7 +1769,7 @@ export function MarketplaceView() {
       />
 
       <CreateListingModal 
-        show={showCreateModal}
+        show={showCreateModal && !!profile?.isWorkerMode}
         onClose={() => setShowCreateModal(false)}
         title={newTitle}
         setTitle={setNewTitle}

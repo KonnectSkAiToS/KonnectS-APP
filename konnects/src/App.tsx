@@ -61,7 +61,7 @@ type Tab =
   | "workspace";
 
 function AppContent() {
-  const { user, profile, loading, isGuest, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
+  const { user, profile, loading, isGuest, requireAccount, workerModePrompt, dismissWorkerModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
 
   // Guests browse freely; opening a chat is an action and needs an account.
   const openChat = (id: string, name: string) => {
@@ -626,6 +626,46 @@ function AppContent() {
                 className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
               >
                 Keep browsing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Worker-only action gate: customer mode can view and buy, only worker mode can sell, post or offer */}
+      {workerModePrompt && !signInPromptOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Switch to worker mode">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <h2 className="text-lg font-black tracking-tight text-slate-900">
+              {workerModePrompt === "sell" && "Switch to worker mode to sell"}
+              {workerModePrompt === "post" && "Switch to worker mode to post"}
+              {workerModePrompt === "service" && "Switch to worker mode to offer services"}
+              {workerModePrompt === "ride" && "Switch to worker mode to offer rides"}
+            </h2>
+            <p className="text-sm text-slate-500">
+              In customer mode you can browse and buy products, watch reels and
+              posts, and book services and rides. Selling, posting and offering
+              services or rides need worker mode. You can switch back any time.
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={async () => {
+                  dismissWorkerModePrompt();
+                  try {
+                    await toggleWorkerMode();
+                  } catch (err) {
+                    console.warn("Worker mode toggle error:", err);
+                  }
+                }}
+                className="w-full rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
+              >
+                Switch to worker mode
+              </button>
+              <button
+                onClick={dismissWorkerModePrompt}
+                className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
+              >
+                Not now
               </button>
             </div>
           </div>
