@@ -15,6 +15,7 @@ import { Check, X, Clock, MapPin, PoundSterling, Bell, MessageSquare, ToggleLeft
 import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
 import { WorkerReelsModule } from './WorkerReelsModule';
+import { PayoutSetupCard } from './PayoutSetupCard';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
@@ -2283,6 +2284,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'earnings_tax' && (
         <section className="mb-10 space-y-6 animate-fade-in text-left">
+          <PayoutSetupCard />
+
           <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 p-6 rounded-[32px] text-white overflow-hidden relative shadow-lg">
             <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
               <TrendingUp size={120} />

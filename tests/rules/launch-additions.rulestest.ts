@@ -502,3 +502,28 @@ describe('guest browsing (anonymous auth)', () => {
     }
   });
 });
+
+// ================= PAYOUTS (Stripe Connect) =================
+// payout_accounts is written only by the payment server. The app can read its own doc and nothing else.
+describe('payout_accounts', () => {
+  beforeEach(async () => {
+    await seed((db) => setDoc(doc(db, 'payout_accounts', 'wanda'), {
+      stripeAccountId: 'acct_test_1', status: 'onboarding', chargesEnabled: false, payoutsEnabled: false,
+    }));
+  });
+
+  it('lets a worker read their own payout status', async () => {
+    await assertSucceeds(getDoc(doc(as('wanda'), 'payout_accounts', 'wanda')));
+  });
+
+  it('hides it from everyone else', async () => {
+    await assertFails(getDoc(doc(as('bea'), 'payout_accounts', 'wanda')));
+    await assertFails(getDoc(doc(anon(), 'payout_accounts', 'wanda')));
+  });
+
+  it('never lets the app write it, not even the owner', async () => {
+    await assertFails(updateDoc(doc(as('wanda'), 'payout_accounts', 'wanda'), { payoutsEnabled: true, status: 'active' }));
+    await assertFails(setDoc(doc(as('bea'), 'payout_accounts', 'bea'), { stripeAccountId: 'acct_fake', status: 'active' }));
+    await assertFails(deleteDoc(doc(as('wanda'), 'payout_accounts', 'wanda')));
+  });
+});

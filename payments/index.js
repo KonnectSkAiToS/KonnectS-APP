@@ -1,0 +1,163 @@
+// KonnectS payment server: Stripe Connect onboarding for workers (step 1 and 2 of the payments plan).
+// Deploy: see payments/README.md. Secrets live in Google Secret Manager, never in this repo.
+const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { defineSecret, defineString, defineBoolean } = require('firebase-functions/params');
+const { logger } = require('firebase-functions');
+const admin = require('firebase-admin');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const Stripe = require('stripe');
+const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+
+admin.initializeApp();
+// Same named database the app uses (see firebase.json).
+const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3');
+
+const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
+const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
+const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects1.web.app,https://konnects1.firebaseapp.com' });
+
+const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
+
+let stripeClient = null;
+function stripe() {
+  if (!stripeClient) {
+    const mode = assertKeyAllowed(STRIPE_SECRET_KEY.value(), ALLOW_LIVE_PAYMENTS.value());
+    stripeClient = new Stripe(STRIPE_SECRET_KEY.value(), { maxNetworkRetries: 2, appInfo: { name: 'KonnectS' } });
+    stripeClient.__mode = mode;
+  }
+  return stripeClient;
+}
+
+function allowedOrigins() {
+  const list = APP_ORIGINS.value().split(',').map(s => s.trim()).filter(Boolean);
+  // Local development is only allowed while on test keys.
+  if (stripe().__mode === 'test') list.push('http://localhost:3000');
+  return list;
+}
+
+// Server-only record of each worker's Stripe account. Firestore rules let the worker read their own
+// doc and let nobody write it, so the app can never fake "payouts enabled".
+const payoutDoc = uid => db.doc(`payout_accounts/${uid}`);
+
+async function requireWorker(req) {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('permission-denied', 'Create an account to get paid.');
+  }
+  const user = await db.doc(`users/${req.auth.uid}`).get();
+  if (!user.exists) throw new HttpsError('failed-precondition', 'Finish setting up your profile first.');
+  const u = user.data();
+  if (u.moderationStatus === 'temp_blocked' || u.moderationStatus === 'perm_blocked') {
+    throw new HttpsError('permission-denied', 'This account is blocked.');
+  }
+  if (u.isWorker !== true && u.isWorkerMode !== true) {
+    throw new HttpsError('failed-precondition', 'Switch to worker mode to set up payouts.');
+  }
+  return u;
+}
+
+async function saveStatus(uid, account) {
+  await payoutDoc(uid).set({
+    ...payoutStatusFromAccount(account),
+    livemode: account.livemode === true,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+// Creates (once) a Stripe Express account for the signed-in worker and returns a one-time link to
+// Stripe's hosted onboarding, where the worker gives ID and bank details to Stripe, not to KonnectS.
+exports.createPayoutOnboardingLink = onCall(opts, async req => {
+  const profile = await requireWorker(req);
+  const uid = req.auth.uid;
+  const s = stripe();
+
+  // A transaction so a double tap cannot create two Stripe accounts for one worker.
+  const accountId = await db.runTransaction(async tx => {
+    const snap = await tx.get(payoutDoc(uid));
+    if (snap.exists && snap.data().stripeAccountId) return snap.data().stripeAccountId;
+    const account = await s.accounts.create({
+      type: 'express',
+      country: 'GB',
+      email: req.auth.token.email || undefined,
+      business_type: 'individual',
+      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
+      business_profile: {
+        product_description: 'Local services and goods sold through KonnectS',
+        name: profile.fullName || profile.username || undefined,
+      },
+      metadata: { firebaseUid: uid },
+    }, { idempotencyKey: `konnects-connect-account-${uid}` });
+    tx.set(payoutDoc(uid), {
+      ...payoutStatusFromAccount(account),
+      livemode: account.livemode === true,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return account.id;
+  });
+
+  const origins = allowedOrigins();
+  const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
+  const link = await s.accountLinks.create({
+    account: accountId,
+    type: 'account_onboarding',
+    refresh_url: `${back}?payouts=refresh`,
+    return_url: `${back}?payouts=done`,
+  });
+  return { url: link.url };
+});
+
+// Called when the worker comes back from Stripe, so the app shows the new status straight away
+// (the webhook below also keeps it in sync, but may arrive a few seconds later).
+exports.refreshPayoutStatus = onCall(opts, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const snap = await payoutDoc(req.auth.uid).get();
+  if (!snap.exists || !snap.data().stripeAccountId) return { status: 'none' };
+  const account = await stripe().accounts.retrieve(snap.data().stripeAccountId);
+  await saveStatus(req.auth.uid, account);
+  return payoutStatusFromAccount(account);
+});
+
+// A short-lived link to the worker's Stripe Express dashboard (payout history, bank details).
+exports.createPayoutDashboardLink = onCall(opts, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const snap = await payoutDoc(req.auth.uid).get();
+  if (!snap.exists || !snap.data().detailsSubmitted) {
+    throw new HttpsError('failed-precondition', 'Finish payout setup first.');
+  }
+  const link = await stripe().accounts.createLoginLink(snap.data().stripeAccountId);
+  return { url: link.url };
+});
+
+// Stripe calls this when a connected account changes. Register it in the Stripe dashboard as a
+// "Connected accounts" webhook for the event account.updated (see README.md).
+exports.stripeWebhook = onRequest(
+  { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET], maxInstances: 5 },
+  async (req, res) => {
+    if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
+    let event;
+    try {
+      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], STRIPE_WEBHOOK_SECRET.value());
+    } catch (err) {
+      logger.warn('Rejected Stripe webhook', { reason: err.message });
+      res.status(400).send('Bad signature');
+      return;
+    }
+    try {
+      if (event.type === 'account.updated') {
+        const account = event.data.object;
+        const uid = account.metadata?.firebaseUid;
+        // Only update a doc that already points at this exact account.
+        if (uid) {
+          const snap = await payoutDoc(uid).get();
+          if (snap.exists && snap.data().stripeAccountId === account.id) await saveStatus(uid, account);
+        }
+      }
+      res.json({ received: true });
+    } catch (err) {
+      logger.error('Stripe webhook failed', { type: event.type, id: event.id, err: err.message });
+      res.status(500).send('Error'); // Stripe retries
+    }
+  },
+);

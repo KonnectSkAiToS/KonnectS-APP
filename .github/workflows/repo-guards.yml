@@ -3,6 +3,7 @@
 #   - type errors or failing tests in the live app (konnects/) and the support portal
 #   - high or critical npm vulnerabilities (also re-checked every Monday, because new advisories appear)
 #   - Firestore rules that do not compile, or that leak emails / allow forged logs (tests/rules/)
+#   - the Stripe payment server (payments/) failing its tests or refusing to load
 # A failing check blocks the pull request. If a check fails on main or in the weekly run, the last job
 # opens (or comments on) a GitHub issue assigned to the repo owner, so GitHub emails them.
 name: Repo guards
@@ -77,8 +78,26 @@ jobs:
       - name: Firestore rules tests (emulator)
         run: npm run test:rules
 
+  payments:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: payments
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-fund
+      - name: Loads without syntax errors
+        run: node --check index.js
+      - name: Unit tests (test-key guard, payout status, return URL)
+        run: npm test
+      - name: No high or critical vulnerabilities
+        run: npm audit --audit-level=high
+
   notify:
-    needs: [layout, app, portal, rules]
+    needs: [layout, app, portal, rules, payments]
     if: ${{ failure() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:

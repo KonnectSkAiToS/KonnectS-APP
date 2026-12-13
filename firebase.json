@@ -10,6 +10,16 @@
     {
       "source": "support-portal/functions",
       "codebase": "support"
+    },
+    {
+      "source": "payments",
+      "codebase": "payments",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.test.js",
+        "*.local"
+      ]
     }
   ],
   "emulators": {
