@@ -8,6 +8,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { MarketplaceItem, ItemStatus, UserProfile, ItemCondition } from '../types';
 import { haptics } from '../utils/haptics';
+import { useVoiceAction } from '../voice/voiceActions';
 
 import { MarketplaceItemCard } from './MarketplaceItemCard';
 
@@ -236,6 +237,23 @@ export function MarketplaceView() {
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPostSuccess, setIsPostSuccess] = useState(false);
+
+  // "KonnectS, buy a sofa" / "KonnectS, sell my bike".
+  useVoiceAction((action) => {
+    if (action.type === 'search' && action.tab === 'marketplace') {
+      setTab('browse');
+      setSearchTerm(action.term);
+      return true;
+    }
+    if (action.type === 'sell') {
+      if (requireWorkerMode('sell')) {
+        if (action.term) setNewTitle(action.term.replace(/^./, (c) => c.toUpperCase()));
+        setShowCreateModal(true);
+      }
+      return true;
+    }
+    return false;
+  });
   const [recentlyPostedTitle, setRecentlyPostedTitle] = useState<string | null>(null);
   const [uploadingItem, setUploadingItem] = useState<string | null>(null);
 

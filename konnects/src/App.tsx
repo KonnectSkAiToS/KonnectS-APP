@@ -20,6 +20,7 @@ import { WorkerView } from "./components/WorkerView";
 import { GeminiAssistant } from "./components/GeminiAssistant";
 import { ChatView } from "./components/ChatView";
 import { GlobalVoiceCommand } from "./components/GlobalVoiceCommand";
+import { useVoiceAction } from "./voice/voiceActions";
 import { QuickActionsFab } from "./components/QuickActionsFab";
 import { DeveloperHUD } from "./components/DeveloperHUD";
 import { ConflictResolutionModal } from "./components/ConflictResolutionModal";
@@ -138,6 +139,12 @@ function AppContent() {
   // Workers can book pros like everyone else; their portfolio editor is
   // one tap away instead of replacing the Services directory.
   const [servicesMode, setServicesMode] = useState<"book" | "portfolio">("portfolio");
+  // "KonnectS, offer my gardening services": open the worker's portfolio.
+  useVoiceAction((action) => {
+    if (action.type !== "portfolio") return false;
+    setServicesMode("portfolio");
+    return true;
+  });
 
   const setActiveTab = (tab: Tab) => {
     setActiveTabState(tab);

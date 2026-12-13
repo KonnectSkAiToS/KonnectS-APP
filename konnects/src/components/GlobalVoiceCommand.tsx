@@ -2,8 +2,12 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Mic, MicOff, X, Compass, Check, AlertTriangle, ShieldAlert, HelpCircle, Clock, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { haptics } from '../utils/haptics';
+import { useAuth } from '../contexts/AuthContext';
+import { parseVoiceIntent, requiredRole, describeIntent } from '../voice/voiceIntents';
+import { sendVoiceAction } from '../voice/voiceActions';
 
 export function GlobalVoiceCommand() {
+  const { user, profile, isGuest, requireWorkerMode } = useAuth();
   const [isSupported, setIsSupported] = useState(() => {
     if (typeof window === 'undefined') return false;
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -24,10 +28,20 @@ export function GlobalVoiceCommand() {
   });
   const [wakeListening, setWakeListening] = useState(false);
   const [wakeError, setWakeError] = useState<string | null>(null);
+  // One-time offer to turn on "say KonnectS", shown the first time someone
+  // uses voice. The mic is only used for the wake word after they agree.
+  const [wakeNudgeDismissed, setWakeNudgeDismissed] = useState(() => {
+    return localStorage.getItem('konnects_wake_nudge_dismissed') === 'true';
+  });
+  const dismissWakeNudge = () => {
+    setWakeNudgeDismissed(true);
+    localStorage.setItem('konnects_wake_nudge_dismissed', 'true');
+  };
 
   const longPressTimerRef = useRef<any>(null);
   const isLongPressActiveRef = useRef(false);
   const inactivityTimerRef = useRef<any>(null);
+  const tapGotResultRef = useRef(false);
 
   const startLongPress = (e: any) => {
     isLongPressActiveRef.current = false;
@@ -58,199 +72,101 @@ export function GlobalVoiceCommand() {
     }
   }, []);
 
-  const triggerNavigation = useCallback((tab: string, message: string) => {
-    setRecognizedAction(`✓ ${message}`);
-    setTimeout(() => {
-      setIsListening(false);
-      if ((window as any).__navigateTab) {
-        (window as any).__navigateTab(tab);
-      }
-    }, 1200);
-  }, []);
-
-  const triggerSpecialSearch = useCallback((tab: string, term: string, message: string) => {
-    setRecognizedAction(`✓ ${message}`);
-    setTimeout(() => {
-      setIsListening(false);
-      if ((window as any).__setGlobalSearchTerm) {
-        (window as any).__setGlobalSearchTerm(tab, term);
-      }
-    }, 1200);
-  }, []);
-
+  // Carry out what was said. Guests can explore (open tabs, see results);
+  // buying and booking need a member account, selling and offering need
+  // worker mode. The views call requireUserMode/requireWorkerMode at the
+  // point of action, so the voice path cannot skip those checks.
   const parseCommand = useCallback((speech: string) => {
-    const lower = speech.toLowerCase();
-    
-    // 1. Navigation Commands
-    if (lower.includes('go to marketplace') || lower.includes('navigate to marketplace') || lower.includes('open marketplace') || lower.includes('show marketplace') || lower.includes('market')) {
-      triggerNavigation('marketplace', 'Navigating to Marketplace Shop...');
-    } 
-    else if (lower.includes('go to rides') || lower.includes('navigate to rides') || lower.includes('open rides') || lower.includes('show rides') || lower.includes('rides') || lower.includes('cab')) {
-      triggerNavigation('rides', 'Navigating to Rides & Cabs...');
-    } 
-    else if (lower.includes('go to services') || lower.includes('navigate to services') || lower.includes('open services') || lower.includes('show services') || lower.includes('services') || lower.includes('jobs')) {
-      triggerNavigation('services', 'Navigating to Verified Trades...');
-    } 
-    else if (lower.includes('go to profile') || lower.includes('navigate to profile') || lower.includes('open profile') || lower.includes('show profile') || lower.includes('profile') || lower.includes('account') || lower.includes('about me')) {
-      triggerNavigation('profile', 'Navigating to Profile Center...');
-    } 
-    else if (lower.includes('go to home') || lower.includes('navigate to home') || lower.includes('open home') || lower.includes('show home') || lower.includes('home')) {
-      triggerNavigation('home', 'Navigating to Home Dashboard...');
-    }
-    
-    // 2. Action search triggers (Cleaner, Plumber, Electrician)
-    else if (lower.includes('book a cleaner') || lower.includes('hire a cleaner') || lower.includes('cleaner') || lower.includes('cleaning')) {
-      triggerSpecialSearch('services', 'cleaner', 'Booking a Professional Cleaner...');
-    } 
-    else if (lower.includes('book a plumber') || lower.includes('hire a plumber') || lower.includes('plumber') || lower.includes('plumbing')) {
-      triggerSpecialSearch('services', 'plumber', 'Booking a Certified Plumber...');
-    } 
-    else if (lower.includes('book an electrician') || lower.includes('hire an electrician') || lower.includes('electrician') || lower.includes('electrical')) {
-      triggerSpecialSearch('services', 'electrician', 'Booking a Verified Electrician...');
-    } 
-    else if (lower.includes('find a sofa') || lower.includes('buy a sofa') || lower.includes('sofa') || lower.includes('couch')) {
-      triggerSpecialSearch('marketplace', 'sofa', 'Searching Marketplace for Sofas...');
-    } 
-    else if (lower.includes('find a chair') || lower.includes('buy a chair') || lower.includes('chair') || lower.includes('furniture')) {
-      triggerSpecialSearch('marketplace', 'chair', 'Searching Marketplace for Chairs...');
-    }
-    
-    // 3. Spoken Turn by Turn Guidance Triggers
-    else if (lower.includes('pending rides') || lower.includes('show me my pending rides') || lower.includes('my rides') || lower.includes('active rides')) {
-      const active = localStorage.getItem('active_ride_active') === 'true';
-      if (active) {
-        const driver = localStorage.getItem('active_ride_driver') || 'your cab driver';
-        const dest = localStorage.getItem('active_ride_destination') || 'your destination';
-        const msg = `You have 1 active pending ride with driver ${driver} heading to ${dest}. Navigating to your active ride tracking screen now!`;
-        setRecognizedAction(`✓ Pending Rides: ${msg}`);
-        speakGuidance(msg);
-        triggerNavigation('rides', 'Opening pending rides details...');
-      } else {
-        const msg = "You do not have any pending or active rides matching your account. Open the Rides tab to book your next trip.";
-        setRecognizedAction(`✓ No pending rides found.`);
-        speakGuidance(msg);
-        triggerNavigation('rides', 'Opening rides form...');
-      }
-    }
+    const intent = parseVoiceIntent(speech);
+    const role = requiredRole(intent);
+    const signedIn = !!user && !isGuest;
+    const isWorkerMode = !!profile?.isWorkerMode;
+    let message = describeIntent(intent);
 
-    else if (lower.includes('refresh marketplace') || lower.includes('refresh listings') || lower.includes('update marketplace') || lower.includes('reload marketplace')) {
-      const msg = "Refreshing neighborhood listings in Shoreditch... Fetching the latest community listings and trades!";
-      setRecognizedAction(`✓ Marketplace Refreshed!`);
-      speakGuidance(msg);
-      
-      // Dispatch event to allow MarketplaceView to catch it and trigger a small spin or refetch animation
-      window.dispatchEvent(new CustomEvent('refresh-marketplace-listings'));
-      
-      triggerNavigation('marketplace', 'Refreshing marketplace listings... Loaded!');
-    }
+    // A short note on what the person still has to do, said with the result.
+    if (role === 'user' && !signedIn) message += '. Sign in to book or buy.';
+    else if (role === 'user' && isWorkerMode) message += '. Switch to member mode to book or buy.';
 
-    else if (lower.includes('guidance') || lower.includes('directions') || lower.includes('route') || lower.includes('turn by turn') || lower.includes('where am i') || lower.includes('voice guide')) {
-      const active = localStorage.getItem('active_ride_active') === 'true';
-      if (!active) {
-        const msg = 'You are not currently on an active London Ride. Go to the Rides page and request a match to get turn-by-turn guidance.';
-        setRecognizedAction(msg);
-        speakGuidance(msg);
-      } else {
-        const driver = localStorage.getItem('active_ride_driver') || 'Cab';
-        const dest = localStorage.getItem('active_ride_destination') || 'Destination';
-        const rawTimer = localStorage.getItem('active_ride_timer');
-        const timerVal = rawTimer ? Number(rawTimer) : 120;
-        
-        let guidanceText = '';
-        if (timerVal > 90) {
-          guidanceText = `In 100 yards, your driver ${driver} will turn left onto Great Eastern Street, then head straight towards ${dest}.`;
-        } else if (timerVal > 45) {
-          guidanceText = `Continue straight for 400 yards, passing the Shoreditch Town Hall on your left. Speed is normal, arriving at ${dest} in about one minute.`;
-        } else if (timerVal > 15) {
-          guidanceText = `Approaching destination ${dest}. Please ensure you have gathered all personal belongings. Preceding carefully to exit after driver stops.`;
-        } else {
-          guidanceText = `You are arriving safely content at ${dest}. Thank you for choosing a shared transport route. You save fifteen point five kg level of carbon!`;
-        }
-        
-        setRecognizedAction(`📢 Voice Guidance: "${guidanceText}"`);
-        speakGuidance(guidanceText);
-      }
-    }
-
-    // 4. Emergency SOS links!
-    else if (lower.includes('sos') || lower.includes('emergency') || lower.includes('panic') || lower.includes('help me')) {
-      setRecognizedAction('🚨 TRIGGERING EMERGENCY SOS PANIC ROUTE 🚨');
+    const done = (text: string, ok = true) => {
+      setRecognizedAction(ok ? `✓ ${text}` : text);
+      speakGuidance(text.replace(/[✓"]/g, ''));
+    };
+    const navigate = (tab: string) => {
       setTimeout(() => {
         setIsListening(false);
-        // Find existing SOS buttons and click or dispatch event
-        const clickMock = new CustomEvent('voice-sos-trigger');
-        window.dispatchEvent(clickMock);
-      }, 1000);
-    }
-
-    // 5. Contact Support
-    else if (lower.includes('contact support') || lower.includes('support') || lower.includes('moderator') || lower.includes('talk to admin')) {
-      const msg = "Opening support chat session. Connecting you with a verified moderator...";
-      setRecognizedAction(`✓ ${msg}`);
-      speakGuidance(msg);
-      setTimeout(() => {
-        setIsListening(false);
-        if ((window as any).__openSupportChat) {
-          (window as any).__openSupportChat();
-        }
+        (window as any).__navigateTab?.(tab);
       }, 1200);
-    }
+    };
 
-    // 5.5. AI Voice Spending Summary Command
-    else if (lower.includes('spend') || lower.includes('spending') || lower.includes('outlay') || lower.includes('cost') || lower.includes('expense')) {
-      let msg = "";
-      if (lower.includes('ride') || lower.includes('transport') || lower.includes('cab')) {
-        msg = "According to your local bookings ledger, you have spent a total of £42.00 on rides this month. This includes a priority cab ride in Shoreditch and your daily eco carpools. Your carbon offset from these rides saved 15.5 kilograms of CO2 emissions.";
-      } else {
-        msg = "Your aggregate professional outlay on KonnectS is £253.00 this month. This includes £195.00 on verified home trade services, £42.00 on boundary shared transport rides, and £16.00 in the peer-to-peer neighborhood marketplace.";
-      }
-      setRecognizedAction(`📊 Spending Summary: "${msg}"`);
-      speakGuidance(msg);
-      setTimeout(() => {
+    switch (intent.kind) {
+      case 'navigate':
+        done(message);
+        navigate(intent.tab);
+        return;
+      case 'my_rides':
+        done(message);
+        navigate('rides');
+        return;
+      case 'book_ride':
+        done(message);
+        navigate('rides');
+        sendVoiceAction({ type: 'ride', destination: intent.destination });
+        return;
+      case 'book_service':
+        done(message);
+        navigate('services');
+        sendVoiceAction({ type: 'search', tab: 'services', term: intent.term });
+        return;
+      case 'buy':
+        done(message);
+        navigate('marketplace');
+        sendVoiceAction({ type: 'search', tab: 'marketplace', term: intent.term });
+        return;
+      case 'sell':
+        done(message);
+        navigate('marketplace');
+        sendVoiceAction({ type: 'sell', term: intent.term });
+        return;
+      case 'post':
+        done(message);
+        navigate('showcase');
+        sendVoiceAction({ type: 'post' });
+        return;
+      case 'offer_service':
+        if (!requireWorkerMode('service')) { setIsListening(false); return; }
+        done(message);
+        navigate('services');
+        sendVoiceAction({ type: 'portfolio' });
+        return;
+      case 'offer_ride':
+        if (!requireWorkerMode('ride')) { setIsListening(false); return; }
+        done(message);
+        navigate('rides');
+        return;
+      case 'support':
+        done(message);
+        setTimeout(() => {
+          setIsListening(false);
+          (window as any).__openSupportChat?.();
+        }, 900);
+        return;
+      case 'sos':
+        setRecognizedAction('🚨 Opening emergency SOS');
+        setTimeout(() => {
+          setIsListening(false);
+          window.dispatchEvent(new CustomEvent('voice-sos-trigger'));
+        }, 600);
+        return;
+      case 'stop':
         setIsListening(false);
-        // Let's also open Profile's transaction insights or display an indicator
-        if ((window as any).__navigateTab) {
-          (window as any).__navigateTab('profile');
-        }
-      }, 5000);
+        return;
+      case 'help':
+      case 'unknown':
+        done(message, false);
+        setTimeout(() => setIsListening(false), 6000);
+        return;
     }
-
-    // 6. Verbally update ride or service status ("I am here", "arrived")
-    else if (lower.includes('i am here') || lower.includes("i'm here") || lower.includes('arrived') || lower.includes('update status') || lower.includes('notify client') || lower.includes('notify driver')) {
-      const msg = "Notifying driver and client that you are here. Your active status has been updated verbally.";
-      setRecognizedAction(`✓ Status Updated: "I am here"`);
-      speakGuidance(msg);
-      
-      localStorage.setItem('active_ride_status_update', 'arrived');
-      localStorage.setItem('active_service_status_update', 'arrived');
-      
-      setTimeout(() => {
-        setIsListening(false);
-        const event = new CustomEvent('voice-status-arrived', { 
-          detail: { status: 'arrived', message: 'User updated status verbally' } 
-        });
-        window.dispatchEvent(event);
-        
-        // Broadcast custom notification to activate non-intrusive toast notification
-        const notificationEvent = new CustomEvent('urbanNet_new_notification', {
-          detail: {
-            id: 'voice-status-alert-' + Date.now(),
-            type: 'ride',
-            title: '📢 Status Broadcasted',
-            message: 'Verbally notified driver & client: "I am here" at the Shoreditch node.',
-            timestamp: new Date().toLocaleTimeString(),
-            isRead: false
-          }
-        });
-        window.dispatchEvent(notificationEvent);
-      }, 1500);
-    }
-    
-    // No match
-    else {
-      setRecognizedAction('Command not recognized. Say "contact support", "navigate to rides", or "book a cleaner".');
-    }
-  }, [speakGuidance, triggerNavigation, triggerSpecialSearch]);
+  }, [speakGuidance, user, isGuest, profile?.isWorkerMode, requireWorkerMode]);
 
   // ---- Wake word ("Konnects") engine -------------------------------------
   // Honest browser limits: this only listens while KonnectS is open in the
@@ -508,6 +424,7 @@ export function GlobalVoiceCommand() {
     rec.lang = 'en-GB';
 
     rec.onstart = () => {
+      tapGotResultRef.current = false;
       setIsListening(true);
       setTranscript('Listening for commands...');
       setRecognizedAction(null);
@@ -539,17 +456,18 @@ export function GlobalVoiceCommand() {
       try {
         rec.stop();
       } catch (x) {}
-      setIsListening(false);
     };
 
+    // Keep the panel open after a result so the person sees what is being
+    // done; parseCommand closes it once the action has started.
     rec.onend = () => {
       if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-      setIsListening(false);
+      if (!tapGotResultRef.current) setIsListening(false);
     };
 
     rec.onresult = (event: any) => {
       if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-      setIsListening(false);
+      tapGotResultRef.current = true;
       const resultText = event.results[0][0].transcript;
       setTranscript(resultText);
 
@@ -744,16 +662,17 @@ export function GlobalVoiceCommand() {
                   </div>
                 </div>
 
-                {/* Section: Bookings & Searches */}
+                {/* Section: Members */}
                 <div className="space-y-2">
                   <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                    🛠️ Service Tasks & Search
+                    🛒 Book and buy (members)
                   </h4>
                   <div className="space-y-1.5 text-xs font-semibold">
                     {[
-                      { say: '"Book a cleaner / plumber / electrician"', action: 'Vocal Search of Verified Local Trades' },
-                      { say: '"Find a sofa / chair"', action: 'Search Local Marketplace listings' },
-                      { say: '"Refresh marketplace / listings"', action: 'Dynamic marketplace data reload' },
+                      { say: '"Book a ride to Camden"', action: 'Fills in the destination and looks for drivers' },
+                      { say: '"Find a plumber" / "Fix my boiler"', action: 'Shows matching verified pros' },
+                      { say: '"Buy a sofa"', action: 'Searches the marketplace' },
+                      { say: '"Show my rides"', action: 'Opens your rides' },
                     ].map((cmd, i) => (
                       <div key={i} className="flex flex-col gap-1 p-2 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100/50 dark:border-slate-850">
                         <span className="text-indigo-650 dark:text-indigo-400 font-mono tracking-tight text-[11px] font-bold">{cmd.say}</span>
@@ -761,36 +680,20 @@ export function GlobalVoiceCommand() {
                       </div>
                     ))}
                   </div>
+                  <p className="text-[10px] text-slate-400 font-semibold">Guests can see the results; signing in is needed to book or buy.</p>
                 </div>
 
-                {/* Section: Live Assistance */}
+                {/* Section: Workers */}
                 <div className="space-y-2">
                   <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                    🚘 Real-Time Cab Updates
+                    🛠️ Sell and offer (workers)
                   </h4>
                   <div className="space-y-1.5 text-xs font-semibold">
                     {[
-                      { say: '"Pending rides" / "Show my rides"', action: 'Status announcements of your bookings & matching' },
-                      { say: '"Directions" / "Where am am I"', action: 'Announce vocal turn-by-turn road alerts' },
-                      { say: '"I am here" / "Notify driver"', action: 'Vocal arrival indicator & notifications flash' },
-                    ].map((cmd, i) => (
-                      <div key={i} className="flex justify-between items-start gap-4 p-2 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100/50 dark:border-slate-850">
-                        <span className="text-indigo-650 dark:text-indigo-400 font-mono tracking-tight text-[11px] font-bold">{cmd.say}</span>
-                        <span className="text-slate-500 text-[10px] text-right font-medium">{cmd.action}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Section: Spend Analysis */}
-                <div className="space-y-2">
-                  <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                    📊 Financial Summary
-                  </h4>
-                  <div className="space-y-1.5 text-xs font-semibold">
-                    {[
-                      { say: '"How much spent on rides this month?"', action: 'Renders spoken ledger details of cab rides' },
-                      { say: '"What are my expenses?"', action: 'Aggregated breakdown of marketplace + rides' },
+                      { say: '"Sell my bike"', action: 'Opens a new listing with the title filled in' },
+                      { say: '"Offer my gardening services"', action: 'Opens your services portfolio' },
+                      { say: '"Offer rides"', action: 'Opens Rides' },
+                      { say: '"Post a reel"', action: 'Opens a new Showcase post' },
                     ].map((cmd, i) => (
                       <div key={i} className="flex flex-col gap-1 p-2 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100/50 dark:border-slate-850">
                         <span className="text-indigo-650 dark:text-indigo-400 font-mono tracking-tight text-[11px] font-bold">{cmd.say}</span>
@@ -807,8 +710,8 @@ export function GlobalVoiceCommand() {
                   </h4>
                   <div className="space-y-1.5 text-xs font-semibold">
                     {[
-                      { say: '"Contact support"', action: 'Instantly connects to live local moderator chat' },
-                      { say: '"SOS" / "Emergency" / "Panic"', action: 'Triggers fast SOS route & shares location' },
+                      { say: '"Contact support"', action: 'Opens a chat with support' },
+                      { say: '"SOS" / "Emergency"', action: 'Opens emergency SOS' },
                     ].map((cmd, i) => (
                       <div key={i} className="flex justify-between items-start gap-4 p-2 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100/50 dark:border-slate-850">
                         <span className="text-indigo-600 dark:text-rose-400 font-mono tracking-tight text-[11px] font-bold">{cmd.say}</span>
@@ -852,7 +755,7 @@ export function GlobalVoiceCommand() {
               <div className="flex flex-col items-center space-y-4">
                 <span className="px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-full text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 animate-pulse">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  Voice Control Hub Active
+                  Voice assistant
                 </span>
 
                 <div className="relative">
@@ -863,8 +766,8 @@ export function GlobalVoiceCommand() {
                 </div>
 
                 <div className="space-y-1">
-                  <h3 className="font-extrabold text-sm text-slate-800 dark:text-slate-100">"Speak now, I'm listening..."</h3>
-                  <p className="text-[10px] text-slate-400 font-extrabold uppercase tracking-widest">Web Speech API Processing</p>
+                  <h3 className="font-extrabold text-sm text-slate-800 dark:text-slate-100">{!recognizedAction ? 'Speak now, I\'m listening…' : recognizedAction.startsWith('✓') ? 'On it' : 'Here to help'}</h3>
+                  <p className="text-[10px] text-slate-400 font-extrabold uppercase tracking-widest">KonnectS voice assistant</p>
                 </div>
               </div>
 
@@ -874,6 +777,32 @@ export function GlobalVoiceCommand() {
                   "{transcript}"
                 </p>
               </div>
+
+              {/* One-time offer: hands-free with the wake word */}
+              {isSupported && !wakeWordEnabled && !wakeNudgeDismissed && (
+                <div className="p-3 bg-indigo-50 dark:bg-indigo-950/20 rounded-2xl border border-indigo-100 text-left space-y-2">
+                  <p className="text-xs font-black text-slate-800 dark:text-indigo-200">Go hands-free?</p>
+                  <p className="text-[10px] font-semibold text-slate-500 leading-relaxed">
+                    Say “KonnectS” any time the app is open and I'll listen. Works while KonnectS is on screen; your voice is not stored.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { haptics.light(); dismissWakeNudge(); setWakeWord(true); }}
+                      className="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold uppercase tracking-widest border-none cursor-pointer"
+                    >
+                      Turn on
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { haptics.light(); dismissWakeNudge(); }}
+                      className="flex-1 py-2 rounded-xl bg-white text-slate-600 text-[10px] font-extrabold uppercase tracking-widest border border-slate-200 cursor-pointer"
+                    >
+                      Not now
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Recognized Response */}
               {recognizedAction && (
@@ -892,7 +821,7 @@ export function GlobalVoiceCommand() {
                     ) : (
                       <AlertTriangle size={14} className="text-amber-500 shrink-0" />
                     )}
-                    Action Trigger
+                    Assistant
                   </p>
                   <p className="text-xs font-bold">{recognizedAction}</p>
                 </div>
@@ -928,10 +857,10 @@ export function GlobalVoiceCommand() {
               <div className="pt-2 text-[10px] text-slate-400 font-semibold space-y-1.5 text-left border-t border-slate-100">
                 <p className="font-extrabold text-[#94a3b8] uppercase tracking-wider">Try saying things like:</p>
                 <div className="grid grid-cols-2 gap-2 text-[9px] font-bold text-slate-550">
-                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Show pending rides"</span>
-                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Refresh Marketplace"</span>
-                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Contact Support"</span>
-                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Go to rides"</span>
+                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Book a ride to Camden"</span>
+                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Find a plumber"</span>
+                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Buy a sofa"</span>
+                  <span className="p-1.5 bg-slate-50 dark:bg-slate-850 rounded-lg">💬 "Sell my bike"</span>
                 </div>
               </div>
             </motion.div>
