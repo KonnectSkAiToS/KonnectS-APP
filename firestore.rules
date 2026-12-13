@@ -701,6 +701,14 @@ service cloud.firestore {
       }
     }
 
+    // ---------- Payouts (Stripe Connect) ----------
+    // Written only by the payment server (payments/index.js) with the Admin SDK. A worker may read
+    // their own payout status; nobody can write it from the app, so "payouts enabled" cannot be faked.
+    match /payout_accounts/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if false;
+    }
+
     match /items/{itemId} {   // agents may hide/restore a listing, nothing else
       allow update: if isSupport() && changed().hasOnly(['status', 'previousStatus', 'moderatedBy', 'moderationReason', 'updatedAt', 'lastSupportAuditId']) &&
         incoming().status in ['hidden', 'available'] && audited(incoming().get('lastSupportAuditId', null));

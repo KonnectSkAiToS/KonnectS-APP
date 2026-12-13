@@ -16,6 +16,7 @@ import {
   connectFirestoreEmulator,
 } from "firebase/firestore";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
+import { getFunctions } from "firebase/functions";
 import firebaseConfig from "../../firebase-applet-config.json";
 
 const useEmulators =
@@ -38,6 +39,8 @@ export const db = useEmulators
 
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+// Cloud Functions: the payment server (payments/) runs in London, like the support functions.
+export const functions = getFunctions(app, "europe-west2");
 export const googleProvider = new GoogleAuthProvider();
 
 if (useEmulators) {
