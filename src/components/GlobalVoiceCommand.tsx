@@ -18,6 +18,12 @@ export function GlobalVoiceCommand() {
   const [voiceGuidanceEnabled, setVoiceGuidanceEnabled] = useState(() => {
     return localStorage.getItem('voice_guidance_enabled') === 'true';
   });
+  // Wake word ("Konnects") mode: opt-in, persisted, default OFF.
+  const [wakeWordEnabled, setWakeWordEnabled] = useState(() => {
+    return localStorage.getItem('konnects_wake_word_enabled') === 'true';
+  });
+  const [wakeListening, setWakeListening] = useState(false);
+  const [wakeError, setWakeError] = useState<string | null>(null);
 
   const longPressTimerRef = useRef<any>(null);
   const isLongPressActiveRef = useRef(false);
@@ -246,6 +252,252 @@ export function GlobalVoiceCommand() {
     }
   }, [speakGuidance, triggerNavigation, triggerSpecialSearch]);
 
+  // ---- Wake word ("Konnects") engine -------------------------------------
+  // Honest browser limits: this only listens while KonnectS is open in the
+  // foreground. Browsers cannot listen in the background or when closed.
+  const wakeEnabledRef = useRef(wakeWordEnabled);
+  const wakeRecRef = useRef<any>(null);
+  const wakeModeRef = useRef<'idle' | 'command'>('idle');
+  const wakeResultIndexRef = useRef(-1);
+  const wakeRestartTimerRef = useRef<any>(null);
+  const wakeCommandTimerRef = useRef<any>(null);
+  const wakeBackoffRef = useRef(300);
+  const wakeIntentionalStopRef = useRef(false);
+  const parseCommandRef = useRef(parseCommand);
+  parseCommandRef.current = parseCommand;
+
+  const WAKE_PATTERN = /\b(konnects|konnect|connects|connect s)\b/i;
+
+  const playWakeCue = useCallback(() => {
+    haptics.success();
+    try {
+      const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.15);
+      osc.onended = () => { try { ctx.close(); } catch (x) {} };
+    } catch (x) {}
+  }, []);
+
+  const logVoiceCommand = useCallback((text: string) => {
+    try {
+      const existingRaw = localStorage.getItem('global_voice_command_history');
+      const history = existingRaw ? JSON.parse(existingRaw) : [];
+      if (Array.isArray(history)) {
+        history.unshift({ text, timestamp: new Date().toISOString() });
+        localStorage.setItem('global_voice_command_history', JSON.stringify(history.slice(0, 50)));
+        window.dispatchEvent(new CustomEvent('global_voice_command_logged', { detail: text }));
+      }
+    } catch (e) {
+      console.error('Error logging voice command:', e);
+    }
+  }, []);
+
+  const exitWakeCommandMode = useCallback(() => {
+    wakeModeRef.current = 'idle';
+    wakeResultIndexRef.current = -1;
+    if (wakeCommandTimerRef.current) clearTimeout(wakeCommandTimerRef.current);
+    setIsListening(false);
+  }, []);
+
+  const runWakeCommand = useCallback((command: string, fullText: string) => {
+    wakeModeRef.current = 'idle';
+    wakeResultIndexRef.current = -1;
+    if (wakeCommandTimerRef.current) clearTimeout(wakeCommandTimerRef.current);
+    setTranscript(fullText);
+    logVoiceCommand(fullText);
+    parseCommandRef.current(command);
+    // Hands-free: close the overlay by itself if nothing else closed it.
+    setTimeout(() => setIsListening(false), 6000);
+  }, [logVoiceCommand]);
+
+  const enterWakeCommandMode = useCallback((resultIndex: number) => {
+    wakeModeRef.current = 'command';
+    wakeResultIndexRef.current = resultIndex;
+    playWakeCue();
+    setRecognizedAction(null);
+    setTranscript('Yes? Speak your command…');
+    setIsListening(true);
+    if (wakeCommandTimerRef.current) clearTimeout(wakeCommandTimerRef.current);
+    wakeCommandTimerRef.current = setTimeout(() => {
+      exitWakeCommandMode();
+    }, 8000);
+  }, [playWakeCue, exitWakeCommandMode]);
+
+  const handleWakeResult = useCallback((event: any) => {
+    wakeBackoffRef.current = 300;
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const result = event.results[i];
+      // Prefer an alternative that contains the wake word.
+      let text = result[0]?.transcript || '';
+      for (let a = 0; a < result.length; a++) {
+        if (WAKE_PATTERN.test(result[a].transcript || '')) {
+          text = result[a].transcript;
+          break;
+        }
+      }
+      const match = text.match(WAKE_PATTERN);
+      const remainder = match
+        ? text.slice((match.index || 0) + match[0].length).trim().replace(/^[,.!? ]+/, '')
+        : '';
+
+      if (wakeModeRef.current === 'idle') {
+        if (!match) continue;
+        if (result.isFinal && remainder) {
+          // "Konnects, go to rides" in one breath.
+          playWakeCue();
+          setRecognizedAction(null);
+          setIsListening(true);
+          runWakeCommand(remainder, text.trim());
+        } else if (wakeResultIndexRef.current !== i) {
+          enterWakeCommandMode(i);
+          if (remainder) setTranscript(remainder);
+        }
+      } else {
+        // Command capture mode.
+        if (i === wakeResultIndexRef.current) {
+          if (result.isFinal && remainder) {
+            runWakeCommand(remainder, text.trim());
+          } else if (remainder) {
+            setTranscript(remainder);
+          }
+        } else if (i > wakeResultIndexRef.current) {
+          if (result.isFinal) {
+            const command = text.trim();
+            if (command) runWakeCommand(command, command);
+          } else if (text.trim()) {
+            setTranscript(text.trim());
+          }
+        }
+      }
+    }
+  }, [playWakeCue, runWakeCommand, enterWakeCommandMode]);
+
+  const startWakeRecognition = useCallback(() => {
+    if (!wakeEnabledRef.current) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (wakeRecRef.current) return;
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    const rec = new SpeechRecognition();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-GB';
+    rec.maxAlternatives = 3;
+    wakeIntentionalStopRef.current = false;
+    // Result indices reset on a fresh session.
+    if (wakeModeRef.current === 'command') wakeResultIndexRef.current = -1;
+
+    rec.onstart = () => setWakeListening(true);
+    rec.onresult = handleWakeResult;
+    rec.onerror = (e: any) => {
+      console.error('Wake word recognition error:', e.error);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        // Permission denied/revoked: turn the mode off honestly.
+        wakeEnabledRef.current = false;
+        setWakeWordEnabled(false);
+        localStorage.setItem('konnects_wake_word_enabled', 'false');
+        setWakeError('Microphone access is blocked. Allow the microphone for konnects.uk in your browser settings, then turn the wake word on again.');
+        exitWakeCommandMode();
+      }
+      // Other errors (no-speech, aborted, network): onend restarts with backoff.
+    };
+    rec.onend = () => {
+      if (wakeRecRef.current === rec) wakeRecRef.current = null;
+      setWakeListening(false);
+      if (wakeEnabledRef.current && !wakeIntentionalStopRef.current &&
+          (typeof document === 'undefined' || document.visibilityState === 'visible')) {
+        const delay = wakeBackoffRef.current;
+        wakeBackoffRef.current = Math.min(wakeBackoffRef.current * 2, 5000);
+        if (wakeRestartTimerRef.current) clearTimeout(wakeRestartTimerRef.current);
+        wakeRestartTimerRef.current = setTimeout(() => startWakeRecognition(), delay);
+      }
+    };
+
+    wakeRecRef.current = rec;
+    try {
+      rec.start();
+    } catch (x) {
+      wakeRecRef.current = null;
+      if (wakeRestartTimerRef.current) clearTimeout(wakeRestartTimerRef.current);
+      wakeRestartTimerRef.current = setTimeout(() => startWakeRecognition(), 1000);
+    }
+  }, [handleWakeResult, exitWakeCommandMode]);
+
+  const stopWakeRecognition = useCallback(() => {
+    wakeIntentionalStopRef.current = true;
+    if (wakeRestartTimerRef.current) clearTimeout(wakeRestartTimerRef.current);
+    try {
+      wakeRecRef.current?.stop();
+    } catch (x) {}
+    wakeRecRef.current = null;
+    setWakeListening(false);
+  }, []);
+
+  const setWakeWord = useCallback(async (on: boolean) => {
+    if (!on) {
+      wakeEnabledRef.current = false;
+      setWakeWordEnabled(false);
+      localStorage.setItem('konnects_wake_word_enabled', 'false');
+      setWakeError(null);
+      exitWakeCommandMode();
+      stopWakeRecognition();
+      return;
+    }
+    if (!isSupported) {
+      setWakeError('Wake word is not supported on this browser (for example iPhone Safari). Try Chrome on Android or desktop.');
+      return;
+    }
+    // Ask for microphone permission once, up front, so the user sees the
+    // browser prompt now rather than mid-conversation.
+    try {
+      if (navigator.mediaDevices?.getUserMedia) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    } catch (x) {
+      setWakeError('Microphone access was denied. Allow the microphone for konnects.uk in your browser settings, then turn the wake word on again.');
+      return;
+    }
+    wakeEnabledRef.current = true;
+    setWakeWordEnabled(true);
+    localStorage.setItem('konnects_wake_word_enabled', 'true');
+    setWakeError(null);
+    wakeBackoffRef.current = 300;
+    // Only one recognition session can run at a time.
+    try { recognition?.stop(); } catch (x) {}
+    setIsListening(false);
+    startWakeRecognition();
+  }, [isSupported, exitWakeCommandMode, stopWakeRecognition, startWakeRecognition, recognition]);
+
+  // Resume on load if the user left it on; pause when tab hidden.
+  useEffect(() => {
+    if (wakeEnabledRef.current) startWakeRecognition();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        stopWakeRecognition();
+      } else if (wakeEnabledRef.current) {
+        wakeBackoffRef.current = 300;
+        startWakeRecognition();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopWakeRecognition();
+      if (wakeCommandTimerRef.current) clearTimeout(wakeCommandTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!isSupported) return;
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -361,6 +613,16 @@ export function GlobalVoiceCommand() {
       alert('Web Speech Recognition API is unsupported on this browser.');
       return;
     }
+    if (wakeEnabledRef.current) {
+      // Wake word mode owns the microphone: a tap means "hear my command now".
+      if (wakeModeRef.current === 'command') {
+        exitWakeCommandMode();
+      } else {
+        startWakeRecognition();
+        enterWakeCommandMode(-1);
+      }
+      return;
+    }
     if (inactivityTimerRef.current) {
       clearTimeout(inactivityTimerRef.current);
     }
@@ -414,6 +676,49 @@ export function GlobalVoiceCommand() {
                 </span>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Global Voice Control Hub</h3>
                 <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wide mt-1">Tap standard mic & say these vocal shortcuts</p>
+              </div>
+
+              {/* Wake word toggle */}
+              <div className="mt-4 p-3.5 bg-indigo-50 dark:bg-indigo-950/20 rounded-2xl border border-indigo-150/50 text-left">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-black text-slate-800 dark:text-indigo-200 block">Wake word: say “Konnects”</span>
+                    <span className="text-[9px] font-bold text-slate-400 block uppercase leading-none mt-1">
+                      {wakeWordEnabled
+                        ? (wakeListening ? 'Listening for “Konnects”…' : 'Starting…')
+                        : 'Hands-free voice commands'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!isSupported}
+                    onClick={() => { haptics.light(); setWakeWord(!wakeWordEnabled); }}
+                    className={`px-3 py-1.5 rounded-xl text-[9px] font-extrabold uppercase tracking-widest transition-colors border-none shrink-0 ${
+                      !isSupported
+                        ? 'bg-slate-200 text-slate-400 dark:bg-slate-800 cursor-not-allowed'
+                        : wakeWordEnabled
+                        ? 'bg-indigo-600 text-white cursor-pointer'
+                        : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-300 cursor-pointer'
+                    }`}
+                  >
+                    {wakeWordEnabled ? '🎙️ ON' : '🎙️ OFF'}
+                  </button>
+                </div>
+                {!isSupported ? (
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-2.5 leading-relaxed">
+                    Wake word is not supported on this browser (for example iPhone Safari). Try Chrome on Android or desktop.
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-2.5 leading-relaxed">
+                    When on, KonnectS listens for the word “Konnects” while the app is open, then hears your command — for example, “Konnects, go to rides”. It stops when you switch apps or close KonnectS; it cannot listen in the background. Keeping the microphone on uses extra battery.
+                  </p>
+                )}
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-1.5 leading-relaxed">
+                  Your browser processes speech to detect the wake word (in Chrome, audio is sent to Google's speech service). KonnectS only acts after the wake word, and KonnectS does not record or store your voice.
+                </p>
+                {wakeError && (
+                  <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold mt-2 leading-relaxed">{wakeError}</p>
+                )}
               </div>
 
               {/* Scrollable list of shortcuts */}
@@ -537,8 +842,8 @@ export function GlobalVoiceCommand() {
               exit={{ y: 50, opacity: 0 }}
               className="bg-white dark:bg-slate-905 w-full max-w-sm rounded-[35px] p-6 text-center space-y-6 shadow-2xl border border-slate-105 dark:border-slate-800 relative"
             >
-              <button 
-                onClick={() => setIsListening(false)}
+              <button
+                onClick={() => { if (wakeEnabledRef.current) exitWakeCommandMode(); else setIsListening(false); }}
                 className="absolute top-4 right-4 p-2 bg-slate-50 dark:bg-slate-800 rounded-xl hover:bg-slate-100 transition-all border-none cursor-pointer"
               >
                 <X size={16} />
@@ -634,6 +939,19 @@ export function GlobalVoiceCommand() {
         )}
       </AnimatePresence>
 
+      {/* Wake word listening indicator (tap to manage in voice help) */}
+      {wakeWordEnabled && wakeListening && !isListening && !showHelpOpen && (
+        <button
+          type="button"
+          onClick={() => setShowHelpOpen(true)}
+          className="fixed bottom-[140px] left-4 lg:bottom-[88px] lg:left-6 z-40 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/85 dark:bg-slate-800/90 text-white text-[10px] font-bold shadow-lg border-none cursor-pointer"
+          aria-label="Wake word listening. Tap to manage voice settings."
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          Say “Konnects”
+        </button>
+      )}
+
       {/* Quick Command Overlay */}
       <AnimatePresence>
         {showQuickCommands && (
@@ -672,7 +990,7 @@ export function GlobalVoiceCommand() {
                     setTranscript("Check my sync status");
                     setIsListening(true);
                     setTimeout(() => {
-                      const statusMsg = "Reconciliation complete. Supabase and Firestore queues are fully aligned with 0 pending writes.";
+                      const statusMsg = navigator.onLine ? "You are online. KonnectS saves your data to Firestore as you use the app." : "You appear to be offline. Changes will sync to Firestore when you reconnect.";
                       setRecognizedAction("✓ Sync Status Checked");
                       speakGuidance(statusMsg);
                       window.dispatchEvent(new CustomEvent('urbanNet_new_notification', {
