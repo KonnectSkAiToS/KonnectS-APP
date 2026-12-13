@@ -27,6 +27,7 @@ import { Camera, Film, Play } from 'lucide-react';
 import { WorkerReel } from '../types/reels';
 import { getStoredLocalReels } from '../utils/reelsData';
 import { ReelViewerModal } from './ReelViewerModal';
+import { useVoiceAction } from '../voice/voiceActions';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
@@ -590,6 +591,14 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
       setBookingStatus('idle');
     }
   };
+
+  // "KonnectS, find a plumber".
+  useVoiceAction((action) => {
+    if (action.type !== 'search' || action.tab !== 'services') return false;
+    setSearchQuery(action.term);
+    setActiveSector('all');
+    return true;
+  });
 
   // Global search event listener
   useEffect(() => {

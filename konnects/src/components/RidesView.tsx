@@ -10,6 +10,7 @@ import { APIProvider, Map, Marker } from '@vis.gl/react-google-maps';
 import { QuickSOS } from './QuickSOS';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
+import { useVoiceAction } from '../voice/voiceActions';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logSyncEvent } from '../services/dbSyncService';
@@ -71,6 +72,22 @@ export function RidesView() {
   const [mapLayers, setMapLayers] = useState({ hubs: true });
   const [scheduledTime, setScheduledTime] = useState('');
   const [isScheduling, setIsScheduling] = useState(false);
+
+  // "KonnectS, book a ride to Camden": fill the destination and search,
+  // the same as tapping Find drivers. Booking still needs a member account.
+  useVoiceAction((action) => {
+    if (action.type !== 'ride') return false;
+    setStep(1);
+    if (action.destination) setDestination(action.destination);
+    if (!action.destination) {
+      setSearchError('Where would you like to go? Say or type a destination.');
+      return true;
+    }
+    if (!requireUserMode('book')) return true;
+    setSearchError('');
+    setStep(2);
+    return true;
+  });
 
   // TfL & National Rail real-time peak congestion suggestions state
   const [selectedTransitMode, setSelectedTransitMode] = useState<'cab' | 'hybrid'>('cab');

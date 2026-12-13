@@ -22,6 +22,7 @@ import {
 import { ReelViewerModal } from './ReelViewerModal';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
+import { useVoiceAction } from '../voice/voiceActions';
 import { db } from '../lib/firebase';
 import { collection, addDoc, getDocs, doc, serverTimestamp, query, orderBy } from 'firebase/firestore';
 
@@ -80,6 +81,12 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
     if (requireWorkerMode('post')) setShowCreateModal(true);
   };
   const [createType, setCreateType] = useState<'reel' | 'photo' | 'post'>('reel');
+  // "KonnectS, post a reel".
+  useVoiceAction((action) => {
+    if (action.type !== 'post') return false;
+    openCreateModal();
+    return true;
+  });
 
   // Form Inputs for Create Reel/Photo/Post
   const [titleInput, setTitleInput] = useState('');
