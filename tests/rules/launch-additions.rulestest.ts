@@ -230,9 +230,9 @@ describe('customer mode vs worker mode', () => {
   const showcase = (workerId: string) => ({ workerId, title: 'Boiler swap', createdAt: serverTimestamp() });
 
   beforeEach(async () => {
-    await seedUser('cora');                                              // customer, never a worker
-    await seedUser('wes', { isWorker: true, isWorkerMode: false });      // worker profile, customer mode on
-    await seedUser('wanda', { isWorker: true, isWorkerMode: true });     // worker mode on
+    await seedUser('cora'); // customer, never a worker
+    await seedUser('wes', { isWorker: true, isWorkerMode: false }); // worker profile, customer mode on
+    await seedUser('wanda', { isWorker: true, isWorkerMode: true }); // worker mode on
     await seed((db) => setDoc(doc(db, 'items', 'i1'), {
       sellerId: 'wanda', title: 'Bike', price: 100, isFree: false, status: 'available', createdAt: Timestamp.now(),
     }));
