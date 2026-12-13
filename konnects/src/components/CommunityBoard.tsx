@@ -31,7 +31,7 @@ interface ThreadItem {
 }
 
 export function CommunityBoard() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [selectedThread, setSelectedThread] = useState<ThreadItem | null>(null);
   const [filterCategory, setFilterCategory] = useState<string>('all');
@@ -68,6 +68,7 @@ export function CommunityBoard() {
 
   const handlePostThread = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAccount()) return;
     if (!newTitle.trim() || !newContent.trim() || !user) return;
     setIsSubmitting(true);
 
@@ -98,6 +99,7 @@ export function CommunityBoard() {
 
   const handlePostReply = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAccount()) return;
     if (!replyText.trim() || !selectedThread || !user) return;
 
     try {
@@ -121,6 +123,7 @@ export function CommunityBoard() {
 
   const handleReaction = async (thread: ThreadItem, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requireAccount()) return;
     try {
       await updateDoc(doc(db, 'discussions', thread.id), {
         reactions: (thread.reactions || 0) + 1

@@ -20,7 +20,7 @@ interface SafetyAlert {
 }
 
 export function CommunitySafety() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [alerts, setAlerts] = useState<SafetyAlert[]>([]);
   const [showBroadcastModal, setShowBroadcastModal] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
@@ -60,6 +60,7 @@ export function CommunitySafety() {
 
   const handleBroadcastSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAccount()) return;
     if (!title.trim() || !description.trim()) return;
     setBroadcasting(true);
 

@@ -162,6 +162,7 @@ export function MarketplaceItemCard({
   }, [arOpen, user?.uid, item.id]);
 
   const captureARScene = async () => {
+    if (!requireAccount()) return;
     if (!user?.uid) return;
     setShowShutterFlash(true);
     setTimeout(() => setShowShutterFlash(false), 300);

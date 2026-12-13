@@ -54,7 +54,7 @@ import { Testimonials } from './Testimonials';
 import { LazyImage } from './LazyImage';
 
 export function MarketplaceView() {
-  const { user, profile, requireAccount } = useAuth();
+  const { user, profile, requireAccount, requireWorkerMode, requireUserMode } = useAuth();
   const [items, setItems] = useState<MarketplaceItem[]>([]);
   const [activeFilter, setActiveFilter] = useState('all');
   const [onlyVerified, setOnlyVerified] = useState(false);
@@ -336,7 +336,8 @@ export function MarketplaceView() {
   const filters = ['all', 'food', 'clothing', 'electronics', 'furniture', 'other'];
 
   const handleCreateListing = async () => {
-    if (!requireAccount()) return;
+    // Selling is a worker-mode action; customer mode can only browse and buy.
+    if (!requireWorkerMode('sell')) return;
     if (!newTitle.trim()) {
       alert("Please provide a title for what you are selling!");
       return;
@@ -901,7 +902,7 @@ export function MarketplaceView() {
   };
 
   const handleMakeOffer = async () => {
-    if (!requireAccount()) return;
+    if (!requireUserMode('buy')) return;
     if (!offerModalItem || !user) return;
     if (!offerPrice || Number(offerPrice) <= 0) return;
 
@@ -939,6 +940,7 @@ export function MarketplaceView() {
   };
 
   const addToCart = (item: MarketplaceItem) => {
+    if (!requireUserMode('buy')) return;
     if (cart.find(i => i.id === item.id)) return;
     setCart(prev => [...prev, item]);
   };
@@ -1073,7 +1075,8 @@ export function MarketplaceView() {
             )}
           </button>
           <button 
-            onClick={() => { if (requireAccount()) setShowCreateModal(true); }}
+            onClick={() => { if (requireWorkerMode('sell')) setShowCreateModal(true); }}
+            aria-label="Sell an item"
             className="p-3 bg-slate-900 text-white rounded-2xl shadow-lg active:scale-95 transition-all"
           >
             <Plus size={20} />
@@ -1684,7 +1687,7 @@ export function MarketplaceView() {
 
                     <button
                       onClick={() => {
-                        if (!requireAccount()) return;
+                        if (!requireUserMode('buy')) return;
                         haptics.heavy();
                         const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
                         const shippingCostVal = shippingMethod === 'individual' 
@@ -1740,7 +1743,7 @@ export function MarketplaceView() {
                     isSaved={profile?.savedItems?.includes(item.id)}
                     onSave={() => toggleSave(item.id)}
                     onAddToCart={() => addToCart(item)}
-                    onMakeOffer={() => { if (requireAccount()) setOfferModalItem(item); }}
+                    onMakeOffer={() => { if (requireUserMode('buy')) setOfferModalItem(item); }}
                     onUpdateStatus={(st: any) => updateStatus(item.id, st)}
                     onAddPhoto={() => handleUpdateImages(item.id)}
                     onOpenAiStudio={() => setInspectingItemForAi(item)}
@@ -1767,7 +1770,7 @@ export function MarketplaceView() {
       />
 
       <CreateListingModal 
-        show={showCreateModal}
+        show={showCreateModal && !!profile?.isWorkerMode}
         onClose={() => setShowCreateModal(false)}
         title={newTitle}
         setTitle={setNewTitle}

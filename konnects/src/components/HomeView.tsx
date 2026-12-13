@@ -34,7 +34,7 @@ const tipIconsMap: Record<string, any> = {
 };
 
 export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => void }) {
-  const { profile, toggleWorkerMode: authToggleWorkerMode, requireAccount } = useAuth();
+  const { profile, toggleWorkerMode: authToggleWorkerMode, requireAccount, requireWorkerMode } = useAuth();
   const [proTips, setProTips] = useState<any[]>([]);
   const [loadingTips, setLoadingTips] = useState(true);
   const [safetyAlerts, setSafetyAlerts] = useState<any[]>([]);
@@ -3018,6 +3018,7 @@ export function HomeView({ onNavigateReferral }: { onNavigateReferral?: () => vo
                   type="button"
                   onClick={() => {
                     setQuickActionsOpen(false);
+                    if (!requireWorkerMode('sell')) return;
                     if ((window as any).__navigateTab) {
                       (window as any).__navigateTab('marketplace');
                     }

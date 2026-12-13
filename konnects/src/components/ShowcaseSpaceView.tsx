@@ -53,7 +53,7 @@ const generateUniqueId = (prefix: string): string => {
 const getCurrentIsoString = (): string => new Date().toISOString();
 
 export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSpaceViewProps) {
-  const { profile, requireAccount } = useAuth();
+  const { profile, requireAccount, requireWorkerMode } = useAuth();
   
   // The primary 3 spaces requested by user
   const [activeSpace, setActiveSpace] = useState<'reels' | 'pics' | 'posts'>(initialSpace);
@@ -75,6 +75,10 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
   
   // Create Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
+  // Posting reels, pics and posts is a worker-mode action; customer mode only views.
+  const openCreateModal = () => {
+    if (requireWorkerMode('post')) setShowCreateModal(true);
+  };
   const [createType, setCreateType] = useState<'reel' | 'photo' | 'post'>('reel');
 
   // Form Inputs for Create Reel/Photo/Post
@@ -399,7 +403,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
     haptics.light();
     if (story.type === 'create') {
       setCreateType(activeSpace === 'reels' ? 'reel' : activeSpace === 'pics' ? 'photo' : 'post');
-      setShowCreateModal(true);
+      openCreateModal();
       return;
     }
 
@@ -427,6 +431,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Handle Likes for Posts
   const handleToggleLikePost = (postId: string) => {
+    if (!requireAccount()) return;
     haptics.light();
     const isLiked = !likedPostIds[postId];
     setLikedPostIds(prev => {
@@ -452,6 +457,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Handle adding comments
   const handleAddComment = (postId: string) => {
+    if (!requireAccount()) return;
     if (!newCommentText.trim()) return;
     haptics.success();
     const commentItem = {
@@ -568,8 +574,8 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Submit Handler
   const handlePublish = async (e: React.FormEvent) => {
-    if (!requireAccount()) return;
     e.preventDefault();
+    if (!requireWorkerMode('post')) return;
     if (!titleInput.trim()) {
       setErrorMsg('Please enter a title');
       return;
@@ -745,7 +751,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
             onClick={() => {
               haptics.light();
               setCreateType(activeSpace === 'reels' ? 'reel' : activeSpace === 'pics' ? 'photo' : 'post');
-              setShowCreateModal(true);
+              openCreateModal();
             }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs shadow-md shadow-indigo-600/20 active:scale-95 transition-all cursor-pointer border-none"
           >
@@ -1255,7 +1261,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 onClick={() => {
                   haptics.light();
                   setCreateType('reel');
-                  setShowCreateModal(true);
+                  openCreateModal();
                 }}
                 className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black shrink-0 hover:bg-indigo-500 shadow-sm transition-all"
               >
@@ -1269,7 +1275,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">No reels found for this trade</h3>
                 <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">Be the first tradesperson to put a reel about your recent work!</p>
                 <button
-                  onClick={() => { setCreateType('reel'); setShowCreateModal(true); }}
+                  onClick={() => { setCreateType('reel'); openCreateModal(); }}
                   className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold"
                 >
                   Post First Reel
@@ -1370,7 +1376,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 onClick={() => {
                   haptics.light();
                   setCreateType('photo');
-                  setShowCreateModal(true);
+                  openCreateModal();
                 }}
                 className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black shrink-0 hover:bg-emerald-500 shadow-sm transition-all"
               >
@@ -1384,7 +1390,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">No project photos yet</h3>
                 <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">Upload before & after photos of your craft!</p>
                 <button
-                  onClick={() => { setCreateType('photo'); setShowCreateModal(true); }}
+                  onClick={() => { setCreateType('photo'); openCreateModal(); }}
                   className="mt-4 px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold"
                 >
                   Upload First Photo
@@ -1580,7 +1586,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
               onClick={() => {
                 haptics.light();
                 setCreateType('post');
-                setShowCreateModal(true);
+                openCreateModal();
               }}
               className="p-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm cursor-pointer hover:border-indigo-400 transition-all flex items-center gap-3"
             >
@@ -1606,7 +1612,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">No posts in this category</h3>
                 <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">Publish a pro tip or ask a local trade specialist a question.</p>
                 <button
-                  onClick={() => { setCreateType('post'); setShowCreateModal(true); }}
+                  onClick={() => { setCreateType('post'); openCreateModal(); }}
                   className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold"
                 >
                   Write Post
@@ -1879,7 +1885,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
           CREATE MODAL (+ Post Reel, Share Pictures, Write Post)
           ========================================================================= */}
       <AnimatePresence>
-        {showCreateModal && (
+        {showCreateModal && profile?.isWorkerMode && (
           <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
               initial={{ y: 80, opacity: 0 }}
