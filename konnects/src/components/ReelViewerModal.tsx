@@ -187,6 +187,7 @@ export function ReelViewerModal({
   };
 
   const handleBookmark = () => {
+    if (!requireAccount()) return;
     if (!activeReel) return;
     haptics.light();
     const isCurrentlyBookmarked = !!bookmarkedReelIds[activeReel.id];

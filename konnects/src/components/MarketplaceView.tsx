@@ -940,6 +940,7 @@ export function MarketplaceView() {
   };
 
   const addToCart = (item: MarketplaceItem) => {
+    if (!requireAccount()) return;
     if (cart.find(i => i.id === item.id)) return;
     setCart(prev => [...prev, item]);
   };

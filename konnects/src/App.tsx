@@ -632,7 +632,7 @@ function AppContent() {
         </div>
       )}
 
-      {/* Worker-only action gate: members can view and buy, only worker mode can sell, post or offer */}
+      {/* Worker-only action gate: normal users can view and buy, only workers can sell, post or offer */}
       {workerModePrompt && !signInPromptOpen && (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Switch to worker mode">
           <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-center shadow-2xl">
@@ -643,7 +643,7 @@ function AppContent() {
               {workerModePrompt === "ride" && "Switch to worker mode to offer rides"}
             </h2>
             <p className="text-sm text-slate-500">
-              As a member you can browse and buy products, watch reels and
+              As a normal user you can browse and buy products, watch reels and
               posts, and book services and rides. Selling, posting and offering
               services or rides need worker mode. You can switch back any time.
             </p>

@@ -431,6 +431,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Handle Likes for Posts
   const handleToggleLikePost = (postId: string) => {
+    if (!requireAccount()) return;
     haptics.light();
     const isLiked = !likedPostIds[postId];
     setLikedPostIds(prev => {
@@ -456,6 +457,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
   // Handle adding comments
   const handleAddComment = (postId: string) => {
+    if (!requireAccount()) return;
     if (!newCommentText.trim()) return;
     haptics.success();
     const commentItem = {

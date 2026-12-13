@@ -437,4 +437,49 @@ describe('guest browsing (anonymous auth)', () => {
     }));
     await assertFails(updateDoc(doc(asGuest(), 'worker_reels', 'reel1'), { likesCount: 4 }));
   });
+  // The guest tab is explore-only. Each write below is valid for a real
+  // signed-in account in worker mode (checked first as 'wanda'), so the only
+  // thing stopping the guest is that the session is anonymous.
+  it('blocks a guest from every action, even with a worker-mode profile', async () => {
+    await seedUser('guest1', { isWorker: true, isWorkerMode: true });
+    await seedUser('wanda', { isWorker: true, isWorkerMode: true });
+    await seedUser('alice');
+    await seed(async (db) => {
+      await setDoc(doc(db, 'items', 'item1'), { sellerId: 'alice', title: 'Bike', price: 50, isFree: false, status: 'available', createdAt: Timestamp.now() });
+      await setDoc(doc(db, 'worker_reels', 'reel1'), { workerId: 'alice', likesCount: 3, createdAt: Timestamp.now() });
+      await setDoc(doc(db, 'bookings', 'b1'), { customerId: 'alice', serviceType: 'cleaning', status: 'pending', createdAt: Timestamp.now() });
+      await setDoc(doc(db, 'discussions', 'd1'), { authorId: 'alice', title: 'Hi', content: 'x', replies: [], reactions: 0, createdAt: Timestamp.now() });
+      await setDoc(doc(db, 'community_pulse', 'p1'), { supportersCount: 0, rsvpedUsers: [] });
+    });
+
+    const writes: Array<[string, (db: any, uid: string) => Promise<unknown>]> = [
+      ['sell an item', (db, uid) => addDoc(collection(db, 'items'), { sellerId: uid, title: 'Chair', price: 5, isFree: false, status: 'available', createdAt: serverTimestamp() })],
+      ['make an offer', (db, uid) => addDoc(collection(db, 'offers'), { itemId: 'item1', sellerId: 'alice', buyerId: uid, offerPrice: 40, status: 'pending', createdAt: serverTimestamp() })],
+      ['book a service', (db, uid) => addDoc(collection(db, 'bookings'), { customerId: uid, serviceType: 'cleaning', status: 'pending', createdAt: serverTimestamp() })],
+      ['send a message', (db, uid) => addDoc(collection(db, 'chats'), { senderId: uid, recipientId: 'alice', text: 'hi', roomId: 'room1', timestamp: serverTimestamp() })],
+      ['post a reel', (db, uid) => addDoc(collection(db, 'worker_reels'), { workerId: uid, title: 'Fix', createdAt: serverTimestamp() })],
+      ['write a post', (db, uid) => addDoc(collection(db, 'worker_posts'), { workerId: uid, body: 'Tip', createdAt: serverTimestamp() })],
+      ['upload a work photo', (db, uid) => addDoc(collection(db, 'work_photos'), { workerId: uid, mediaUrl: 'https://example.com/a.jpg', createdAt: serverTimestamp() })],
+      ['like a reel', (db) => updateDoc(doc(db, 'worker_reels', 'reel1'), { likesCount: 4 })],
+      ['start a discussion', (db, uid) => addDoc(collection(db, 'discussions'), { authorId: uid, title: 'Q', content: 'x', createdAt: serverTimestamp() })],
+      ['comment on a discussion', (db, uid) => updateDoc(doc(db, 'discussions', 'd1'), { replies: [{ authorId: uid, text: 'hi' }] })],
+      ['react to a discussion', (db) => updateDoc(doc(db, 'discussions', 'd1'), { reactions: 1 })],
+      ['chat in the community', (db, uid) => addDoc(collection(db, 'community_chats'), { senderId: uid, text: 'hi', timestamp: serverTimestamp() })],
+      ['support a pulse item', (db) => updateDoc(doc(db, 'community_pulse', 'p1'), { supportersCount: 1 })],
+      ['take a service job', (db, uid) => updateDoc(doc(db, 'bookings', 'b1'), { workerId: uid, status: 'accepted', updatedAt: serverTimestamp() })],
+      ['report a safety alert', (db, uid) => addDoc(collection(db, 'safety_alerts'), { userId: uid, text: 'x' })],
+      ['send feedback', (db, uid) => addDoc(collection(db, 'feedback'), { userId: uid, subject: 's', description: 'd' })],
+      ['edit their profile', (db, uid) => updateDoc(doc(db, 'users', uid), { bio: 'hello' })],
+      ['publish a public profile', (db, uid) => setDoc(doc(db, 'public_profiles', uid), { uid, username: uid, isWorker: true })],
+    ];
+
+    for (const [, write] of writes) {
+      await assertSucceeds(write(as('wanda'), 'wanda'));
+    }
+    for (const [what, write] of writes) {
+      await assertFails(write(asGuest(), 'guest1')).catch((err) => {
+        throw new Error(`guest was allowed to ${what}: ${err.message}`);
+      });
+    }
+  });
 });

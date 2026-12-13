@@ -19,7 +19,7 @@ interface PulseItem {
 }
 
 export function CommunityPulse() {
-  const { user, profile } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
   const [pulseItems, setPulseItems] = useState<PulseItem[]>([]);
   const [activeTab, setActiveTab] = useState<'all' | 'project' | 'volunteer' | 'discussion'>('all');
   const [loading, setLoading] = useState(true);
@@ -54,6 +54,7 @@ export function CommunityPulse() {
   }, []);
 
   const handleSupport = async (itemId: string) => {
+    if (!requireAccount()) return;
     try {
       const docRef = doc(db, 'community_pulse', itemId);
       await updateDoc(docRef, {
@@ -65,6 +66,7 @@ export function CommunityPulse() {
   };
 
   const handleRsvp = async (itemId: string, item: PulseItem) => {
+    if (!requireAccount()) return;
     if (!user) return;
     const rsvpList = item.rsvpedUsers || [];
     const editList = rsvpList.includes(user.uid) 
@@ -91,6 +93,7 @@ export function CommunityPulse() {
 
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAccount()) return;
     if (!newTitle.trim() || !newDesc.trim()) return;
 
     setIsSubmitting(true);
