@@ -564,7 +564,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw Object.assign(new Error('Enter the number in international format, e.g. +447700900123.'), { code: 'auth/invalid-phone-number' });
     }
     recaptchaRef.current?.clear();
-    const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, { size: 'invisible' });
+    recaptchaRef.current = null;
+    // Render each reCAPTCHA into a brand-new child element. Re-using the same element after
+    // clear() can fail with "reCAPTCHA has already been rendered in this element", which made a
+    // second attempt (or a resend) fail before any SMS was requested.
+    const container = document.getElementById(recaptchaContainerId);
+    if (!container) {
+      throw Object.assign(new Error('The security check could not start. Reload the page and try again.'), { code: 'auth/captcha-check-failed' });
+    }
+    container.innerHTML = '';
+    const slot = document.createElement('div');
+    container.appendChild(slot);
+    const verifier = new RecaptchaVerifier(auth, slot, { size: 'invisible' });
     recaptchaRef.current = verifier;
     try {
       const current = auth.currentUser;
