@@ -28,3 +28,5 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KONNECTS_2F4A5 }}
           projectId: konnects-2f4a5
+          # Keep preview links for 30 days (the most Firebase allows; default is 7d).
+          expires: 30d
