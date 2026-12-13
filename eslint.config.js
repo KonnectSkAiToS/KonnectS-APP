@@ -13,9 +13,8 @@ export default [
     ignores: [
       'dist/**/*',
       'node_modules/**/*',
-      // Legacy duplicate copies of the app. The build, the dev server and the deployed
-      // site only use the top-level src/, so linting these trees only produced noise
-      // (and made `npm run lint` fail on code that never ships).
+      // The live app in konnects/ has its own eslint config (run `npm run lint` there).
+      // This root config lints only firestore.rules and the support portal.
       'konnects/**/*',
       'bin/**/*',
       // Partial rule snippets that are appended to a full ruleset at deploy time. They are
@@ -37,7 +36,7 @@ export default [
     }
   },
   {
-    files: ['src/**/*.{ts,tsx}', 'server.ts', 'server/**/*.ts', 'support-portal/src/**/*.{ts,tsx}'],
+    files: ['support-portal/src/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tsParser,
       parserOptions: {

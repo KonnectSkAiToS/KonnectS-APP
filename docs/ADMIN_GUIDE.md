@@ -1,7 +1,7 @@
 # KonnectS Admin Panel: how it works
 
 The Admin Panel lets trusted people review workers, handle reports and SOS alerts, take down listings and
-suspend or ban accounts, with every action recorded. It is built into the root app (`src/features/admin/`).
+suspend or ban accounts, with every action recorded. It is built into the app (`konnects/src/features/admin/`).
 
 ---
 

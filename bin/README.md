@@ -1,18 +1,62 @@
 # bin/ — unused code moved here, not deleted
 
-On 2026-11-30 the unused files and folders in this repo were moved here (with
-`git mv`, so full history is preserved) instead of being deleted. Nothing in
-`bin/` is imported, built, or deployed: the live support portal is
-`support-portal/`, and `tsconfig.json` excludes `bin/` from type-checking.
-Note: the live main app is currently built by Vercel from `konnects/` (the
-Vercel project's Root Directory is set to `konnects`) — see "Restored" below.
-The repo-root app (`src/`, `package.json`, `vite.config.ts`) is the intended
-future live source, once the diverged files are merged and the Vercel Root
-Directory is switched to the repo root.
+Nothing in `bin/` is imported, built, or deployed. Files were moved with
+`git mv`, so their history is kept. To restore anything: `git mv bin/<path>
+<original-path>`. To delete it for good: `git rm -r bin/<path>`, after
+checking the live app still builds without it.
 
-To restore anything: `git mv bin/<path> <original-path>` (paths below), then
-re-add any import that was removed with it. To delete it for good: `git rm -r
-bin/<path>` — but only after confirming the live app still builds without it.
+**The live app is `konnects/`** (CI builds `konnects/` and Firebase Hosting
+serves `konnects/dist`). The live support portal is `support-portal/`.
+
+## 2026-12-13: second copy of the app and other unused files
+
+### `bin/root-app/` — the old repo-root copy of the app
+The repo root held a second, full copy of the app (`src/`, `server.ts`,
+`server/`, `index.html`, `vite.config.mts`, `public/`, `scripts/`). It was
+not built or deployed anywhere: both workflows build `konnects/` and
+`firebase.json` serves `konnects/dist`. 64 of its files were identical to
+`konnects/src/` and 39 had drifted, so every fix had to be made twice.
+Moved: `src/`, `server.ts`, `server/`, `index.html`, `vite.config.mts`,
+`public/`, `scripts/`, `init`, `bun.lock`, `KonnectS.png`, `metadata.json`,
+`firebase-blueprint.json`, `security_spec.md`.
+Root-only code that `konnects/` does not have yet, if you want it later:
+`src/components/ui/` (Button, Card, Modal…), `src/features/community/`,
+`src/features/services/`, `src/theme.ts`, `src/lib/publicProfile.ts`, and
+the hardened `server.ts` + `server/security.ts` (Gemini model constants,
+input clipping) with `src/tests/serverSecurity.test.ts`.
+Kept at the root because live code uses them: `firebase-applet-config.json`
+(imported by `support-portal/src/lib.ts`), `firestore.rules`,
+`storage.rules`, `firebase.json`, `firestore.indexes.json`, `tests/rules/`,
+`package.json` (now only lint and rules-test scripts), `.env.example`.
+
+### `bin/konnects/` — unused files from the live app folder
+- `firestore.rules`, `firebase.local.json`, `storage.local.rules`: not
+  deployed; root `firebase.json` deploys the root rules.
+- `scripts/generate_code_pdf.ts`: made the codebase PDF (see below).
+- `init`: only created an empty `.tmp` folder; it was the file used to hide
+  malware before. Removed from every `package.json` script.
+- `bun.lock`: second lockfile; CI uses npm.
+- `security_spec.md`: identical to the root copy.
+- `public/assets/*.png`: old icon sets (`-v4` and unsuffixed) and two
+  `aistudio/` images. Only the `-v5` icons are referenced.
+
+### `bin/support-portal/`
+- `init`: same as above.
+- `firestore.support.rules`: already merged into root `firestore.rules`.
+- `firebase.json`: not used; root `firebase.json` deploys the portal.
+
+### Deleted (exact copies already in bin/, or not worth keeping)
+- `konnects/fix.ts`, `konnects/fix_v4.ts`: identical to `bin/fix.ts` and
+  `bin/fix_v4.ts`.
+- `konnects/src/hooks/useWorkerFormValidation.ts`: identical to
+  `bin/src/hooks/useWorkerFormValidation.ts`, imported nowhere.
+- `konnects/public/KonnectS_Codebase.pdf` (13 MB): a PDF of the whole source
+  code. Hosting already excluded it. Still in git history.
+
+## History: 2026-11-30 pass
+
+Note: items 8 to 11, 14 and 15 below were later restored to `src/` and are
+now in `bin/root-app/src/` (and live in `konnects/src/`).
 
 ## What was deliberately NOT moved, and why
 
