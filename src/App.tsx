@@ -21,6 +21,7 @@ import { WorkerView } from './components/WorkerView';
 import { GeminiAssistant } from './components/GeminiAssistant';
 import { ChatView } from './components/ChatView';
 import { GlobalVoiceCommand } from './components/GlobalVoiceCommand';
+import { QuickActionsFab } from './components/QuickActionsFab';
 import { DeveloperHUD } from './components/DeveloperHUD';
 import { ConflictResolutionModal } from './components/ConflictResolutionModal';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -511,18 +512,11 @@ function AppContent() {
         </div>
       )}
 
-      {/* Floating Report Issue Trigger */}
-      <div className="fixed right-4 bottom-[124px] lg:right-6 lg:bottom-40 z-[45]">
-        <motion.button
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
-          className="w-10 h-10 lg:w-12 lg:h-12 bg-rose-500 hover:bg-rose-600 text-white rounded-full flex items-center justify-center shadow-2xl border-none cursor-pointer transition-all shadow-rose-500/30"
-          title="Report an Issue"
-        >
-          <Bug size={20} />
-        </motion.button>
-      </div>
+      {/* Single floating action button: voice, AI, help, report */}
+      <QuickActionsFab
+        activeTab={activeTab}
+        onReport={() => { haptics.light(); if (requireAccount()) setShowReportModal(true); }}
+      />
 
       <ReportIssueModal isOpen={showReportModal} onClose={() => setShowReportModal(false)} activeTab={activeTab} />
 

@@ -45,6 +45,13 @@ export function GeminiAssistant() {
     return suggestions;
   };
 
+  // Launched from the single QuickActionsFab (bottom-left).
+  useEffect(() => {
+    const onOpen = () => setIsOpen(true);
+    window.addEventListener('konnects:ai-assistant', onOpen);
+    return () => window.removeEventListener('konnects:ai-assistant', onOpen);
+  }, []);
+
   useEffect(() => {
     (window as any).__openAssistantWithMessage = (text: string) => {
       setIsOpen(true);
@@ -75,17 +82,6 @@ export function GeminiAssistant() {
 
   return (
     <>
-      {/* Floating Button */}
-      <motion.button
-        onClick={() => setIsOpen(true)}
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
-        className="fixed right-4 bottom-[72px] w-11 h-11 lg:right-6 lg:bottom-24 lg:w-14 lg:h-14 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-2xl z-50 shadow-slate-900/30"
-        id="ai-assistant-btn"
-      >
-        <Bot size={24} />
-      </motion.button>
-
       {/* Chat Window */}
       <AnimatePresence>
         {isOpen && (

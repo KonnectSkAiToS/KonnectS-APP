@@ -23,6 +23,8 @@ export async function ensurePublicProfile(profile: Record<string, any> | null | 
   for (const key of keys) {
     if (profile[key] !== undefined && profile[key] !== null) data[key] = profile[key];
   }
+  // Profile photos are saved as photoURL + avatarUrl; older profiles may only have photoURL.
+  if (!data.avatarUrl && profile.photoURL) data.avatarUrl = profile.photoURL;
 
   const signature = JSON.stringify(data);
   if (lastMirrored.get(profile.uid) === signature) return; // nothing changed

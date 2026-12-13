@@ -18,7 +18,7 @@ export async function uploadProfilePhoto(uid: string, file: File): Promise<strin
 
 /** Save the picture URL on the Firestore profile and on the Auth user. */
 export async function savePhotoURL(uid: string, photoURL: string): Promise<void> {
-  await setDoc(doc(db, 'users', uid), { photoURL, updatedAt: serverTimestamp() }, { merge: true });
+  await setDoc(doc(db, 'users', uid), { photoURL, avatarUrl: photoURL, updatedAt: serverTimestamp() }, { merge: true });
   if (auth.currentUser) {
     try {
       await updateAuthProfile(auth.currentUser, { photoURL });

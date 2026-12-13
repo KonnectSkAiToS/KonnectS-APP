@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, OAuthProvider, GoogleAuthProvider, signInAnonymously, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
+import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, OAuthProvider, GoogleAuthProvider, signInAnonymously, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, query, collection, where, getDocs } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
@@ -114,6 +114,30 @@ export const MOCK_PROFILES_MAP: Record<string, any> = {
   }
 };
 
+// Email-link (passwordless) sign-in: the no-SIM fallback next to mobile OTP.
+// Firebase has no built-in 6-digit email code, so this uses the real
+// email-link flow (sendSignInLinkToEmail / signInWithEmailLink). A true
+// 6-digit email code would need a Cloud Function + email sender (post-launch).
+const EMAIL_LINK_STORAGE_KEY = 'konnects_email_link_email';
+
+function friendlyEmailLinkError(err: any): Error {
+  const code = err?.code || '';
+  const messages: Record<string, string> = {
+    'auth/invalid-email': 'Please enter a valid email address.',
+    'auth/missing-email': 'Enter the email address the sign-in link was sent to.',
+    'auth/invalid-action-code': 'That sign-in link has expired or was already used. Request a new link from the login screen.',
+    'auth/expired-action-code': 'That sign-in link has expired. Request a new link from the login screen.',
+    'auth/operation-not-allowed': 'Email-link sign-in is not switched on yet. Please sign in with your email and password, or mobile OTP.',
+    'auth/unauthorized-continue-uri': 'This web address is not approved for email sign-in links yet. Please use konnects.uk or another sign-in method.',
+    'auth/invalid-continue-uri': 'This web address is not approved for email sign-in links yet. Please use konnects.uk or another sign-in method.',
+    'auth/too-many-requests': 'Too many sign-in emails requested. Please wait a while and try again.',
+    'auth/quota-exceeded': 'Too many sign-in emails requested. Please wait a while and try again.',
+    'auth/user-disabled': 'This account has been disabled.',
+    'auth/network-request-failed': 'Network problem — check your connection and try again.',
+  };
+  return Object.assign(new Error(messages[code] || err?.message || 'Email-link sign-in failed. Please try again.'), { code });
+}
+
 const DEFAULT_GUEST_PROFILE: UserProfile = {
   uid: 'guest-user',
   email: 'guest@konnects.dev',
@@ -143,6 +167,11 @@ interface AuthContextType {
   /** Sends an SMS code. Links the number to the signed-in user, or signs in with it when signed out. */
   sendPhoneCode: (phoneNumber: string, recaptchaContainerId: string) => Promise<void>;
   confirmPhoneCode: (code: string) => Promise<void>;
+  sendEmailSignInLink: (email: string) => Promise<void>;
+  completeEmailLinkSignIn: (email?: string) => Promise<void>;
+  emailLinkPending: boolean;
+  emailLinkError: string | null;
+  dismissEmailLink: () => void;
   logout: () => Promise<void>;
   // Guest browsing: anonymous session that can view everything public but
   // must complete a real sign-in before any action (create, chat, book...).
@@ -168,6 +197,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signingUpRef = useRef(false);
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
   const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
+
+  // Email-link sign-in completion (link opened from an email).
+  const [emailLinkPending, setEmailLinkPending] = useState(false);
+  const [emailLinkError, setEmailLinkError] = useState<string | null>(null);
+  const [emailLinkBusy, setEmailLinkBusy] = useState(false);
+  const [emailLinkPromptEmail, setEmailLinkPromptEmail] = useState('');
+  const emailLinkUrlRef = useRef<string | null>(null);
+  const emailLinkHandledRef = useRef(false);
 
   const isGuest = Boolean(user?.isAnonymous);
 
@@ -552,7 +589,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     recaptchaRef.current = verifier;
     try {
       const current = auth.currentUser;
-      phoneConfirmationRef.current = current && !current.phoneNumber
+      phoneConfirmationRef.current = current && !current.isAnonymous && !current.phoneNumber
         ? await linkWithPhoneNumber(current, e164, verifier)
         : await signInWithPhoneNumber(auth, e164, verifier);
     } catch (error) {
@@ -632,6 +669,78 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const sendEmailSignInLink = async (email: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)) {
+      throw Object.assign(new Error('Please enter a valid email address.'), { code: 'auth/invalid-email' });
+    }
+    try {
+      await sendSignInLinkToEmail(auth, normalized, {
+        // Back to wherever the user asked from (konnects.uk in production;
+        // preview domains work too, as long as they are authorized domains).
+        url: `${window.location.origin}/`,
+        handleCodeInApp: true,
+      });
+    } catch (err) {
+      throw friendlyEmailLinkError(err);
+    }
+    // Remembered so the link can complete on this device without re-typing.
+    try { localStorage.setItem(EMAIL_LINK_STORAGE_KEY, normalized); } catch { /* storage unavailable */ }
+  };
+
+  const completeEmailLinkSignIn = async (emailInput?: string) => {
+    const link = emailLinkUrlRef.current || window.location.href;
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(EMAIL_LINK_STORAGE_KEY); } catch { /* storage unavailable */ }
+    const email = (emailInput || stored || '').trim().toLowerCase();
+    if (!email) {
+      throw Object.assign(new Error('Enter the email address the sign-in link was sent to.'), { code: 'auth/missing-email' });
+    }
+    try {
+      // Fresh sign-in (replaces any anonymous guest session, same as phone
+      // OTP) so profile creation + onboarding run for new users.
+      await signInWithEmailLink(auth, email, link);
+    } catch (err) {
+      throw friendlyEmailLinkError(err);
+    }
+    try { localStorage.removeItem(EMAIL_LINK_STORAGE_KEY); } catch { /* storage unavailable */ }
+    emailLinkUrlRef.current = null;
+    setEmailLinkPending(false);
+    setEmailLinkError(null);
+    setEmailLinkPromptEmail('');
+  };
+
+  const dismissEmailLink = () => {
+    emailLinkUrlRef.current = null;
+    setEmailLinkPending(false);
+    setEmailLinkError(null);
+    setEmailLinkPromptEmail('');
+  };
+
+  // On app load, if this page was opened from an email sign-in link,
+  // complete it. Same device: the stored email finishes silently.
+  // Different device/browser: ask for the email the link was sent to.
+  useEffect(() => {
+    if (emailLinkHandledRef.current) return;
+    if (!isSignInWithEmailLink(auth, window.location.href)) return;
+    emailLinkHandledRef.current = true;
+    emailLinkUrlRef.current = window.location.href;
+    // Take the one-time code out of the address bar/history straight away;
+    // the captured link above is what a retry uses.
+    window.history.replaceState(null, '', window.location.pathname);
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(EMAIL_LINK_STORAGE_KEY); } catch { /* storage unavailable */ }
+    if (stored) {
+      setEmailLinkBusy(true);
+      completeEmailLinkSignIn(stored)
+        .catch((err: any) => setEmailLinkError(err.message || 'That sign-in link did not work.'))
+        .finally(() => setEmailLinkBusy(false));
+    } else {
+      setEmailLinkPending(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const logout = async () => {
     try {
       const uid = auth.currentUser?.uid;
@@ -645,8 +754,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendVerificationEmail, sendPhoneCode, confirmPhoneCode, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendVerificationEmail, sendPhoneCode, confirmPhoneCode, sendEmailSignInLink, completeEmailLinkSignIn, emailLinkPending, emailLinkError, dismissEmailLink, logout, isGuest, enterGuestMode, requireAccount, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
+      {(emailLinkPending || emailLinkError) && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Finish email sign-in">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 shadow-2xl">
+            <h2 className="text-lg font-black tracking-tight text-slate-900">
+              {emailLinkPending ? 'Finish signing in' : "That sign-in link didn't work"}
+            </h2>
+            <p className="text-sm text-slate-500">
+              {emailLinkPending
+                ? 'You opened a sign-in link on a different device or browser. Enter the email address the link was sent to.'
+                : 'Check the email address below matches the one the link was sent to, or request a new link from the login screen.'}
+            </p>
+            {emailLinkError && (
+              <p className="rounded-2xl border border-rose-100 bg-rose-50 p-3 text-[11px] font-bold leading-tight text-rose-500">{emailLinkError}</p>
+            )}
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="Enter your email"
+              value={emailLinkPromptEmail}
+              onChange={(e) => { setEmailLinkPromptEmail(e.target.value); setEmailLinkError(null); }}
+              className="w-full rounded-2xl bg-slate-50 px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-brand"
+            />
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={emailLinkBusy || !emailLinkPromptEmail.trim()}
+                onClick={async () => {
+                  setEmailLinkBusy(true);
+                  setEmailLinkError(null);
+                  try {
+                    await completeEmailLinkSignIn(emailLinkPromptEmail);
+                  } catch (err: any) {
+                    setEmailLinkError(err.message || 'That sign-in link did not work.');
+                  } finally {
+                    setEmailLinkBusy(false);
+                  }
+                }}
+                className="w-full rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 disabled:opacity-50 border-none cursor-pointer"
+              >
+                {emailLinkBusy ? 'Signing in…' : 'Sign in'}
+              </button>
+              <button
+                type="button"
+                onClick={dismissEmailLink}
+                className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AuthContext.Provider>
   );
 }

@@ -87,9 +87,9 @@ export function SettingsEditor() {
   
   // Profile Picture options (Current, Initials KS, Device Upload, Suggested)
   const [avatarTab, setAvatarTab] = useState<'initials' | 'device' | 'suggested' | 'current'>(
-    profile?.avatarUrl ? 'current' : 'initials'
+    (profile?.avatarUrl || profile?.photoURL) ? 'current' : 'initials'
   );
-  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>(profile?.avatarUrl || '');
+  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>(profile?.avatarUrl || profile?.photoURL || '');
   const [uploadedDevicePic, setUploadedDevicePic] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -435,7 +435,7 @@ export function SettingsEditor() {
 
     let finalAvatarUrl = '';
     if (avatarTab === 'current') {
-      finalAvatarUrl = profile?.avatarUrl || selectedAvatarUrl || '';
+      finalAvatarUrl = profile?.avatarUrl || profile?.photoURL || selectedAvatarUrl || '';
     } else if (avatarTab === 'suggested') {
       finalAvatarUrl = selectedAvatarUrl;
     } else if (avatarTab === 'device') {
@@ -569,7 +569,7 @@ export function SettingsEditor() {
                         ? (uploadedDevicePic || selectedAvatarUrl)
                         : avatarTab === 'suggested'
                         ? selectedAvatarUrl
-                        : profile?.avatarUrl || selectedAvatarUrl
+                        : profile?.avatarUrl || profile?.photoURL || selectedAvatarUrl
                     }
                     firstName={firstName}
                     lastName={lastName}
@@ -636,7 +636,7 @@ export function SettingsEditor() {
                   <span>Suggested Avatars</span>
                 </button>
 
-                {profile?.avatarUrl && (
+                {(profile?.avatarUrl || profile?.photoURL) && (
                   <button
                     type="button"
                     onClick={() => { haptics.light(); setAvatarTab('current'); }}

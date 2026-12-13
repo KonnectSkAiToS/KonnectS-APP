@@ -215,7 +215,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
       type: 'create',
       title: 'Share work or pro tip',
       authorName: 'Your Story',
-      authorAvatar: profile?.avatarUrl,
+      authorAvatar: profile?.avatarUrl || profile?.photoURL,
       previewSubtitle: 'Post reel, photo or tip'
     },
     ...reels.map((reel): ShowcaseStoryItem => ({
@@ -459,7 +459,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
       authorId: profile?.uid || 'user_guest',
       authorName: profile?.fullName || profile?.username || 'Neighbor',
       authorRole: profile?.isWorkerMode ? 'Verified Pro' : 'Resident',
-      authorAvatar: profile?.avatarUrl,
+      authorAvatar: profile?.avatarUrl || profile?.photoURL,
       authorBadge: profile?.isWorkerMode ? 'Pro Badge' : undefined,
       comment: newCommentText.trim(),
       createdAt: getCurrentIsoString()
@@ -580,7 +580,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
 
     const workerName = profile?.fullName || profile?.username || 'Craft Specialist';
     const workerRole = profile?.workerType ? `${profile.workerType.charAt(0).toUpperCase() + profile.workerType.slice(1)} Specialist` : `${tradeInput.charAt(0).toUpperCase() + tradeInput.slice(1)} Pro`;
-    const avatar = profile?.avatarUrl || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop';
+    const avatar = (profile?.avatarUrl || profile?.photoURL);
     const tags = tagsInput.split(',').map(t => t.trim().startsWith('#') ? t.trim() : '#' + t.trim()).filter(Boolean);
 
     try {
@@ -959,7 +959,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                           </motion.div>
                         ) : (
                           <img
-                            src={story.authorAvatar || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'}
+                            src={story.authorAvatar || '/assets/logo-emblem-v5.png'}
                             alt={story.authorName}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
@@ -1083,7 +1083,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                 <div className="p-3.5 space-y-2">
                   <div className="flex items-center gap-2">
                     <img
-                      src={previewStory.authorAvatar || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'}
+                      src={previewStory.authorAvatar || '/assets/logo-emblem-v5.png'}
                       alt={previewStory.authorName}
                       className="w-6 h-6 rounded-full object-cover"
                     />
@@ -1320,7 +1320,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                     <div className="absolute bottom-2.5 left-2.5 right-2.5 pointer-events-none">
                       <div className="flex items-center gap-1.5 mb-1">
                         <img 
-                          src={reel.workerAvatar || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'} 
+                          src={reel.workerAvatar || '/assets/logo-emblem-v5.png'} 
                           alt={reel.workerName}
                           className="w-4 h-4 rounded-full object-cover border border-white/40"
                         />
@@ -1401,7 +1401,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                     <div className="p-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80">
                       <div className="flex items-center gap-3">
                         <img 
-                          src={photo.workerAvatar || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'} 
+                          src={photo.workerAvatar || '/assets/logo-emblem-v5.png'} 
                           alt={photo.workerName}
                           className="w-10 h-10 rounded-2xl object-cover ring-2 ring-indigo-500/20"
                         />
@@ -1585,7 +1585,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
               className="p-4 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm cursor-pointer hover:border-indigo-400 transition-all flex items-center gap-3"
             >
               <img 
-                src={profile?.avatarUrl || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'} 
+                src={(profile?.avatarUrl || profile?.photoURL)} 
                 alt="Me" 
                 className="w-10 h-10 rounded-2xl object-cover shrink-0"
               />
@@ -1627,7 +1627,7 @@ export function ShowcaseSpaceView({ onChat, initialSpace = 'reels' }: ShowcaseSp
                       <div className="p-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80">
                         <div className="flex items-center gap-3">
                           <img 
-                            src={post.authorAvatar || 'https://images.unsplash.com/photo-1560250097-0b93528c311a?q=80&w=256&auto=format&fit=crop'} 
+                            src={post.authorAvatar || '/assets/logo-emblem-v5.png'} 
                             alt={post.authorName}
                             className="w-10 h-10 rounded-2xl object-cover ring-2 ring-indigo-500/20"
                           />
