@@ -1,57 +1,27 @@
 {
-  "name": "konnects",
+  "name": "konnects-repo-tools",
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "dev": "node init && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node dist/server.cjs",
-    "build": "node init && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node init && node dist/server.cjs",
-    "clean": "rm -rf dist",
-    "lint": "tsc --noEmit && eslint src server.ts \"server/**/*.ts\" support-portal/src",
-    "generate:pdf": "tsx scripts/generate_code_pdf.ts",
-    "test": "vitest run --passWithNoTests",
+    "lint": "eslint firestore.rules support-portal/src",
+    "test": "npm --prefix konnects test",
     "test:rules": "npx -y firebase-tools@15 emulators:exec --only firestore --project demo-konnects \"vitest run --config vitest.rules.config.ts\""
   },
-  "dependencies": {
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
-    "@google/genai": "^1.29.0",
-    "@tailwindcss/vite": "^4.1.14",
-    "@vis.gl/react-google-maps": "^1.8.3",
-    "@vitejs/plugin-react": "^5.0.4",
-    "d3": "^7.9.0",
-    "dotenv": "^17.2.3",
-    "esbuild": "^0.28.0",
-    "eslint": "^10.3.0",
-    "express": "^4.21.2",
-    "firebase": "^12.19.0",
-    "framer-motion": "^12.38.0",
-    "jspdf": "^4.2.1",
-    "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.18.7",
-    "recharts": "^3.8.1",
-    "vite": "^6.2.3"
-  },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.2",
-    "@types/d3": "^7.4.3",
-    "@types/express": "^4.17.21",
-    "@types/node": "^22.14.0",
-    "@typescript-eslint/eslint-plugin": "^8.61.1",
-    "@typescript-eslint/parser": "^8.61.1",
-    "autoprefixer": "^10.4.21",
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
-    "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
+    "@typescript-eslint/parser": "^8.61.1",
+    "@typescript-eslint/eslint-plugin": "^8.61.1",
     "typescript": "~5.8.2",
-    "vite": "^6.2.3",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "@types/node": "^22.14.0"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.0"
-  }
+  },
+  "description": "Repo-level tools only: lint firestore.rules and the support portal, run Firestore rules tests. The app lives in konnects/."
 }

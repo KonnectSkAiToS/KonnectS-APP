@@ -23,7 +23,13 @@ export async function isUsernameAvailable(name: string, uid: string): Promise<bo
   const clean = normalizeUsername(name);
 
   // 1) The registry is authoritative for every username claimed through it.
-  const entry = await getDoc(doc(db, 'login_index', usernameKey(clean)));
+  let entry;
+  try {
+    entry = await getDoc(doc(db, 'login_index', usernameKey(clean)));
+  } catch {
+    // Only another person's old entry (still carrying an email) is unreadable: the name is taken.
+    return false;
+  }
   if (entry.exists() && entry.data().uid !== uid) return false;
 
   // 2) Accounts created before the registry existed have not claimed their name yet. Where the
@@ -41,7 +47,7 @@ export async function isUsernameAvailable(name: string, uid: string): Promise<bo
 
 /** Atomically claim `newUsername` and release `oldUsername`. Throws UsernameTakenError if someone else has it. */
 export async function changeUsername(args: { uid: string; email: string; oldUsername?: string; newUsername: string }) {
-  const { uid, email, oldUsername, newUsername } = args;
+  const { uid, oldUsername, newUsername } = args;
   const newName = normalizeUsername(newUsername);
   const newRef = doc(db, 'login_index', usernameKey(newName));
   const oldRef = oldUsername ? doc(db, 'login_index', usernameKey(oldUsername)) : null;
@@ -52,21 +58,29 @@ export async function changeUsername(args: { uid: string; email: string; oldUser
 
     if (newSnap.exists() && newSnap.data().uid !== uid) throw new UsernameTakenError(newName);
 
-    tx.set(newRef, { uid, email, username: newName });
+    tx.set(newRef, { uid, username: newName.toLowerCase() });
     if (oldRef && oldSnap?.exists() && oldSnap.data().uid === uid) tx.delete(oldRef);
   });
 }
 
 /** Best effort: make sure an existing account's current username is registered (and its email is current). */
 export async function ensureUsernameClaim(args: { uid: string; email?: string | null; username?: string }) {
-  const { uid, email, username } = args;
-  if (!email || !username?.trim()) return;
+  const { uid, username } = args;
+  if (!username?.trim()) return;
   const ref = doc(db, 'login_index', usernameKey(username));
-  const snap = await getDoc(ref);
+  const entry = { uid, username: normalizeUsername(username).toLowerCase() };
+  let snap;
+  try {
+    snap = await getDoc(ref);
+  } catch {
+    // Someone else's entry from before the email was removed is not readable; leave it alone.
+    return;
+  }
   if (!snap.exists()) {
-    await setDoc(ref, { uid, email, username: normalizeUsername(username) });
-  } else if (snap.data().uid === uid && snap.data().email !== email) {
-    await setDoc(ref, { uid, email, username: normalizeUsername(username) });
+    await setDoc(ref, entry);
+  } else if (snap.data().uid === uid && ('email' in snap.data() || snap.data().username !== entry.username)) {
+    // Rewrite our own old entry without the email address it used to carry.
+    await setDoc(ref, entry);
   }
   // If someone else holds the key we leave it alone; the account keeps working, it just is not registered.
 }

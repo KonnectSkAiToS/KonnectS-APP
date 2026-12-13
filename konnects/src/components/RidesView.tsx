@@ -12,7 +12,6 @@ import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
 import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { logSyncEvent } from '../services/dbSyncService';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';

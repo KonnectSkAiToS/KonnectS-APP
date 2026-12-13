@@ -4,7 +4,7 @@
  */
 
 import { doc, getDoc, setDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, auth } from './firebase';
 
 export async function appendUserToGoogleSheets(user: any, accessToken: string) {
   try {
@@ -69,6 +69,7 @@ export async function appendUserToGoogleSheets(user: any, accessToken: string) {
 
       // Log action to activity_logs
       await addDoc(collection(db, 'activity_logs'), {
+        actorUid: auth.currentUser?.uid ?? null,
         action: `Dynamically provisioned Google Spreadsheet: ${spreadsheetId}`,
         targetUser: 'System',
         adminEmail: 'admin@konnects.co.uk',
@@ -103,6 +104,7 @@ export async function appendUserToGoogleSheets(user: any, accessToken: string) {
       console.log('[Sheets Service] Appended details of user successfully to spreadsheet:', user.email);
       // Log action to activity_logs
       await addDoc(collection(db, 'activity_logs'), {
+        actorUid: auth.currentUser?.uid ?? null,
         action: `Synced user sign-up details to Google Sheet`,
         targetUser: user.email || 'User',
         adminEmail: 'admin@konnects.co.uk',

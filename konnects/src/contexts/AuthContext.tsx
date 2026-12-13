@@ -9,7 +9,7 @@ import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot 
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
-import { resolveLoginIdentifier, ensureLoginIndex } from '../lib/loginIndex';
+import { ensureLoginIndex } from '../lib/loginIndex';
 
 // Firestore rejects `undefined` field values, so drop them before writing.
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
@@ -473,15 +473,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const emailSignIn = async (identifier: string, pass: string) => {
     try {
-      let resolvedEmail = identifier.trim().toLowerCase();
-      
-      // If identifier doesn't look like an email (doesn't contain '@'), resolve it by
-      // username or mobile number through the single-document login index
-      // (the security rules do not allow listing the users collection).
-      if (!resolvedEmail.includes('@')) {
-        const resolved = await resolveLoginIdentifier(identifier);
-        if (resolved) resolvedEmail = resolved;
-      }
+      // Email only: usernames and mobile numbers are no longer resolved to an email before
+      // sign-in, because that lookup exposed everyone's email address.
+      const resolvedEmail = identifier.trim().toLowerCase();
       
       // Check if it's one of the 5 demo accounts
       const isDemoAccount = [
@@ -600,7 +594,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await verified.getIdToken(true);
       await updateDoc(doc(db, 'users', verified.uid), { mobileNumber: verified.phoneNumber });
-      ensureLoginIndex({ uid: verified.uid, email: verified.email || '', username: profile?.username, mobileNumber: verified.phoneNumber });
+      ensureLoginIndex({ uid: verified.uid, username: profile?.username });
     } catch (err) {
       // A brand-new phone user's profile is created with this number by onAuthStateChanged.
       console.warn('[AuthContext] Could not save verified mobile number:', err);

@@ -15,7 +15,7 @@ import { INITIAL_WORKER_REELS, getStoredLocalReels, addLocalReel, saveStoredLoca
 import { ReelViewerModal } from './ReelViewerModal';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, query, orderBy } from 'firebase/firestore';
 
 export function WorkerReelsModule() {
@@ -349,6 +349,7 @@ export function WorkerReelsModule() {
 
         // Activity log
         await addDoc(collection(db, 'activity_logs'), {
+          actorUid: auth.currentUser?.uid ?? null,
           action: `🎬 WORK REEL PUBLISHED [${tradeCategory.toUpperCase()}]: "${title.trim()}"`,
           targetUser: profile?.email || profile?.username || 'Worker Pro',
           adminEmail: 'admin@konnects.co.uk',
