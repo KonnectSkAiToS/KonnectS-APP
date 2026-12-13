@@ -61,7 +61,7 @@ type Tab =
   | "workspace";
 
 function AppContent() {
-  const { user, profile, loading, isGuest, requireAccount, workerModePrompt, dismissWorkerModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
+  const { user, profile, loading, isGuest, requireAccount, modePrompt, dismissModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
 
   // Guests browse freely; opening a chat is an action and needs an account.
   const openChat = (id: string, name: string) => {
@@ -137,7 +137,7 @@ function AppContent() {
 
   // Workers can book pros like everyone else; their portfolio editor is
   // one tap away instead of replacing the Services directory.
-  const [servicesMode, setServicesMode] = useState<"book" | "portfolio">("book");
+  const [servicesMode, setServicesMode] = useState<"book" | "portfolio">("portfolio");
 
   const setActiveTab = (tab: Tab) => {
     setActiveTabState(tab);
@@ -515,7 +515,7 @@ function AppContent() {
                     onClick={() => setServicesMode("book")}
                     className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${servicesMode === "book" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500"}`}
                   >
-                    Book a pro
+                    Browse pros
                   </button>
                   <button
                     onClick={() => setServicesMode("portfolio")}
@@ -632,37 +632,39 @@ function AppContent() {
         </div>
       )}
 
-      {/* Worker-only action gate: normal users can view and buy, only workers can sell, post or offer */}
-      {workerModePrompt && !signInPromptOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Switch to worker mode">
+      {/* Mode gate: normal users view, buy and book; workers sell, post and offer services */}
+      {modePrompt && !signInPromptOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label={modePrompt.to === "worker" ? "Switch to worker mode" : "Switch to user mode"}>
           <div className="w-full max-w-sm space-y-4 rounded-3xl bg-white p-6 text-center shadow-2xl">
             <h2 className="text-lg font-black tracking-tight text-slate-900">
-              {workerModePrompt === "sell" && "Switch to worker mode to sell"}
-              {workerModePrompt === "post" && "Switch to worker mode to post"}
-              {workerModePrompt === "service" && "Switch to worker mode to offer services"}
-              {workerModePrompt === "ride" && "Switch to worker mode to offer rides"}
+              {modePrompt.to === "worker" && modePrompt.action === "sell" && "Switch to worker mode to sell"}
+              {modePrompt.to === "worker" && modePrompt.action === "post" && "Switch to worker mode to post"}
+              {modePrompt.to === "worker" && modePrompt.action === "service" && "Switch to worker mode to offer services"}
+              {modePrompt.to === "worker" && modePrompt.action === "ride" && "Switch to worker mode to offer rides"}
+              {modePrompt.to === "user" && modePrompt.action === "buy" && "Switch to user mode to buy"}
+              {modePrompt.to === "user" && modePrompt.action === "book" && "Switch to user mode to book"}
             </h2>
             <p className="text-sm text-slate-500">
-              As a normal user you can browse and buy products, watch reels and
-              posts, and book services and rides. Selling, posting and offering
-              services or rides need worker mode. You can switch back any time.
+              {modePrompt.to === "worker"
+                ? "As a normal user you can browse, buy and book services and rides. Selling, posting and offering services or rides need worker mode. You can switch back any time."
+                : "In worker mode you sell and offer services and rides. Buying and booking happen in user mode. You can switch back any time."}
             </p>
             <div className="space-y-2">
               <button
                 onClick={async () => {
-                  dismissWorkerModePrompt();
+                  dismissModePrompt();
                   try {
                     await toggleWorkerMode();
                   } catch (err) {
-                    console.warn("Worker mode toggle error:", err);
+                    console.warn("Mode switch error:", err);
                   }
                 }}
                 className="w-full rounded-xl bg-brand px-5 py-3 text-xs font-extrabold uppercase tracking-widest text-white shadow-md transition-all active:scale-95 border-none cursor-pointer"
               >
-                Switch to worker mode
+                {modePrompt.to === "worker" ? "Switch to worker mode" : "Switch to user mode"}
               </button>
               <button
-                onClick={dismissWorkerModePrompt}
+                onClick={dismissModePrompt}
                 className="w-full rounded-xl px-5 py-2 text-xs font-bold text-slate-400 transition-all active:scale-95 border-none bg-transparent cursor-pointer"
               >
                 Not now

@@ -126,6 +126,7 @@ export function ProfileView() {
     signIn,
     toggleWorkerMode: authToggleWorkerMode,
     updateProfile,
+    requireUserMode,
   } = useAuth();
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<SubView>("main");
@@ -1043,6 +1044,7 @@ Your transaction is secured with ISO-27001 standard.
   };
 
   const handleRebook = async (booking: ServiceBooking) => {
+    if (!requireUserMode('book')) return;
     if (!profile?.uid) return;
     haptics.beacon();
     try {

@@ -172,14 +172,17 @@ interface AuthContextType {
   isGuest: boolean;
   enterGuestMode: () => Promise<void>;
   requireAccount: () => boolean;
-  // Signed-in users have two modes. Customer mode (worker mode off) can only
-  // view and buy; worker mode can also sell, post reels/pics/posts and offer
-  // services or rides. Call this before any create/sell/offer action: it
-  // returns true in worker mode, otherwise it opens the "switch to worker
+  // Signed-in accounts are in one of two modes (users/{uid}.isWorkerMode).
+  // A normal user (worker mode off) can view, buy and book. A worker (worker
+  // mode on) can sell, post reels/pics/posts and offer services or rides, but
+  // cannot buy or book. Call requireWorkerMode() before a sell/post/offer
+  // action and requireUserMode() before a buy/book action: each returns true
+  // when the account is in the right mode, otherwise it opens the "switch
   // mode" prompt and returns false. The Firestore rules enforce the same.
   requireWorkerMode: (action?: WorkerOnlyAction) => boolean;
-  workerModePrompt: WorkerOnlyAction | null;
-  dismissWorkerModePrompt: () => void;
+  requireUserMode: (action?: UserOnlyAction) => boolean;
+  modePrompt: ModePrompt | null;
+  dismissModePrompt: () => void;
   signInPromptOpen: boolean;
   dismissSignInPrompt: () => void;
   authEntryMode: 'signup' | 'login' | null;
@@ -188,6 +191,10 @@ interface AuthContextType {
 }
 
 export type WorkerOnlyAction = 'sell' | 'post' | 'service' | 'ride';
+export type UserOnlyAction = 'buy' | 'book';
+export type ModePrompt =
+  | { to: 'worker'; action: WorkerOnlyAction }
+  | { to: 'user'; action: UserOnlyAction };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -200,7 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
-  const [workerModePrompt, setWorkerModePrompt] = useState<WorkerOnlyAction | null>(null);
+  const [modePrompt, setModePrompt] = useState<ModePrompt | null>(null);
   const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
 
   // Email-link sign-in completion (link opened from an email).
@@ -241,11 +248,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const requireWorkerMode = (action: WorkerOnlyAction = 'sell'): boolean => {
     if (!requireAccount()) return false;
     if (profile?.isWorkerMode) return true;
-    setWorkerModePrompt(action);
+    setModePrompt({ to: 'worker', action });
     return false;
   };
 
-  const dismissWorkerModePrompt = () => setWorkerModePrompt(null);
+  const requireUserMode = (action: UserOnlyAction = 'buy'): boolean => {
+    if (!requireAccount()) return false;
+    if (!profile?.isWorkerMode) return true;
+    setModePrompt({ to: 'user', action });
+    return false;
+  };
+
+  const dismissModePrompt = () => setModePrompt(null);
 
   const openAuth = (mode: 'signup' | 'login') => {
     setSignInPromptOpen(false);
@@ -752,7 +766,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendPhoneCode, confirmPhoneCode, sendEmailSignInLink, completeEmailLinkSignIn, emailLinkPending, emailLinkError, dismissEmailLink, logout, isGuest, enterGuestMode, requireAccount, requireWorkerMode, workerModePrompt, dismissWorkerModePrompt, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendPhoneCode, confirmPhoneCode, sendEmailSignInLink, completeEmailLinkSignIn, emailLinkPending, emailLinkError, dismissEmailLink, logout, isGuest, enterGuestMode, requireAccount, requireWorkerMode, requireUserMode, modePrompt, dismissModePrompt, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
       {(emailLinkPending || emailLinkError) && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Finish email sign-in">

@@ -86,7 +86,7 @@ const LIVE_ROSTER: Array<{
 }> = [];
 
 export function ServicesView({ onChat }: { onChat: (id: string, name: string) => void }) {
-  const { user, profile, requireAccount } = useAuth();
+  const { user, profile, requireUserMode } = useAuth();
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'booking' | 'success'>('idle');
   const [selectedService, setSelectedService] = useState<{name: string, price: number, proName?: string, proId?: string} | null>(null);
   const [loading, setLoading] = useState(true);
@@ -542,7 +542,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   };
 
   const handleConfirmVoiceBooking = async () => {
-    if (!requireAccount()) return;
+    if (!requireUserMode('book')) return;
     if (!voiceParsedBooking || !user?.uid) return;
     setBookingStatus('booking');
     
@@ -623,7 +623,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isMapPicking, setIsMapPicking] = useState<'pickup' | 'dropoff' | null>(null);
 
   const handleBookNow = async () => {
-    if (!requireAccount()) return;
+    if (!requireUserMode('book')) return;
     if (!user?.uid || !selectedService) return;
     setBookingStatus('booking');
     
@@ -1520,7 +1520,7 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
 
                   <div className="flex space-x-2">
                     <button 
-                      onClick={() => { if (requireAccount()) setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id }); }}
+                      onClick={() => { if (requireUserMode('book')) setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id }); }}
                       disabled={bookingStatus !== 'idle'}
                       className="flex-1 py-3 bg-slate-900 border border-transparent hover:bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all flex items-center justify-center space-x-1.5 shadow-sm"
                     >

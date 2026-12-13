@@ -219,19 +219,19 @@ describe('items title limit', () => {
   });
 });
 
-// ================= CUSTOMER MODE vs WORKER MODE =================
-// Signed-in users in customer mode (isWorkerMode false or missing) may view
-// and buy only. Selling, posting showcase content and taking service jobs
-// need worker mode.
-describe('customer mode vs worker mode', () => {
+// ================= NORMAL USER vs WORKER =================
+// A normal user (isWorkerMode false or missing) may view, buy and book only.
+// A worker (isWorkerMode true) may sell, post showcase content and take
+// service jobs, but may not buy or book until they switch back.
+describe('normal user vs worker', () => {
   const item = (sellerId: string) => ({
     sellerId, title: 'Chair', price: 5, isFree: false, status: 'available', createdAt: serverTimestamp(),
   });
   const showcase = (workerId: string) => ({ workerId, title: 'Boiler swap', createdAt: serverTimestamp() });
 
   beforeEach(async () => {
-    await seedUser('cora'); // customer, never a worker
-    await seedUser('wes', { isWorker: true, isWorkerMode: false }); // worker profile, customer mode on
+    await seedUser('cora'); // normal user, never a worker
+    await seedUser('wes', { isWorker: true, isWorkerMode: false }); // worker profile, switched to user mode
     await seedUser('wanda', { isWorker: true, isWorkerMode: true }); // worker mode on
     await seed((db) => setDoc(doc(db, 'items', 'i1'), {
       sellerId: 'wanda', title: 'Bike', price: 100, isFree: false, status: 'available', createdAt: Timestamp.now(),
@@ -244,16 +244,16 @@ describe('customer mode vs worker mode', () => {
     }));
   });
 
-  it('blocks customer mode from selling an item', async () => {
+  it('blocks a normal user from selling an item', async () => {
     await assertFails(addDoc(collection(as('cora'), 'items'), item('cora')));
     await assertFails(addDoc(collection(as('wes'), 'items'), item('wes')));
   });
 
-  it('lets worker mode sell an item', async () => {
+  it('lets a worker sell an item', async () => {
     await assertSucceeds(addDoc(collection(as('wanda'), 'items'), item('wanda')));
   });
 
-  it('blocks customer mode from posting reels, posts and work photos', async () => {
+  it('blocks a normal user from posting reels, posts and work photos', async () => {
     for (const uid of ['cora', 'wes']) {
       await assertFails(addDoc(collection(as(uid), 'worker_reels'), showcase(uid)));
       await assertFails(addDoc(collection(as(uid), 'worker_posts'), showcase(uid)));
@@ -261,13 +261,13 @@ describe('customer mode vs worker mode', () => {
     }
   });
 
-  it('lets worker mode post reels, posts and work photos', async () => {
+  it('lets a worker post reels, posts and work photos', async () => {
     await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), showcase('wanda')));
     await assertSucceeds(addDoc(collection(as('wanda'), 'worker_posts'), showcase('wanda')));
     await assertSucceeds(addDoc(collection(as('wanda'), 'work_photos'), showcase('wanda')));
   });
 
-  it('lets customer mode view and buy: read items and reels, make offers, book services, like reels', async () => {
+  it('lets a normal user view, buy and book: read items and reels, make offers, book services, like reels', async () => {
     for (const uid of ['cora', 'wes']) {
       await assertSucceeds(getDoc(doc(as(uid), 'items', 'i1')));
       await assertSucceeds(getDoc(doc(as(uid), 'worker_reels', 'r1')));
@@ -281,9 +281,24 @@ describe('customer mode vs worker mode', () => {
     await assertSucceeds(updateDoc(doc(as('cora'), 'worker_reels', 'r1'), { likesCount: 1 }));
   });
 
-  it('blocks a worker in customer mode from taking a service job, but not in worker mode', async () => {
+  it('blocks a normal user from taking a service job, but not a worker', async () => {
     await assertFails(updateDoc(doc(as('wes'), 'bookings', 'b1'), { workerId: 'wes', status: 'accepted', updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(doc(as('wanda'), 'bookings', 'b1'), { workerId: 'wanda', status: 'accepted', updatedAt: serverTimestamp() }));
+  });
+
+  it('blocks a worker from buying or booking until they switch back to user mode', async () => {
+    const offer = () => ({ itemId: 'i1', sellerId: 'wanda', buyerId: 'will', offerPrice: 50, status: 'pending', createdAt: serverTimestamp() });
+    const booking = () => ({ customerId: 'will', serviceType: 'ride', status: 'pending', createdAt: serverTimestamp() });
+    await seedUser('will', { isWorker: true, isWorkerMode: true });
+    await assertFails(addDoc(collection(as('will'), 'offers'), offer()));
+    await assertFails(addDoc(collection(as('will'), 'bookings'), booking()));
+    // Viewing still works in worker mode.
+    await assertSucceeds(getDoc(doc(as('will'), 'items', 'i1')));
+    await assertSucceeds(getDoc(doc(as('will'), 'worker_reels', 'r1')));
+    // Switch back to user mode, then buying and booking work.
+    await assertSucceeds(updateDoc(doc(as('will'), 'users', 'will'), { isWorkerMode: false }));
+    await assertSucceeds(addDoc(collection(as('will'), 'offers'), offer()));
+    await assertSucceeds(addDoc(collection(as('will'), 'bookings'), booking()));
   });
 
   it('lets a user switch worker mode on and off', async () => {
@@ -293,7 +308,7 @@ describe('customer mode vs worker mode', () => {
     await assertFails(addDoc(collection(as('cora'), 'items'), item('cora')));
   });
 
-  it('still lets a seller in customer mode mark their own listing sold', async () => {
+  it('still lets a seller who switched to user mode mark their own listing sold', async () => {
     await seed((db) => updateDoc(doc(db, 'users', 'wanda'), { isWorkerMode: false }));
     await assertSucceeds(updateDoc(doc(as('wanda'), 'items', 'i1'), { status: 'sold' }));
   });
@@ -438,12 +453,13 @@ describe('guest browsing (anonymous auth)', () => {
     await assertFails(updateDoc(doc(asGuest(), 'worker_reels', 'reel1'), { likesCount: 4 }));
   });
   // The guest tab is explore-only. Each write below is valid for a real
-  // signed-in account in worker mode (checked first as 'wanda'), so the only
+  // signed-in account in the right mode (checked first), so the only
   // thing stopping the guest is that the session is anonymous.
   it('blocks a guest from every action, even with a worker-mode profile', async () => {
     await seedUser('guest1', { isWorker: true, isWorkerMode: true });
     await seedUser('wanda', { isWorker: true, isWorkerMode: true });
     await seedUser('alice');
+    await seedUser('bea');
     await seed(async (db) => {
       await setDoc(doc(db, 'items', 'item1'), { sellerId: 'alice', title: 'Bike', price: 50, isFree: false, status: 'available', createdAt: Timestamp.now() });
       await setDoc(doc(db, 'worker_reels', 'reel1'), { workerId: 'alice', likesCount: 3, createdAt: Timestamp.now() });
@@ -473,8 +489,11 @@ describe('guest browsing (anonymous auth)', () => {
       ['publish a public profile', (db, uid) => setDoc(doc(db, 'public_profiles', uid), { uid, username: uid, isWorker: true })],
     ];
 
-    for (const [, write] of writes) {
-      await assertSucceeds(write(as('wanda'), 'wanda'));
+    // Buying and booking are user-mode actions, so a normal user proves those.
+    const userModeOnly = new Set(['make an offer', 'book a service']);
+    for (const [what, write] of writes) {
+      const uid = userModeOnly.has(what) ? 'bea' : 'wanda';
+      await assertSucceeds(write(as(uid), uid));
     }
     for (const [what, write] of writes) {
       await assertFails(write(asGuest(), 'guest1')).catch((err) => {

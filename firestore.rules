@@ -58,8 +58,9 @@ service cloud.firestore {
     }
 
     // Signed-in users switch between two modes with users/{uid}.isWorkerMode.
-    // Customer mode (off) can only view and buy. Worker mode (on) can also
-    // sell items, post reels/posts/work photos and take service jobs.
+    // A normal user (off) can view, buy and book. A worker (on) can sell
+    // items, post reels/posts/work photos and take service jobs, but cannot
+    // buy (make offers) or book services/rides until they switch back.
     function inWorkerMode() {
       return isSignedIn() &&
              exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -326,7 +327,7 @@ service cloud.firestore {
       }
 
       allow read: if isSignedIn() && (isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId));
-      allow create: if isRealUser() && notBlocked() &&
+      allow create: if isRealUser() && notBlocked() && !inWorkerMode() &&
                     incoming().buyerId == request.auth.uid &&
                     incoming().sellerId != request.auth.uid &&
                     isValidOffer(incoming()) &&
@@ -378,7 +379,7 @@ service cloud.firestore {
                      isOwner(resource.data.get('workerId', '')) ||
                      isWorkerUser();
 
-      allow create: if isRealUser() && notBlocked() &&
+      allow create: if isRealUser() && notBlocked() && !inWorkerMode() &&
                     incoming().customerId == request.auth.uid &&
                     isValidBooking(incoming()) &&
                     incoming().createdAt == request.time;

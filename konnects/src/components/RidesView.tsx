@@ -18,7 +18,7 @@ const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
 
 export function RidesView() {
-  const { user, profile, requireAccount } = useAuth();
+  const { user, profile, requireUserMode } = useAuth();
   const [offlineProgress, setOfflineProgress] = useState<number | null>(null);
   const [isOfflineMapCached, setIsOfflineMapCached] = useState(() => {
     return localStorage.getItem('konnect_map_precached') === 'true';
@@ -211,7 +211,7 @@ export function RidesView() {
   // Rides are not live yet: no drivers are onboarded, so a search
   // honestly reports that instead of matching a simulated driver.
   const handleFindDrivers = () => {
-    if (!requireAccount()) return;
+    if (!requireUserMode('book')) return;
     if (!destination.trim()) {
       setSearchError('Please specify a destination first.');
       return;
@@ -221,7 +221,7 @@ export function RidesView() {
   };
 
   const handleScheduleRide = () => {
-    if (!requireAccount()) return;
+    if (!requireUserMode('book')) return;
     if (!pickup.trim() || !destination.trim()) {
       setSearchError('Define pickup and destination first.');
       return;

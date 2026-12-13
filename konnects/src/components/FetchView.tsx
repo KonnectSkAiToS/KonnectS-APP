@@ -11,7 +11,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
 export function FetchView({ onBack }: { onBack: () => void }) {
-  const { user, requireAccount } = useAuth();
+  const { user, requireUserMode } = useAuth();
   const [formData, setFormData] = useState({
     itemDescription: '',
     pickup: 'Current Location',
@@ -21,7 +21,7 @@ export function FetchView({ onBack }: { onBack: () => void }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!requireAccount()) return;
+    if (!requireUserMode('book')) return;
     if (!user?.uid || !formData.itemDescription || !formData.dropoff) return;
     
     setStatus('loading');
