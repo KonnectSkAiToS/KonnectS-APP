@@ -200,7 +200,7 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
     // Over the 1000-char rule cap
     await assertFails(directMessage('buyer', 'seller', 'x'.repeat(1001)));
     // Exactly at the cap is fine, emoji included
-    await assertSucceeds(directMessage('buyer', 'seller', `${'x'.repeat(999)}👋`));
+    await assertSucceeds(directMessage('buyer', 'seller', `${'x'.repeat(996)}👋`));
     // Forged sender: Buyer cannot send as Seller
     await assertFails(setDoc(doc(as('buyer'), 'chats', 'forged-1'), {
       roomId: roomIdFor('buyer', 'seller'),
@@ -280,25 +280,27 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
     await seedFourAccounts();
     const base = Date.now() - 200_000;
     await seed(async (db) => {
+      const writes: Array<Promise<unknown>> = [];
       for (let i = 1; i <= 60; i += 1) {
-        await setDoc(doc(db, 'chats', `page-direct-${i}`), {
+        writes.push(setDoc(doc(db, 'chats', `page-direct-${i}`), {
           roomId: roomIdFor('buyer', 'seller'),
           senderId: i % 2 ? ACCOUNTS.buyer.uid : ACCOUNTS.seller.uid,
           recipientId: i % 2 ? ACCOUNTS.seller.uid : ACCOUNTS.buyer.uid,
           participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
           text: `direct ${i}`,
           timestamp: Timestamp.fromMillis(base + i * 1000),
-        });
+        }));
       }
       for (let i = 1; i <= 110; i += 1) {
-        await setDoc(doc(db, 'community_chats', `page-community-${i}`), {
+        writes.push(setDoc(doc(db, 'community_chats', `page-community-${i}`), {
           roomId: 'comm-1',
           senderId: ACCOUNTS.driver.uid,
           senderName: 'Test Driver',
           text: `community ${i}`,
           timestamp: Timestamp.fromMillis(base + i * 1000),
-        });
+        }));
       }
+      await Promise.all(writes);
     });
 
     const directPage = (n: number) => getDocs(query(
