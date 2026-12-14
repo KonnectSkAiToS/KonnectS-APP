@@ -30,7 +30,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
         src={avatarUrl}
         alt={fullName || username || 'User Avatar'}
         onError={() => setFailedUrl(avatarUrl)}
-        className={`${className} object-cover shadow-xs border border-slate-200/60 dark:border-slate-800`}
+        className={`${className} shrink-0 object-cover object-center shadow-xs border border-slate-200/60 dark:border-slate-800`}
       />
     );
   }

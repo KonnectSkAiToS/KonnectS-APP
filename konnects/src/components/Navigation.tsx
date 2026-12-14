@@ -161,13 +161,14 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             className="flex items-center gap-2.5 border-0 bg-transparent p-0 text-left cursor-pointer outline-none"
             aria-label="KonnectS home"
           >
+            {/* Whole logo, tagline included: object-contain so nothing is cropped */}
             <img
-              src="/assets/logo-emblem-v5.png"
+              src="/assets/logo-full-192.png"
               alt=""
               aria-hidden="true"
-              width={44}
-              height={44}
-              className="h-11 w-11 shrink-0 rounded-lg bg-[#fdf9f6] object-contain"
+              width={48}
+              height={48}
+              className="h-12 w-12 shrink-0 rounded-xl bg-[#fdf9f6] object-contain"
             />
             <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
