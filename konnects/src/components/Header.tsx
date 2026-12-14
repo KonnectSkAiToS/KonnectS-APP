@@ -331,12 +331,13 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
         <div className="relative">
           {/* KonnectS logo at the start of the search bar */}
           <img
-            src="/assets/logo-search-96.png"
+            src="/assets/logo-search-144.png"
             alt=""
             aria-hidden="true"
-            width={28}
-            height={28}
-            className="pointer-events-none absolute left-2.5 top-1/2 h-7 w-7 -translate-y-1/2 rounded-lg bg-[#fdf9f6] object-contain"
+            width={36}
+            height={36}
+            decoding="async"
+            className="pointer-events-none absolute left-2 top-1/2 h-9 w-9 -translate-y-1/2 rounded-xl bg-[#fef8f5] object-contain"
           />
           <input
             type="text"
@@ -346,7 +347,7 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
             onBlur={() => setTimeout(() => setIsDropdownFocused(false), 200)}
             aria-label="Search KonnectS"
             placeholder="Search anything... e.g. Electrician, Chair, Taxi"
-            className="w-full pl-12 pr-24 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all font-bold text-xs text-slate-800"
+            className="w-full pl-14 pr-24 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all font-bold text-xs text-slate-800"
           />
           <button
             type="submit"
