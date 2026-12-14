@@ -207,12 +207,12 @@ export function ProfileOverview({
     <div className="space-y-6 text-slate-900 dark:text-slate-100">
       {/* Desktop page heading */}
       <header className="flex flex-col gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+        <div className="min-w-0">
+          <p className="break-words text-xs font-semibold uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
             Your KonnectS account
           </p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight">My profile</h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          <h1 className="mt-2 break-words text-2xl font-bold tracking-tight sm:text-3xl">My profile</h1>
+          <p className="mt-2 break-words text-sm text-slate-600 dark:text-slate-400">
             Manage your identity, community presence, and account details.
           </p>
         </div>
@@ -234,11 +234,13 @@ export function ProfileOverview({
             <div className="h-20 bg-gradient-to-r from-indigo-600 to-violet-500" />
 
             <div className="px-6 pb-6">
-              <div className="-mt-10 inline-block rounded-3xl bg-white p-1.5 dark:bg-slate-900">
+              <div className="-mt-12 inline-block rounded-[22px] bg-white p-1 shadow-sm dark:bg-slate-900">
                 <AvatarUploader
                   toast={toast}
-                  avatarClassName="h-20 w-20 rounded-2xl"
-                  overlayClassName="rounded-2xl"
+                  avatarClassName="h-24 w-24 rounded-[18px]"
+                  overlayClassName="rounded-[18px]"
+                  badgeClassName="text-2xl font-bold"
+                  buttonClassName="absolute -bottom-1.5 -right-1.5 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-slate-900 text-white shadow-md transition hover:bg-slate-700 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer dark:border-slate-900"
                 />
               </div>
 
