@@ -4,7 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Search, Sparkles, MapPin, ToggleLeft, ToggleRight, Bell, SlidersHorizontal, Star, ShieldCheck, User, UserCheck, Copy, Check, Film } from 'lucide-react';
+import { Sparkles, MapPin, ToggleLeft, ToggleRight, Bell, SlidersHorizontal, Star, ShieldCheck, User, UserCheck, Copy, Check, Film } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -329,15 +329,24 @@ export function Header({ onOpenNotifications, unreadCount = 0 }: HeaderProps) {
       {/* Global Interactive Search Input */}
       <form onSubmit={handleGlobalSearchSubmit} className="relative w-full">
         <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+          {/* KonnectS logo at the start of the search bar */}
+          <img
+            src="/assets/logo-search-96.png"
+            alt=""
+            aria-hidden="true"
+            width={28}
+            height={28}
+            className="pointer-events-none absolute left-2.5 top-1/2 h-7 w-7 -translate-y-1/2 rounded-lg bg-[#fdf9f6] object-contain"
+          />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onFocus={() => setIsDropdownFocused(true)}
             onBlur={() => setTimeout(() => setIsDropdownFocused(false), 200)}
+            aria-label="Search KonnectS"
             placeholder="Search anything... e.g. Electrician, Chair, Taxi"
-            className="w-full pl-11 pr-24 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all font-bold text-xs text-slate-800"
+            className="w-full pl-12 pr-24 py-3.5 bg-white rounded-2xl border border-slate-100 shadow-sm focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all font-bold text-xs text-slate-800"
           />
           <button
             type="submit"
