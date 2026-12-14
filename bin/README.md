@@ -226,3 +226,8 @@ src/features/profile/profilePhoto.ts`.
 - `tsconfig.json` now excludes `bin/` (plus `node_modules`, `dist`) from
   type-checking, so archived code — whose relative imports point at
   `src/` paths that no longer sit next to it — is not checked as live code.
+
+
+## Archived Supabase migration
+
+`bin/supabase/migrations/20261030000000_lock_down_rls.sql` is a historical migration from the removed Supabase integration. It is kept for reference only and is not part of the Firebase app, build, or deployment. Do not run it unless you intentionally restore that legacy Supabase setup.
