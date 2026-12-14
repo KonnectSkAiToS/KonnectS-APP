@@ -345,12 +345,19 @@ service cloud.firestore {
     // ---------- 3. Chats ----------
     match /chats/{messageId} {
       function isValidMessage(data) {
-        return data.keys().hasAll(['senderId', 'recipientId', 'text', 'timestamp', 'roomId']) &&
+        // Every role (Driver/Cleaner/Seller/Buyer) may chat with every other
+        // role: no worker/mode gate here, only a real account + a message
+        // addressed exactly to the other participant in their shared room.
+        return data.keys().hasAll(['senderId', 'recipientId', 'text', 'timestamp', 'roomId', 'participants']) &&
                data.senderId == request.auth.uid &&
-               data.text is string && data.text.size() <= 1000 &&
+               data.recipientId is string && data.recipientId != request.auth.uid &&
+               data.text is string && data.text.size() > 0 && data.text.size() <= 1000 &&
                data.timestamp is timestamp &&
-               data.roomId is string && data.roomId.size() <= 256 &&
-               (!('participants' in data) || (data.participants is list && request.auth.uid in data.participants));
+               data.participants is list && data.participants.size() == 2 &&
+               data.senderId in data.participants && data.recipientId in data.participants &&
+               data.roomId is string &&
+               (data.roomId == data.senderId + '_' + data.recipientId ||
+                data.roomId == data.recipientId + '_' + data.senderId);
       }
 
       allow read: if isSignedIn() && (
@@ -358,7 +365,7 @@ service cloud.firestore {
         resource.data.senderId == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
       );
-      allow create: if isRealUser() && isValidMessage(incoming()) && incoming().timestamp == request.time;
+      allow create: if isRealUser() && notBlocked() && isValidMessage(incoming()) && incoming().timestamp == request.time;
     }
 
     // ---------- 4. Bookings ----------
@@ -534,9 +541,11 @@ service cloud.firestore {
     // ---------- 17. Community chats ----------
     match /community_chats/{chatId} {
       allow read: if isSignedIn();
-      allow create: if isRealUser() &&
+      allow create: if isRealUser() && notBlocked() &&
                     incoming().senderId == request.auth.uid &&
-                    incoming().text is string && incoming().text.size() <= 1000 &&
+                    incoming().roomId in ['comm-1', 'comm-2', 'comm-3'] &&
+                    incoming().senderName is string && incoming().senderName.size() <= 128 &&
+                    incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 1000 &&
                     incoming().timestamp == request.time;
       allow update, delete: if false;
     }

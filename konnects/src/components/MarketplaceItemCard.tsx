@@ -43,6 +43,7 @@ export function MarketplaceItemCard({
   onSave, 
   onAddToCart, 
   onMakeOffer, 
+  onChatSeller,
   onUpdateStatus, 
   onAddPhoto, 
   onOpenAiStudio,
@@ -794,9 +795,17 @@ export function MarketplaceItemCard({
                      <span>Make Offer</span>
                   </button>
                 )}
+                {onChatSeller && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onChatSeller(); }}
+                    className="w-full py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-full text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all flex items-center justify-center space-x-1 cursor-pointer"
+                  >
+                     <span>Chat Seller</span>
+                  </button>
+                )}
                 <button
                   onClick={(e) => { e.stopPropagation(); onShare(); }}
-                  className={`py-2 bg-slate-50 text-slate-600 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer ${item.isFree ? 'col-span-2' : ''}`}
+                  className="col-span-2 py-2 bg-slate-50 text-slate-600 rounded-full text-[10px] font-black uppercase tracking-widest hover:bg-slate-100 transition-all active:scale-95 flex items-center justify-center space-x-1.5 border-none cursor-pointer"
                 >
                   <Share2 size={12} strokeWidth={3} />
                   <span>Send Item</span>

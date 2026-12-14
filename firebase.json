@@ -1,7 +1,8 @@
 {
   "firestore": {
     "rules": "firestore.rules",
-    "database": "ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3"
+    "database": "ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3",
+    "indexes": "firestore.indexes.json"
   },
   "storage": {
     "rules": "storage.rules"
@@ -23,9 +24,17 @@
     }
   ],
   "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
     "firestore": {
       "host": "127.0.0.1",
-      "port": 8080
+      "port": 8085
+    },
+    "storage": {
+      "host": "127.0.0.1",
+      "port": 9199
     },
     "ui": {
       "enabled": false

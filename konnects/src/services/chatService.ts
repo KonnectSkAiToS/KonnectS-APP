@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { addDoc, collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { askAI } from './geminiService';
 
@@ -17,6 +17,9 @@ const PII_REGEX = {
 
 export const CONTACT_POLICY_MESSAGE =
   '[Communication Policy: Personal contact details are not allowed for safety. Please use the app chat.]';
+/** Firestore rules cap chat text at 1000 chars; enforce the same in the UI. */
+export const MAX_CHAT_MESSAGE_LENGTH = 1000;
+
 export const AI_BLOCKED_MESSAGE =
   '[Message blocked for safety. Please avoid sharing personal details.]';
 
@@ -42,7 +45,7 @@ export const AI_SAFETY_TIMEOUT_MS = 800;
 async function aiFlagsContactSharing(text: string): Promise<boolean> {
   const check = askAI(
     `Does this message attempt to share personal contact info, private address, or move the conversation off-app? Answer only 'YES' or 'NO'. Message: "${text}"`
-  ).then((reply) => Boolean(reply?.toUpperCase().includes('YES')));
+  ).then((reply) => /^YES\b/.test(String(reply ?? '').trim().toUpperCase()));
 
   const timeout = new Promise<boolean>((resolve) => {
     setTimeout(() => resolve(false), AI_SAFETY_TIMEOUT_MS);
@@ -61,7 +64,17 @@ export async function sendMessageSafely(
   text: string,
   clientMessageId?: string
 ) {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > MAX_CHAT_MESSAGE_LENGTH) return false;
+  text = trimmed;
   try {
+    // Retry safety: rules allow create only, so re-setting the same client
+    // ID would be an update and fail even though the first send delivered.
+    // If the document is already there, this send already succeeded.
+    if (clientMessageId) {
+      const existing = await getDoc(doc(db, 'chats', clientMessageId));
+      if (existing.exists() && existing.data()?.senderId === senderId) return true;
+    }
     // 1. Instant regex check for standard UK patterns (no network wait).
     let filteredText = text;
     if (containsContactDetails(text)) {
@@ -92,6 +105,14 @@ export async function sendMessageSafely(
     }
     return true;
   } catch (error) {
+    // Ambiguous failure (e.g. connection dropped after the write landed):
+    // if our document exists, the message was delivered, not failed.
+    if (clientMessageId) {
+      try {
+        const existing = await getDoc(doc(db, 'chats', clientMessageId));
+        if (existing.exists() && existing.data()?.senderId === senderId) return true;
+      } catch { /* fall through to failure */ }
+    }
     handleFirestoreError(error, OperationType.CREATE, 'chats');
     return false;
   }

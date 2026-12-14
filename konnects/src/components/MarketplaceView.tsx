@@ -54,7 +54,7 @@ function AccordionSection({ id, title, icon: Icon, children, openAccordion, setO
 import { Testimonials } from './Testimonials';
 import { LazyImage } from './LazyImage';
 
-export function MarketplaceView() {
+export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string) => void } = {}) {
   const { user, profile, requireAccount, requireWorkerMode, requireUserMode } = useAuth();
   const [items, setItems] = useState<MarketplaceItem[]>([]);
   const [activeFilter, setActiveFilter] = useState('all');
@@ -1762,6 +1762,7 @@ export function MarketplaceView() {
                     onSave={() => toggleSave(item.id)}
                     onAddToCart={() => addToCart(item)}
                     onMakeOffer={() => { if (requireUserMode('buy')) setOfferModalItem(item); }}
+                    onChatSeller={onChat ? () => onChat(item.sellerId, sellerProfiles[item.sellerId]?.fullName || sellerProfiles[item.sellerId]?.username || 'Seller') : undefined}
                     onUpdateStatus={(st: any) => updateStatus(item.id, st)}
                     onAddPhoto={() => handleUpdateImages(item.id)}
                     onOpenAiStudio={() => setInspectingItemForAi(item)}

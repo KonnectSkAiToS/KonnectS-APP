@@ -1,0 +1,355 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
+  serverTimestamp, setDoc, Timestamp, where,
+} from 'firebase/firestore';
+
+// Four clearly-labelled TEST accounts, emulator only (project demo-konnects).
+// No production accounts, no real emails, no passwords: rules-unit-testing
+// mints local emulator auth contexts. Roles match how KonnectS models people:
+//   Driver  -> worker, workerType 'cab_owner'
+//   Cleaner -> worker, workerType 'cleaner'
+//   Seller  -> worker mode, workerType 'other' (no 'seller' value; listing
+//              creation requires worker mode in firestore.rules)
+//   Buyer   -> marketplace user (not a worker)
+// Chat rules only require a real (non-anonymous) account, so all four roles
+// must be able to send and receive direct + community chat.
+const ACCOUNTS = {
+  driver: {
+    uid: 'test-driver', label: 'Test Driver',
+    profile: { isWorker: true, isWorkerMode: true, workerType: 'cab_owner', onboardingRole: 'service_provider' },
+  },
+  cleaner: {
+    uid: 'test-cleaner', label: 'Test Cleaner',
+    profile: { isWorker: true, isWorkerMode: true, workerType: 'cleaner', onboardingRole: 'service_provider' },
+  },
+  seller: {
+    uid: 'test-seller', label: 'Test Seller',
+    profile: { isWorker: true, isWorkerMode: true, workerType: 'other', onboardingRole: 'service_provider' },
+  },
+  buyer: {
+    uid: 'test-buyer', label: 'Test Buyer',
+    profile: { isWorker: false, isWorkerMode: false, onboardingRole: 'community_member' },
+  },
+} as const;
+type Role = keyof typeof ACCOUNTS;
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-konnects',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+  });
+});
+afterAll(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+
+const as = (role: Role) => {
+  const a = ACCOUNTS[role];
+  return env.authenticatedContext(a.uid, { email: `${a.uid}@example.com` }).firestore();
+};
+const anon = () => env.unauthenticatedContext().firestore();
+const seed = (fn: (db: any) => Promise<unknown>) =>
+  env.withSecurityRulesDisabled(async (ctx) => { await fn(ctx.firestore()); });
+
+async function seedFourAccounts() {
+  await seed(async (db) => {
+    for (const a of Object.values(ACCOUNTS)) {
+      await setDoc(doc(db, 'users', a.uid), {
+        uid: a.uid,
+        email: `${a.uid}@example.com`,
+        username: a.uid,
+        fullName: a.label,
+        createdAt: Timestamp.now(),
+        rewardsPoints: 0,
+        ...a.profile,
+      });
+    }
+  });
+}
+
+const roomIdFor = (a: Role, b: Role) => [ACCOUNTS[a].uid, ACCOUNTS[b].uid].sort().join('_');
+
+let seq = 0;
+function directMessage(from: Role, to: Role, text: string) {
+  seq += 1;
+  return setDoc(doc(as(from), 'chats', `test-msg-${seq}`), {
+    roomId: roomIdFor(from, to),
+    senderId: ACCOUNTS[from].uid,
+    recipientId: ACCOUNTS[to].uid,
+    participants: [ACCOUNTS[from].uid, ACCOUNTS[to].uid],
+    text,
+    timestamp: serverTimestamp(),
+  });
+}
+
+// Full mesh: everyone talks to everyone, both ways (Kamal, 2026-12-14).
+const PAIRINGS: Array<[Role, Role]> = [
+  ['driver', 'cleaner'],
+  ['driver', 'seller'],
+  ['driver', 'buyer'],
+  ['cleaner', 'seller'],
+  ['cleaner', 'buyer'],
+  ['seller', 'buyer'],
+];
+
+describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
+  it('seeds all four labelled test profiles', async () => {
+    await seedFourAccounts();
+    for (const role of Object.keys(ACCOUNTS) as Role[]) {
+      const snap = await getDoc(doc(as(role), 'users', ACCOUNTS[role].uid));
+      expect(snap.exists()).toBe(true);
+      expect(snap.data()?.fullName).toBe(ACCOUNTS[role].label);
+    }
+  });
+
+  it.each(PAIRINGS)('%s <-> %s can chat both ways and read the thread', async (a, b) => {
+    await seedFourAccounts();
+    await assertSucceeds(directMessage(a, b, `Hi from ${ACCOUNTS[a].label} 👋`));
+    await assertSucceeds(directMessage(b, a, `Reply from ${ACCOUNTS[b].label}`));
+
+    for (const role of [a, b]) {
+      const q = query(
+        collection(as(role), 'chats'),
+        where('roomId', '==', roomIdFor(a, b)),
+        where('participants', 'array-contains', ACCOUNTS[role].uid),
+        orderBy('timestamp', 'desc'),
+        limit(50),
+      );
+      const snap = await getDocs(q);
+      expect(snap.size).toBe(2);
+    }
+  });
+
+  it('a third test account cannot read a private thread', async () => {
+    await seedFourAccounts();
+    await directMessage('buyer', 'seller', 'private price chat');
+    const others: Role[] = ['driver', 'cleaner'];
+    for (const role of others) {
+      const q = query(
+        collection(as(role), 'chats'),
+        where('roomId', '==', roomIdFor('buyer', 'seller')),
+      );
+      await assertFails(getDocs(q));
+    }
+  });
+
+  it('inbox query (participants + newest first) works for every role', async () => {
+    await seedFourAccounts();
+    for (const [a, b] of PAIRINGS) {
+      await directMessage(a, b, `${ACCOUNTS[a].label} to ${ACCOUNTS[b].label}`);
+    }
+    // One message per pair => each account is in exactly 3 conversations.
+    const expectedInbox: Record<Role, number> = { buyer: 3, seller: 3, driver: 3, cleaner: 3 };
+    for (const role of Object.keys(ACCOUNTS) as Role[]) {
+      const q = query(
+        collection(as(role), 'chats'),
+        where('participants', 'array-contains', ACCOUNTS[role].uid),
+        orderBy('timestamp', 'desc'),
+        limit(100),
+      );
+      const snap = await getDocs(q);
+      expect(snap.size).toBe(expectedInbox[role]);
+    }
+  });
+
+  it('all four can post and read in community chat; anonymous cannot post', async () => {
+    await seedFourAccounts();
+    for (const role of Object.keys(ACCOUNTS) as Role[]) {
+      seq += 1;
+      await assertSucceeds(setDoc(doc(as(role), 'community_chats', `test-community-${seq}`), {
+        roomId: 'comm-1',
+        senderId: ACCOUNTS[role].uid,
+        senderName: ACCOUNTS[role].label,
+        text: `Hello community from ${ACCOUNTS[role].label}`,
+        timestamp: serverTimestamp(),
+      }));
+    }
+    const snap = await getDocs(query(
+      collection(as('buyer'), 'community_chats'),
+      where('roomId', '==', 'comm-1'),
+      orderBy('timestamp', 'desc'),
+      limit(100),
+    ));
+    expect(snap.size).toBe(4);
+
+    await assertFails(setDoc(doc(anon(), 'community_chats', 'anon-1'), {
+      roomId: 'comm-1', senderId: 'anon', senderName: 'Anon',
+      text: 'spam', timestamp: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(anon(), 'chats', 'anon-2'), {
+      roomId: roomIdFor('buyer', 'seller'),
+      senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.seller.uid,
+      participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
+      text: 'spam', timestamp: serverTimestamp(),
+    }));
+  });
+
+  it('rejects empty, over-long, forged and mis-addressed messages', async () => {
+    await seedFourAccounts();
+    // Empty text (UI trims, but rules must not accept it either)
+    await assertFails(directMessage('buyer', 'seller', ''));
+    // Over the 1000-char rule cap
+    await assertFails(directMessage('buyer', 'seller', 'x'.repeat(1001)));
+    // Exactly at the cap is fine, emoji included
+    await assertSucceeds(directMessage('buyer', 'seller', `${'x'.repeat(999)}👋`));
+    // Forged sender: Buyer cannot send as Seller
+    await assertFails(setDoc(doc(as('buyer'), 'chats', 'forged-1'), {
+      roomId: roomIdFor('buyer', 'seller'),
+      senderId: ACCOUNTS.seller.uid, recipientId: ACCOUNTS.buyer.uid,
+      participants: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid],
+      text: 'forged', timestamp: serverTimestamp(),
+    }));
+    // Participants must be exactly sender + recipient (no eavesdropper added)
+    await assertFails(setDoc(doc(as('buyer'), 'chats', 'sneaky-1'), {
+      roomId: roomIdFor('buyer', 'seller'),
+      senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.seller.uid,
+      participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid, ACCOUNTS.driver.uid],
+      text: 'driver can secretly read this', timestamp: serverTimestamp(),
+    }));
+    // Room id must match the pair (no posting into someone else's room)
+    await assertFails(setDoc(doc(as('buyer'), 'chats', 'wrong-room-1'), {
+      roomId: roomIdFor('seller', 'driver'),
+      senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.seller.uid,
+      participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
+      text: 'wrong room', timestamp: serverTimestamp(),
+    }));
+    // Self-chat rejected
+    await assertFails(setDoc(doc(as('buyer'), 'chats', 'self-1'), {
+      roomId: `${ACCOUNTS.buyer.uid}_${ACCOUNTS.buyer.uid}`,
+      senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.buyer.uid,
+      participants: [ACCOUNTS.buyer.uid, ACCOUNTS.buyer.uid],
+      text: 'talking to myself', timestamp: serverTimestamp(),
+    }));
+    // Community: arbitrary room rejected (only comm-1/2/3 exist)
+    await assertFails(setDoc(doc(as('driver'), 'community_chats', 'room-999'), {
+      roomId: 'comm-999', senderId: ACCOUNTS.driver.uid, senderName: 'Test Driver',
+      text: 'wrong room', timestamp: serverTimestamp(),
+    }));
+    // Community: empty text and forged sender rejected
+    await assertFails(setDoc(doc(as('cleaner'), 'community_chats', 'empty-1'), {
+      roomId: 'comm-1', senderId: ACCOUNTS.cleaner.uid, senderName: 'Test Cleaner',
+      text: '', timestamp: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(as('cleaner'), 'community_chats', 'forged-2'), {
+      roomId: 'comm-1', senderId: ACCOUNTS.driver.uid, senderName: 'Test Driver',
+      text: 'forged', timestamp: serverTimestamp(),
+    }));
+  });
+
+  it('moderation-blocked account cannot send direct or community chat', async () => {
+    await seedFourAccounts();
+    await seed((db) => setDoc(doc(db, 'users', ACCOUNTS.driver.uid),
+      { moderationStatus: 'temp_blocked' }, { merge: true }));
+    await assertFails(directMessage('driver', 'buyer', 'blocked driver'));
+    await assertFails(setDoc(doc(as('driver'), 'community_chats', 'blocked-1'), {
+      roomId: 'comm-1', senderId: ACCOUNTS.driver.uid, senderName: 'Test Driver',
+      text: 'blocked', timestamp: serverTimestamp(),
+    }));
+    // Other roles are unaffected
+    await assertSucceeds(directMessage('buyer', 'cleaner', 'still fine'));
+  });
+
+  it('retry with the same client message id cannot overwrite (rules: create only)', async () => {
+    await seedFourAccounts();
+    const ref = () => doc(as('buyer'), 'chats', 'retry-me-1');
+    const data = {
+      roomId: roomIdFor('buyer', 'seller'),
+      senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.seller.uid,
+      participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
+      text: 'sent once', timestamp: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(ref(), data));
+    // A blind retry is an update and must fail; the client therefore checks
+    // existence first (see chatService / ChatView) and treats "already
+    // there" as success instead of showing Failed for a delivered message.
+    await assertFails(setDoc(ref(), { ...data, timestamp: serverTimestamp() }));
+    const snap = await getDoc(ref());
+    expect(snap.data()?.text).toBe('sent once');
+  });
+
+  it('latest-first pagination: newest 50 direct / 100 community, then load older', async () => {
+    await seedFourAccounts();
+    const base = Date.now() - 200_000;
+    await seed(async (db) => {
+      for (let i = 1; i <= 60; i += 1) {
+        await setDoc(doc(db, 'chats', `page-direct-${i}`), {
+          roomId: roomIdFor('buyer', 'seller'),
+          senderId: i % 2 ? ACCOUNTS.buyer.uid : ACCOUNTS.seller.uid,
+          recipientId: i % 2 ? ACCOUNTS.seller.uid : ACCOUNTS.buyer.uid,
+          participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
+          text: `direct ${i}`,
+          timestamp: Timestamp.fromMillis(base + i * 1000),
+        });
+      }
+      for (let i = 1; i <= 110; i += 1) {
+        await setDoc(doc(db, 'community_chats', `page-community-${i}`), {
+          roomId: 'comm-1',
+          senderId: ACCOUNTS.driver.uid,
+          senderName: 'Test Driver',
+          text: `community ${i}`,
+          timestamp: Timestamp.fromMillis(base + i * 1000),
+        });
+      }
+    });
+
+    const directPage = (n: number) => getDocs(query(
+      collection(as('buyer'), 'chats'),
+      where('roomId', '==', roomIdFor('buyer', 'seller')),
+      where('participants', 'array-contains', ACCOUNTS.buyer.uid),
+      orderBy('timestamp', 'desc'),
+      limit(n),
+    ));
+    const first50 = await directPage(50);
+    expect(first50.size).toBe(50);
+    expect(first50.docs[0].data().text).toBe('direct 60'); // newest first
+    expect(first50.docs[49].data().text).toBe('direct 11');
+    const all60 = await directPage(100); // "Load older" grows the limit
+    expect(all60.size).toBe(60);
+    expect(all60.docs[59].data().text).toBe('direct 1');
+
+    const communityPage = (n: number) => getDocs(query(
+      collection(as('cleaner'), 'community_chats'),
+      where('roomId', '==', 'comm-1'),
+      orderBy('timestamp', 'desc'),
+      limit(n),
+    ));
+    const first100 = await communityPage(100);
+    expect(first100.size).toBe(100);
+    expect(first100.docs[0].data().text).toBe('community 110');
+    const all110 = await communityPage(200);
+    expect(all110.size).toBe(110);
+  });
+
+  it('realtime: recipient listener receives a new message', async () => {
+    await seedFourAccounts();
+    const received = new Promise<string[]>((resolve, reject) => {
+      const q = query(
+        collection(as('seller'), 'chats'),
+        where('roomId', '==', roomIdFor('buyer', 'seller')),
+        where('participants', 'array-contains', ACCOUNTS.seller.uid),
+        orderBy('timestamp', 'desc'),
+        limit(50),
+      );
+      const timer = setTimeout(() => reject(new Error('no realtime delivery within 10s')), 10_000);
+      const unsub = onSnapshot(q, (snap) => {
+        const texts = snap.docs.map((d) => d.data().text as string);
+        if (texts.includes('realtime hello')) {
+          clearTimeout(timer);
+          unsub();
+          resolve(texts);
+        }
+      }, reject);
+    });
+    await directMessage('buyer', 'seller', 'realtime hello');
+    await expect(received).resolves.toContain('realtime hello');
+  });
+});
