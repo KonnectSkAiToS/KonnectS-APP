@@ -4,11 +4,11 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { collection, query, where, orderBy, onSnapshot, limit, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, onSnapshot, limit, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -51,7 +51,20 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
   const [activeRecipient, setActiveRecipient] = useState<any | null>(recipientId ? {id: recipientId, name: recipientName, isCommunity: false} : null);
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  // P0 chat fixes: latest-first pagination + optimistic send.
+  // messageLimit/communityLimit grow when the user taps "Load older messages";
+  // queries always fetch the newest page first, so new messages always show.
+  const [messageLimit, setMessageLimit] = useState(50);
+  const [communityLimit, setCommunityLimit] = useState(100);
+  const [pendingMessages, setPendingMessages] = useState<Array<{
+    id: string;
+    roomKey: string;
+    recipientId: string;
+    isCommunity: boolean;
+    text: string;
+    status: 'sending' | 'failed';
+  }>>([]);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [suggestedReplies, setSuggestedReplies] = useState<string[]>([]);
   const [isRepliesLoading, setIsRepliesLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -59,7 +72,6 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   // Community Chat variables
   const [listType, setListType] = useState<'direct' | 'community'>('direct');
   const [communityServerMessages, setCommunityServerMessages] = useState<any[]>([]);
-  const [localCommunityMessages, setLocalCommunityMessages] = useState<Record<string, any[]>>({});
 
   // Audio Playback states for Terms summary text conversion
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -257,11 +269,13 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       const q = query(
         collection(db, 'community_chats'),
         where('roomId', '==', activeRecipient.id),
-        orderBy('timestamp', 'asc'),
-        limit(100)
+        orderBy('timestamp', 'desc'),
+        limit(communityLimit)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {
+        // Query is newest-first (so the latest messages always load);
+        // reverse back to chronological order for display.
         const msgs = snapshot.docs.map(doc => ({
           id: doc.id,
           senderId: doc.data().senderId,
@@ -269,7 +283,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           text: doc.data().text,
           timestamp: doc.data().timestamp,
           time: doc.data().timestamp ? formatTime(doc.data().timestamp) : 'Just Now'
-        }));
+        })).reverse();
         setCommunityServerMessages(msgs);
       }, (error) => {
         console.warn("Community chat fetch failed, using fallback state:", error);
@@ -286,12 +300,12 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         collection(db, 'chats'),
         where('roomId', '==', roomId),
         where('participants', 'array-contains', user.uid),
-        orderBy('timestamp', 'asc'),
-        limit(50)
+        orderBy('timestamp', 'desc'),
+        limit(messageLimit)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {
-        const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage));
+        const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage)).reverse();
         setMessages(msgs);
       }, (error) => {
         console.warn("Chat fetch failed", error);
@@ -302,7 +316,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         unsubscribe();
       };
     }
-  }, [user?.uid, activeRecipient?.id, formatTime]);
+  }, [user?.uid, activeRecipient?.id, activeRecipient?.isCommunity, formatTime, messageLimit, communityLimit]);
 
   useEffect(() => {
     // Generate suggested quick replies if the last message is from the other person
@@ -347,7 +361,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     if (scrollRef.current && view === 'thread') {
       scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, communityServerMessages, view]);
+  }, [messages, communityServerMessages, pendingMessages, view]);
 
   const speakMessageSent = () => {
     const synth = window.speechSynthesis;
@@ -359,57 +373,84 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     }
   };
 
-  const handleSend = async () => {
-    if (!requireAccount()) return;
-    if (!input.trim() || !user?.uid || !activeRecipient || isSending) return;
-    
-    setIsSending(true);
+  const makeClientMessageId = () =>
+    (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+      ? crypto.randomUUID()
+      : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-    if (activeRecipient.isCommunity) {
-      try {
-        await addDoc(collection(db, 'community_chats'), {
-          roomId: activeRecipient.id,
+  const deliverPending = async (pending: { id: string; roomKey: string; recipientId: string; isCommunity: boolean; text: string }) => {
+    if (!user?.uid) return;
+    const isCommunity = pending.isCommunity;
+    let success = false;
+    try {
+      if (isCommunity) {
+        // Same instant contact-details policy as direct chat. The AI layer
+        // is intentionally not run for community in this P0 (see PR notes).
+        const safeText = containsContactDetails(pending.text) ? CONTACT_POLICY_MESSAGE : pending.text;
+        await setDoc(doc(db, 'community_chats', pending.id), {
+          roomId: pending.recipientId,
           senderId: user.uid,
           senderName: profile?.username || 'Neighbor',
-          text: input.trim(),
+          text: safeText,
           timestamp: serverTimestamp()
         });
-        haptics.success();
-        speakMessageSent();
-        setInput('');
-      } catch (err) {
-        console.warn("Unable to write to firestore community_chats, falling back to local:", err);
-        // Fallback to offline/local append
-        const customMsg = {
-          id: `local-${Date.now()}`,
-          senderId: user.uid,
-          senderName: profile?.username || 'Neighbor (You)',
-          text: input.trim(),
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setLocalCommunityMessages(prev => ({
-          ...prev,
-          [activeRecipient.id]: [...(prev[activeRecipient.id] || []), customMsg]
-        }));
-        haptics.success();
-        speakMessageSent();
-        setInput('');
-      } finally {
-        setIsSending(false);
+        success = true;
+      } else {
+        success = await sendMessageSafely(user.uid, pending.recipientId, pending.text, pending.id);
       }
-      return;
+    } catch (err) {
+      console.warn('Chat send failed:', err);
+      success = false;
     }
 
-    const success = await sendMessageSafely(user.uid, activeRecipient.id, input.trim());
     if (success) {
       haptics.success();
       speakMessageSent();
-      setInput('');
+      setPendingMessages(prev => prev.filter(m => m.id !== pending.id));
+    } else {
+      // Keep the bubble visible as failed with a retry, instead of
+      // pretending it sent (old community fallback) or silently losing it.
+      setPendingMessages(prev => prev.map(m => m.id === pending.id ? { ...m, status: 'failed' as const } : m));
+      setSendError('Message failed to send. Tap Retry on the message.');
     }
-    setIsSending(false);
+  };
+
+  const handleSend = () => {
+    if (!requireAccount()) return;
+    const text = input.trim();
+    if (!text || !user?.uid || !activeRecipient) return;
+
+    // Instant send: clear the composer and show an optimistic bubble
+    // immediately. The input is never blocked while the network/AI check
+    // runs, so the user can keep typing or send the next message.
+    const pending = {
+      id: makeClientMessageId(),
+      roomKey: activeRecipient.isCommunity
+        ? `community:${activeRecipient.id}`
+        : [user.uid, activeRecipient.id].sort().join('_'),
+      recipientId: activeRecipient.id,
+      isCommunity: Boolean(activeRecipient.isCommunity),
+      text,
+      status: 'sending' as const
+    };
+    setSendError(null);
+    setInput('');
+    setPendingMessages(prev => [...prev, pending]);
+    void deliverPending(pending);
+  };
+
+  const retryPending = (id: string) => {
+    const pending = pendingMessages.find(m => m.id === id);
+    if (!pending) return;
+    setSendError(null);
+    setPendingMessages(prev => prev.map(m => m.id === id ? { ...m, status: 'sending' as const } : m));
+    void deliverPending(pending);
   };
 
   const selectConversation = (id: string, name: string, isCommunity = false) => {
+    setMessageLimit(50);
+    setCommunityLimit(100);
+    setSendError(null);
     setActiveRecipient({ id, name, isCommunity });
     setView('thread');
   };
@@ -594,11 +635,24 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar bg-slate-50/30">
+        {((activeRecipient?.isCommunity && communityServerMessages.length >= communityLimit) ||
+          (!activeRecipient?.isCommunity && messages.length >= messageLimit)) && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => activeRecipient?.isCommunity
+                ? setCommunityLimit(limit => limit + 100)
+                : setMessageLimit(limit => limit + 50)}
+              className="px-3 py-1.5 bg-white border border-slate-200 rounded-full text-[10px] font-black uppercase tracking-wider text-slate-600 cursor-pointer"
+            >
+              Load older messages
+            </button>
+          </div>
+        )}
         {activeRecipient?.isCommunity ? (
           [
             ...(INITIAL_COMMUNITY_MESSAGES[activeRecipient.id] || []),
-            ...communityServerMessages,
-            ...(localCommunityMessages[activeRecipient.id] || [])
+            ...communityServerMessages
           ].map((msg: any, i: number) => {
             const isMe = msg.senderId === user?.uid;
             return (
@@ -646,7 +700,42 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
             );
           })
         )}
+        {pendingMessages
+          .filter(pending => {
+            const roomKey = !activeRecipient || !user?.uid ? '' : activeRecipient.isCommunity
+              ? `community:${activeRecipient.id}`
+              : [user.uid, activeRecipient.id].sort().join('_');
+            if (pending.roomKey !== roomKey) return false;
+            // Exact de-duplication: pending ID is the Firestore document ID.
+            const serverIds = new Set((activeRecipient?.isCommunity ? communityServerMessages : messages).map((m: any) => m.id));
+            return !serverIds.has(pending.id);
+          })
+          .map(pending => (
+            <div key={pending.id} className="flex flex-col items-end">
+              <div className={`max-w-[75%] p-3 rounded-2xl text-sm bg-slate-900 text-white rounded-tr-none ${pending.status === 'sending' ? 'opacity-60' : ''}`}>
+                {pending.text}
+              </div>
+              <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
+                {pending.status === 'sending' ? 'You • Sending…' : 'You • Failed'}
+                {pending.status === 'failed' && (
+                  <button
+                    type="button"
+                    onClick={() => retryPending(pending.id)}
+                    className="ml-2 text-red-600 underline cursor-pointer bg-transparent border-none p-0 text-[9px] font-black uppercase"
+                  >
+                    Retry
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
       </div>
+
+      {sendError && (
+        <div className="px-4 py-2 bg-red-50 border-t border-red-100 text-[11px] font-bold text-red-700">
+          {sendError}
+        </div>
+      )}
 
       {/* Quick Replies Carousel */}
       {suggestedReplies.length > 0 && (
@@ -677,19 +766,14 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
           placeholder="Type a message..."
-          disabled={isSending}
           className="flex-1 bg-slate-100 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
         />
         <button
           onClick={handleSend}
-          disabled={!input.trim() || isSending}
+          disabled={!input.trim()}
           className="p-3 bg-slate-900 text-white rounded-xl disabled:opacity-50 transition-all hover:bg-black"
         >
-          {isSending ? (
-            <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-          ) : (
-            <Send size={20} />
-          )}
+          <Send size={20} />
         </button>
       </div>
 
