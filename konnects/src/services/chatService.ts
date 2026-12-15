@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { addDoc, collection, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { askAI } from './geminiService';
 
@@ -204,6 +204,213 @@ export async function sendMessageSafely(
       } catch { /* fall through to failure */ }
     }
     handleFirestoreError(error, OperationType.CREATE, 'chats');
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: typing, presence, block / report / mute (chat only).
+//
+// Data model (all additive collections; firestore.rules enforces every rule
+// below, the client is never trusted):
+//   chat_typing/{roomId}__{uid}   direct typing: ephemeral, expiresAt ~5s out,
+//                                 own-write only, get-only for the two
+//                                 participants (never listable).
+//   community_typing/{roomId}__{uid}
+//                                 community typing: signed-in may read/list,
+//                                 same audience as community_chats. Separate
+//                                 collection so listing can never leak direct
+//                                 typing.
+//   chat_presence/{uid}           heartbeat ~30s, expiresAt ~75s out; stale
+//                                 (expired) = offline / last seen. Readable by
+//                                 signed-in users only, same audience as the
+//                                 public_profiles people directory.
+//   chat_blocks/{blocker}__{blocked}
+//                                 blocker-only read/delete. Direct chat is
+//                                 SYMMETRICALLY blocked: if A blocks B, rules
+//                                 reject B->A and A->B until A unblocks.
+//                                 Community chat is not block-gated (the
+//                                 client hides blocked senders there instead).
+//   chat_reports/{autoId}         reporter creates/reads own; admins may read
+//                                 (moderation queue); nobody can forge the
+//                                 reporter or edit/delete a report.
+//   chat_mutes/{uid}__{roomId}    per-user only; suppresses unread badge
+//                                 emphasis for that thread for that user only.
+// ---------------------------------------------------------------------------
+
+export const TYPING_TTL_MS = 5000;
+/** Client throttle: at most one typing write per room per this interval. */
+export const TYPING_WRITE_THROTTLE_MS = 3000;
+export const PRESENCE_HEARTBEAT_MS = 30000;
+export const PRESENCE_TTL_MS = 75000;
+
+export const REPORT_REASONS = ['spam', 'harassment', 'contact_details', 'scam', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export function typingDocId(roomId: string, uid: string): string {
+  return `${roomId}__${uid}`;
+}
+export function blockDocId(blockerId: string, blockedId: string): string {
+  return `${blockerId}__${blockedId}`;
+}
+export function muteDocId(uid: string, roomId: string): string {
+  return `${uid}__${roomId}`;
+}
+export function directRoomId(a: string, b: string): string {
+  return [a, b].sort().join('_');
+}
+
+function expiryMillis(value: any): number {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  const t = new Date(value).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/** True when a typing doc is live (not expired) and not our own. */
+export function isTypingActive(typing: any, selfUid: string, nowMs: number = Date.now()): boolean {
+  return Boolean(
+    typing && typing.typing === true && typing.uid && typing.uid !== selfUid &&
+    expiryMillis(typing.expiresAt) > nowMs,
+  );
+}
+
+/** 'online' only while the heartbeat is fresh; stale presence is offline. */
+export function presenceState(presence: any, nowMs: number = Date.now()): 'online' | 'offline' {
+  return presence?.state === 'online' && expiryMillis(presence.expiresAt) > nowMs
+    ? 'online'
+    : 'offline';
+}
+
+/** Header label: 'Online', 'Last seen 5m ago', or '' when never seen. */
+export function presenceLabel(presence: any, nowMs: number = Date.now()): string {
+  if (!presence) return '';
+  if (presenceState(presence, nowMs) === 'online') return 'Online';
+  const seen = expiryMillis(presence.lastSeenAt);
+  if (!seen) return '';
+  const mins = Math.max(1, Math.round((nowMs - seen) / 60000));
+  if (mins < 60) return `Last seen ${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `Last seen ${hours}h ago`;
+  return `Last seen ${Math.round(hours / 24)}d ago`;
+}
+
+/** Unread total with muted rooms excluded (badge emphasis suppression). */
+export function unreadTotalExcludingMuted(
+  unreadByRoom: Record<string, number>,
+  mutedRooms: ReadonlySet<string> | readonly string[],
+): number {
+  const muted = mutedRooms instanceof Set ? mutedRooms : new Set(mutedRooms);
+  return Object.entries(unreadByRoom).reduce(
+    (sum, [roomId, n]) => (muted.has(roomId) ? sum : sum + n), 0,
+  );
+}
+
+/**
+ * Write/refresh my typing doc for a room. Callers throttle (see
+ * TYPING_WRITE_THROTTLE_MS); failures are silent by design — typing is
+ * decoration and must never break sending.
+ */
+export async function setTyping(args: {
+  uid: string;
+  roomId: string;
+  displayName: string;
+  participants?: [string, string];
+}): Promise<void> {
+  try {
+    await setDoc(doc(db, args.participants ? 'chat_typing' : 'community_typing', typingDocId(args.roomId, args.uid)), {
+      uid: args.uid,
+      roomId: args.roomId,
+      displayName: (args.displayName || 'KonnectS member').slice(0, 128),
+      ...(args.participants ? { participants: args.participants } : {}),
+      typing: true,
+      updatedAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + TYPING_TTL_MS),
+    });
+  } catch { /* ephemeral: expiry cleans up even if this write failed */ }
+}
+
+/** Clear my typing doc (on send / empty input / leaving the thread). */
+export async function clearTyping(uid: string, roomId: string, isCommunity = false): Promise<void> {
+  try {
+    await deleteDoc(doc(db, isCommunity ? 'community_typing' : 'chat_typing', typingDocId(roomId, uid)));
+  } catch { /* expires on its own within ~5s */ }
+}
+
+/** Presence heartbeat. Callers throttle to PRESENCE_HEARTBEAT_MS. */
+export async function heartbeatPresence(uid: string, online: boolean): Promise<void> {
+  try {
+    await setDoc(doc(db, 'chat_presence', uid), {
+      uid,
+      state: online ? 'online' : 'offline',
+      lastSeenAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + PRESENCE_TTL_MS),
+    });
+  } catch { /* stale expiry marks us offline; never block the app */ }
+}
+
+export async function blockUser(blockerId: string, blockedId: string): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'chat_blocks', blockDocId(blockerId, blockedId)), {
+      blockerId,
+      blockedId,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'chat_blocks');
+    return false;
+  }
+}
+
+export async function unblockUser(blockerId: string, blockedId: string): Promise<boolean> {
+  try {
+    await deleteDoc(doc(db, 'chat_blocks', blockDocId(blockerId, blockedId)));
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'chat_blocks');
+    return false;
+  }
+}
+
+export async function reportUser(args: {
+  reporterId: string;
+  reportedId: string;
+  roomId: string;
+  reason: ReportReason;
+  messageId?: string;
+  details?: string;
+}): Promise<boolean> {
+  try {
+    await addDoc(collection(db, 'chat_reports'), {
+      reporterId: args.reporterId,
+      reportedId: args.reportedId,
+      roomId: args.roomId.slice(0, 256),
+      reason: args.reason,
+      ...(args.messageId ? { messageId: args.messageId.slice(0, 128) } : {}),
+      ...(args.details?.trim() ? { details: args.details.trim().slice(0, 500) } : {}),
+      status: 'open',
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'chat_reports');
+    return false;
+  }
+}
+
+export async function setChatMuted(uid: string, roomId: string, muted: boolean): Promise<boolean> {
+  try {
+    await setDoc(doc(db, 'chat_mutes', muteDocId(uid, roomId)), {
+      uid,
+      roomId,
+      muted,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'chat_mutes');
     return false;
   }
 }

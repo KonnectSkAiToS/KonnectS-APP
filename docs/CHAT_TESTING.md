@@ -74,3 +74,23 @@ can forge a read for someone else. Unread counts are derived from
 `readBy` over the latest 200 messages addressed to you, so there is no
 separate conversation document to diverge from the messages. Legacy
 messages without `readBy` count as unread until the thread is opened.
+
+## Phase 3 (typing / presence / block / report / mute)
+
+Rules tests (`Phase 3 typing, presence, block, report, mute` in
+`tests/rules/chat-four-accounts.rulestest.ts`) cover: direct typing readable
+only by the counterpart (third party cannot get or list it), typing/presence
+forgery and far-future/past expiry rejected, community typing for all four
+roles, presence self-only with signed-in read, symmetric block (blocked →
+blocker and blocker → blocked both rejected, other pairs unaffected, block
+doc private, unblock restores both ways), report forgery/third-party read/
+edit rejected, and mute isolation (other participant cannot read/change it
+and has no mute of their own). Unit tests cover typing/presence expiry
+helpers, muted-unread totals and the exact write shapes.
+
+Manual check (emulators, two accounts): type in a direct thread and see
+"typing…" appear/disappear within ~5s; community typing shows names; green
+dot + Online/Last seen in header, inbox and people chips; thread menu
+(⋮) mute greys the unread badge and drops it from totals; report sends with
+a reason; block pauses direct messages both ways until unblock. Design,
+privacy and the server-moderation follow-up: `docs/CHAT_SAFETY.md`.

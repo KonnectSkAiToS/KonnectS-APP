@@ -378,7 +378,13 @@ service cloud.firestore {
         resource.data.senderId == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
       );
-      allow create: if isRealUser() && notBlocked() && isValidMessage(incoming()) && incoming().timestamp == request.time;
+      // Phase 3 block: SYMMETRIC for direct chat. If A blocked B, rules
+      // reject B->A and A->B until A unblocks (chat_blocks below). The
+      // blocked person cannot read the block doc, so they only see a
+      // generic send failure, never who blocked them.
+      allow create: if isRealUser() && notBlocked() && isValidMessage(incoming()) && incoming().timestamp == request.time &&
+                    !exists(/databases/$(database)/documents/chat_blocks/$(request.auth.uid + '__' + incoming().recipientId)) &&
+                    !exists(/databases/$(database)/documents/chat_blocks/$(incoming().recipientId + '__' + request.auth.uid));
       // Status-only read receipt: the recipient (never the sender, never a
       // third party) may add exactly themselves to readBy and stamp readAt.
       // changed().hasOnly means text/participants/room/timestamp cannot be
@@ -393,6 +399,128 @@ service cloud.firestore {
                     existing().recipientId in incoming().readBy &&
                     incoming().readAt == request.time;
       allow delete: if false;
+    }
+
+    // ---------- 3.1 Chat Phase 3: typing / presence / block / report / mute ----------
+    // All additive collections. No existing document shape changes, and no
+    // composite indexes are needed (single-field / doc-id access only), so
+    // deploying these rules cannot wait on an index build.
+
+    // Typing: ephemeral doc per (room, user), auto-expires ~5s after the
+    // last throttled write; cleared on send/leave by deleting the doc.
+    // Direct and community typing are separate collections so list access
+    // can never leak direct typing: direct docs are get-only for the two
+    // participants, community docs are listable by signed-in users exactly
+    // like community_chats itself.
+    match /chat_typing/{typingId} {
+      allow get: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow list: if false;
+      allow create, update: if isRealUser() &&
+                    incoming().keys().hasOnly(['uid', 'roomId', 'displayName', 'participants', 'typing', 'updatedAt', 'expiresAt']) &&
+                    incoming().uid == request.auth.uid &&
+                    incoming().roomId is string && incoming().roomId.size() <= 256 &&
+                    typingId == incoming().roomId + '__' + incoming().uid &&
+                    incoming().displayName is string && incoming().displayName.size() <= 128 &&
+                    incoming().participants is list && incoming().participants.size() == 2 &&
+                    incoming().participants[0] != incoming().participants[1] &&
+                    incoming().uid in incoming().participants &&
+                    (incoming().roomId == incoming().participants[0] + '_' + incoming().participants[1] ||
+                     incoming().roomId == incoming().participants[1] + '_' + incoming().participants[0]) &&
+                    incoming().typing is bool &&
+                    incoming().updatedAt == request.time &&
+                    incoming().expiresAt is timestamp &&
+                    incoming().expiresAt > request.time &&
+                    incoming().expiresAt <= request.time + duration.value(15, 's');
+      allow delete: if isRealUser() && resource.data.uid == request.auth.uid;
+    }
+    match /community_typing/{typingId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit <= 100;
+      allow create, update: if isRealUser() &&
+                    incoming().keys().hasOnly(['uid', 'roomId', 'displayName', 'typing', 'updatedAt', 'expiresAt']) &&
+                    incoming().uid == request.auth.uid &&
+                    incoming().roomId in ['comm-1', 'comm-2', 'comm-3'] &&
+                    typingId == incoming().roomId + '__' + incoming().uid &&
+                    incoming().displayName is string && incoming().displayName.size() <= 128 &&
+                    incoming().typing is bool &&
+                    incoming().updatedAt == request.time &&
+                    incoming().expiresAt is timestamp &&
+                    incoming().expiresAt > request.time &&
+                    incoming().expiresAt <= request.time + duration.value(15, 's');
+      allow delete: if isRealUser() && resource.data.uid == request.auth.uid;
+    }
+
+    // Presence: heartbeat doc per user. Online only while expiresAt is in
+    // the future; a stale doc means offline / last seen (client-derived).
+    // Readable by signed-in users only — the same audience as the
+    // public_profiles people directory, never anonymous/public. Only the
+    // owner can write their own presence.
+    match /chat_presence/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && request.query.limit <= 100;
+      allow create, update: if isRealUser() && isOwner(userId) &&
+                    incoming().keys().hasOnly(['uid', 'state', 'lastSeenAt', 'expiresAt']) &&
+                    incoming().uid == request.auth.uid &&
+                    incoming().state in ['online', 'offline'] &&
+                    incoming().lastSeenAt == request.time &&
+                    incoming().expiresAt is timestamp &&
+                    incoming().expiresAt > request.time &&
+                    incoming().expiresAt <= request.time + duration.value(120, 's');
+      allow delete: if isOwner(userId);
+    }
+
+    // Block: one doc per (blocker, blocked). Only the blocker can create,
+    // read, list or delete (unblock) it; the blocked person cannot see it.
+    // Enforcement is the symmetric exists() check on chats create above.
+    match /chat_blocks/{blockId} {
+      allow get, list: if isSignedIn() && resource.data.blockerId == request.auth.uid;
+      allow create: if isRealUser() &&
+                    incoming().keys().hasOnly(['blockerId', 'blockedId', 'createdAt']) &&
+                    incoming().blockerId == request.auth.uid &&
+                    incoming().blockedId is string &&
+                    incoming().blockedId != request.auth.uid &&
+                    blockId == incoming().blockerId + '__' + incoming().blockedId &&
+                    incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isRealUser() && resource.data.blockerId == request.auth.uid;
+    }
+
+    // Report: reporter creates and may read back only their own reports;
+    // admins may read the queue. Reporter cannot be forged, reports cannot
+    // be edited or deleted by clients (triage happens server-side/console).
+    match /chat_reports/{reportId} {
+      allow get, list: if isSignedIn() &&
+                       (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isRealUser() &&
+                    incoming().keys().hasOnly(['reporterId', 'reportedId', 'roomId', 'reason', 'messageId', 'details', 'status', 'createdAt']) &&
+                    incoming().reporterId == request.auth.uid &&
+                    incoming().reportedId is string &&
+                    incoming().reportedId != request.auth.uid &&
+                    incoming().roomId is string && incoming().roomId.size() <= 256 &&
+                    incoming().reason in ['spam', 'harassment', 'contact_details', 'scam', 'other'] &&
+                    (!('messageId' in incoming()) ||
+                     (incoming().messageId is string && incoming().messageId.size() <= 128)) &&
+                    (!('details' in incoming()) ||
+                     (incoming().details is string && incoming().details.size() <= 500)) &&
+                    incoming().status == 'open' &&
+                    incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Mute: per-user, per-room. Only the owner can read/write it, so muting
+    // a thread suppresses unread emphasis for that user only and can never
+    // affect the other participant.
+    match /chat_mutes/{muteId} {
+      allow get, list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if isRealUser() &&
+                    incoming().keys().hasOnly(['uid', 'roomId', 'muted', 'updatedAt']) &&
+                    incoming().uid == request.auth.uid &&
+                    incoming().roomId is string &&
+                    incoming().roomId.size() > 0 && incoming().roomId.size() <= 256 &&
+                    muteId == incoming().uid + '__' + incoming().roomId &&
+                    incoming().muted is bool &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isRealUser() && resource.data.uid == request.auth.uid;
     }
 
     // ---------- 4. Bookings ----------

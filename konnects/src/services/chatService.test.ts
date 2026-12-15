@@ -4,6 +4,7 @@ const setDoc = vi.fn(async () => undefined);
 const addDoc = vi.fn(async () => ({ id: 'auto-id' }));
 const getDoc = vi.fn(async () => ({ exists: () => false, data: () => undefined }));
 const askAI = vi.fn(async () => 'NO');
+const deleteDoc = vi.fn(async () => undefined);
 
 vi.mock('firebase/firestore', () => ({
   addDoc: (...args: unknown[]) => addDoc(...(args as [])),
@@ -12,6 +13,8 @@ vi.mock('firebase/firestore', () => ({
   getDoc: (...args: unknown[]) => getDoc(...(args as [])),
   serverTimestamp: () => 'server-ts',
   setDoc: (...args: unknown[]) => setDoc(...(args as [])),
+  deleteDoc: (...args: unknown[]) => deleteDoc(...(args as [])),
+  Timestamp: { fromMillis: (ms: number) => ({ toMillis: () => ms }) },
 }));
 vi.mock('../lib/firebase', () => ({
   db: {},
@@ -35,11 +38,27 @@ import {
   isUnreadFor,
   MAX_CHAT_MESSAGE_LENGTH,
   sendMessageSafely,
+  typingDocId,
+  blockDocId,
+  muteDocId,
+  isTypingActive,
+  presenceState,
+  presenceLabel,
+  unreadTotalExcludingMuted,
+  setTyping,
+  clearTyping,
+  heartbeatPresence,
+  blockUser,
+  unblockUser,
+  reportUser,
+  setChatMuted,
 } from './chatService';
 
 beforeEach(() => {
   vi.clearAllMocks();
   setDoc.mockResolvedValue(undefined);
+  deleteDoc.mockResolvedValue(undefined);
+  addDoc.mockResolvedValue({ id: 'auto-id' } as never);
   getDoc.mockResolvedValue({ exists: () => false, data: () => undefined } as never);
   askAI.mockResolvedValue('NO');
 });
@@ -187,5 +206,92 @@ describe('Phase 2 unread / read ticks / names / roles', () => {
     expect(formatUnreadBadge(99)).toBe('99');
     expect(formatUnreadBadge(100)).toBe('99+');
     expect(formatUnreadBadge(250)).toBe('99+');
+  });
+});
+
+describe('Phase 3 typing / presence helpers', () => {
+  const now = 1_700_000_000_000;
+  const ts = (ms: number) => ({ toMillis: () => ms });
+
+  it('typing is live only before expiry and never for self', () => {
+    const live = { uid: 'test-seller', typing: true, expiresAt: ts(now + 4000) };
+    expect(isTypingActive(live, 'test-buyer', now)).toBe(true);
+    expect(isTypingActive(live, 'test-seller', now)).toBe(false);
+    expect(isTypingActive({ ...live, expiresAt: ts(now - 1) }, 'test-buyer', now)).toBe(false);
+    expect(isTypingActive({ ...live, typing: false }, 'test-buyer', now)).toBe(false);
+    expect(isTypingActive(undefined, 'test-buyer', now)).toBe(false);
+  });
+
+  it('presence: fresh heartbeat online, stale = offline / last seen', () => {
+    const online = { state: 'online', lastSeenAt: ts(now), expiresAt: ts(now + 60000) };
+    expect(presenceState(online, now)).toBe('online');
+    expect(presenceLabel(online, now)).toBe('Online');
+    const stale = { state: 'online', lastSeenAt: ts(now - 5 * 60000), expiresAt: ts(now - 1000) };
+    expect(presenceState(stale, now)).toBe('offline');
+    expect(presenceLabel(stale, now)).toBe('Last seen 5m ago');
+    expect(presenceLabel({ state: 'offline', lastSeenAt: ts(now - 2 * 3600000), expiresAt: ts(now + 1000) }, now))
+      .toBe('Last seen 2h ago');
+    expect(presenceLabel(undefined, now)).toBe('');
+  });
+
+  it('muted rooms are excluded from the unread badge total', () => {
+    const unread = { 'test-buyer_test-seller': 3, 'test-buyer_test-driver': 2 };
+    expect(unreadTotalExcludingMuted(unread, new Set())).toBe(5);
+    expect(unreadTotalExcludingMuted(unread, new Set(['test-buyer_test-seller']))).toBe(2);
+    expect(unreadTotalExcludingMuted(unread, ['test-buyer_test-seller', 'test-buyer_test-driver'])).toBe(0);
+  });
+
+  it('doc ids are deterministic per room/user pair', () => {
+    expect(typingDocId('a_b', 'a')).toBe('a_b__a');
+    expect(blockDocId('a', 'b')).toBe('a__b');
+    expect(muteDocId('a', 'a_b')).toBe('a__a_b');
+  });
+});
+
+describe('Phase 3 service writes (shapes rules accept)', () => {
+  it('direct typing writes chat_typing with participants; community writes community_typing', async () => {
+    await setTyping({ uid: 'test-buyer', roomId: 'test-buyer_test-seller', displayName: 'Test Buyer', participants: ['test-buyer', 'test-seller'] });
+    let [ref, data] = setDoc.mock.calls[0] as unknown as [{ name: string; id: string }, Record<string, unknown>];
+    expect(ref).toEqual({ name: 'chat_typing', id: 'test-buyer_test-seller__test-buyer' });
+    expect(data).toMatchObject({ uid: 'test-buyer', typing: true, participants: ['test-buyer', 'test-seller'] });
+    await setTyping({ uid: 'test-buyer', roomId: 'comm-1', displayName: 'Test Buyer' });
+    [ref, data] = setDoc.mock.calls[1] as unknown as [{ name: string; id: string }, Record<string, unknown>];
+    expect(ref).toEqual({ name: 'community_typing', id: 'comm-1__test-buyer' });
+    expect(data.participants).toBeUndefined();
+    await clearTyping('test-buyer', 'test-buyer_test-seller');
+    expect(deleteDoc).toHaveBeenCalledWith({ name: 'chat_typing', id: 'test-buyer_test-seller__test-buyer' });
+  });
+
+  it('presence heartbeat writes own doc with state + expiry', async () => {
+    await heartbeatPresence('test-driver', true);
+    const [ref, data] = setDoc.mock.calls[0] as unknown as [{ name: string; id: string }, Record<string, unknown>];
+    expect(ref).toEqual({ name: 'chat_presence', id: 'test-driver' });
+    expect(data).toMatchObject({ uid: 'test-driver', state: 'online' });
+    expect(data.expiresAt).toBeTruthy();
+  });
+
+  it('block/unblock, report and mute write the exact rule shapes', async () => {
+    await expect(blockUser('test-buyer', 'test-seller')).resolves.toBe(true);
+    const blockCall = setDoc.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(blockCall[0]).toEqual({ name: 'chat_blocks', id: 'test-buyer__test-seller' });
+    expect(blockCall[1]).toMatchObject({ blockerId: 'test-buyer', blockedId: 'test-seller' });
+    await expect(unblockUser('test-buyer', 'test-seller')).resolves.toBe(true);
+    expect(deleteDoc).toHaveBeenCalledWith({ name: 'chat_blocks', id: 'test-buyer__test-seller' });
+
+    await expect(reportUser({
+      reporterId: 'test-buyer', reportedId: 'test-seller',
+      roomId: 'test-buyer_test-seller', reason: 'spam', messageId: 'm1', details: '  junk  ',
+    })).resolves.toBe(true);
+    const reportCall = addDoc.mock.calls[0] as unknown as [unknown, Record<string, unknown>];
+    expect(reportCall[0]).toEqual({ name: 'chat_reports' });
+    expect(reportCall[1]).toMatchObject({
+      reporterId: 'test-buyer', reportedId: 'test-seller', reason: 'spam',
+      messageId: 'm1', details: 'junk', status: 'open',
+    });
+
+    await expect(setChatMuted('test-buyer', 'test-buyer_test-seller', true)).resolves.toBe(true);
+    const last = setDoc.mock.calls[setDoc.mock.calls.length - 1] as unknown as [unknown, Record<string, unknown>];
+    expect(last[0]).toEqual({ name: 'chat_mutes', id: 'test-buyer__test-buyer_test-seller' });
+    expect(last[1]).toMatchObject({ uid: 'test-buyer', muted: true });
   });
 });
