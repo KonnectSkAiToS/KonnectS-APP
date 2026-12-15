@@ -234,7 +234,11 @@ service cloud.firestore {
     // still carry an `email` field can only be read by their owner or an admin, until the owner's app
     // rewrites them without it. Mobile-number keys ("m_...") are no longer accepted.
     match /login_index/{key} {
-      allow get: if isOwner(resource.data.uid) || isAdmin() ||
+      // A key nobody holds yet (resource == null) must be readable by a signed-in user: that is how the
+      // app sees a username is free. Without it the rule errors on resource.data and every new
+      // username showed as "already taken".
+      allow get: if (isSignedIn() && resource == null) ||
+                    isOwner(resource.data.uid) || isAdmin() ||
                     (isSignedIn() && !('email' in resource.data) && !('mobileNumber' in resource.data));
       allow list: if false;
       function isValidIndexEntry(data) {
