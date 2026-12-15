@@ -16,7 +16,6 @@ import {
 import { auth, db } from "../../lib/firebase";
 import { useAuth } from "../../contexts/AuthContext";
 import { haptics } from "../../utils/haptics";
-import { cleanMobile } from "../../lib/contactValidation";
 import { AvatarUploader } from "./AvatarUploader";
 import type { ToastApi } from "./useToast";
 import {
@@ -223,6 +222,16 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
     values.firstName.trim() !== original.firstName.trim() ||
     values.lastName.trim() !== original.lastName.trim();
   const phoneChanged = values.mobile.trim() !== original.mobile.trim();
+  // The database only accepts the number Firebase has verified by SMS on this account,
+  // so any other number would make the whole save fail with "permission denied".
+  const verifiedPhone = auth.currentUser?.phoneNumber ?? "";
+  const digits = (v: string) => v.replace(/\D/g, "");
+  const phoneVerifyError =
+    phoneChanged &&
+    !errors.mobile &&
+    (!verifiedPhone || digits(values.mobile) !== digits(verifiedPhone))
+      ? "A new number has to be verified by SMS first, which isn't available yet. Put your current number back to save your other changes."
+      : undefined;
   const emailChanged =
     canEditEmail &&
     values.email.trim().toLowerCase() !== original.email.trim().toLowerCase();
@@ -244,6 +253,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
   const hasErrors =
     Object.keys(errors).length > 0 ||
     !!bioError ||
+    !!phoneVerifyError ||
     !!neighborhoodNameError ||
     !!neighborhoodRadiusError;
   const blocked =
@@ -294,7 +304,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
         });
       if (usernameChanged) updates.username = newUsername;
       if (bioChanged) updates.bio = bio.trim();
-      if (phoneChanged) updates.mobileNumber = cleanMobile(values.mobile);
+      if (phoneChanged) updates.mobileNumber = verifiedPhone;
       if (rateChanged) updates.hourlyRate = Number(values.hourlyRate) || 0;
       if (typeChanged) updates.workerType = workerType;
       if (neighborhoodChanged) {
@@ -341,10 +351,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
       }
 
       haptics.success();
-      const phoneNote = phoneChanged
-        ? " Your new number is saved but not verified yet."
-        : "";
-      toast.success(`Profile updated successfully!${phoneNote}${emailNote}`);
+      toast.success(`Profile updated successfully!${emailNote}`);
       if (emailProblem)
         toast.error(`Your email was not changed: ${emailProblem}`);
       onDone();
@@ -570,13 +577,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
                 className={`${INPUT} pl-11 ${showErr("mobile") ? INPUT_ERROR : ""}`}
               />
             </div>
-            <FieldError msg={showErr("mobile")} />
-            {phoneChanged && !errors.mobile && (
-              <p className="ml-1 mt-1 text-sm font-medium text-slate-600 dark:text-slate-300">
-                A changed number is saved as unverified until SMS verification
-                is available.
-              </p>
-            )}
+            <FieldError msg={showErr("mobile") || phoneVerifyError} />
           </div>
 
           <div className="space-y-2">
