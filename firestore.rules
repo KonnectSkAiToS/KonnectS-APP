@@ -876,6 +876,11 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
       allow write: if false;
     }
+    // Orders are written only by the payment server after Stripe confirms payment.
+    match /orders/{orderId} {
+      allow read: if isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId) || isAdmin();
+      allow write: if false;
+    }
 
     match /items/{itemId} {   // agents may hide/restore a listing, nothing else
       allow update: if isSupport() && changed().hasOnly(['status', 'previousStatus', 'moderatedBy', 'moderationReason', 'updatedAt', 'lastSupportAuditId']) &&

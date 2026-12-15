@@ -43,4 +43,16 @@ function safeReturnUrl(candidate, allowedOrigins, fallback) {
   return fallback;
 }
 
-module.exports = { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl };
+// KonnectS commission: 5% of the sale price (Kamalesh, 2026-12-15).
+const COMMISSION_RATE = 0.05;
+function commissionPence(amountPence) {
+  if (!Number.isInteger(amountPence) || amountPence <= 0) throw new Error('Amount must be positive pence.');
+  return Math.round(amountPence * COMMISSION_RATE);
+}
+function priceToPence(price) {
+  const p = Math.round(Number(price) * 100);
+  if (!Number.isFinite(p) || p < 30) throw new Error('Price below Stripe minimum.');
+  return p;
+}
+
+module.exports = { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

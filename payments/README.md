@@ -2,8 +2,7 @@
 
 Firebase Cloud Functions, codebase `payments`, region `europe-west2` (London).
 This is steps 1 and 2 of the payments plan: workers connect a bank account through Stripe, and a
-small server keeps their payout status in Firestore. Taking money from customers (Checkout, holding
-and releasing job payments, refunds) comes next and is not in here yet.
+small server keeps their payout status in Firestore. Checkout is included: buyers pay by card, Stripe sends the seller their share and keeps KonnectS 5% commission (Kamalesh, 2026-12-15). Refunds come next.
 
 ## What it does
 
@@ -12,7 +11,8 @@ and releasing job payments, refunds) comes next and is not in here yet.
 | `createPayoutOnboardingLink` | the app (worker, "Set up payouts") | Creates the worker's Stripe Express account once, returns a link to Stripe's own sign-up page |
 | `refreshPayoutStatus` | the app, when the worker comes back | Reads the account from Stripe and updates `payout_accounts/{uid}` |
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
-| `stripeWebhook` | Stripe | Keeps `payout_accounts/{uid}` in sync when Stripe changes an account |
+| `createCheckoutSession` | the app (buyer, "Buy") | Stripe Checkout for an item; destination charge, 5% application fee to KonnectS |
+| `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` writes `orders/{sessionId}` paid and marks item sold |
 
 `payout_accounts/{uid}` holds only the Stripe account id and on/off flags, never bank or ID details.
 Firestore rules let a worker read their own doc and let nobody write it from the app.
@@ -39,7 +39,7 @@ the `ALLOW_LIVE_PAYMENTS` parameter to `true`. That way a live key pasted by mis
 4. In Stripe, **Developers → Webhooks → Add endpoint**:
    - URL: `https://europe-west2-konnects-2f4a5.cloudfunctions.net/stripeWebhook`
    - Listen to: **Events on Connected accounts**
-   - Event: `account.updated`
+   - Events: `account.updated` (connected accounts) and `checkout.session.completed` (your account)
 5. Copy the endpoint's signing secret (starts `whsec_`), then:
    ```
    firebase functions:secrets:set STRIPE_WEBHOOK_SECRET

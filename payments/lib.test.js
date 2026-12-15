@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 test('test keys are accepted', () => {
   assert.strictEqual(assertKeyAllowed('sk_test_abc', false), 'test');
@@ -27,4 +27,14 @@ test('return URL only goes back to our own sites', () => {
   assert.strictEqual(safeReturnUrl('https://evil.example/', allowed, 'F'), 'F');
   assert.strictEqual(safeReturnUrl('not a url', allowed, 'F'), 'F');
   assert.strictEqual(safeReturnUrl(undefined, allowed, 'F'), 'F');
+});
+test('5% commission', () => {
+  assert.strictEqual(commissionPence(10000), 500);
+  assert.strictEqual(commissionPence(999), 50);
+  assert.throws(() => commissionPence(0));
+});
+test('price to pence', () => {
+  assert.strictEqual(priceToPence(10), 1000);
+  assert.strictEqual(priceToPence('2.50'), 250);
+  assert.throws(() => priceToPence(0.1));
 });

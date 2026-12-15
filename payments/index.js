@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -15,7 +15,7 @@ const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
-const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects1.web.app,https://konnects1.firebaseapp.com' });
+const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,https://konnects1.web.app,https://konnects1.firebaseapp.com' });
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
 
@@ -130,6 +130,49 @@ exports.createPayoutDashboardLink = onCall(opts, async req => {
   return { url: link.url };
 });
 
+
+// Buyer pays for a marketplace item. Destination charge: Stripe holds the money,
+// sends the seller their share to their Express account and keeps KonnectS 5% commission.
+// The buyer never pays KonnectS bank directly and KonnectS never holds seller money.
+exports.createCheckoutSession = onCall(opts, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('permission-denied', 'Create an account to buy.');
+  }
+  const itemId = req.data?.itemId;
+  if (!itemId || typeof itemId !== 'string') throw new HttpsError('invalid-argument', 'Missing item.');
+  const itemSnap = await db.doc(`items/${itemId}`).get();
+  if (!itemSnap.exists) throw new HttpsError('not-found', 'Item not found.');
+  const item = itemSnap.data();
+  if (item.status !== 'available') throw new HttpsError('failed-precondition', 'Item is not available.');
+  if (item.sellerId === req.auth.uid) throw new HttpsError('failed-precondition', 'You cannot buy your own item.');
+  const sellerSnap = await payoutDoc(item.sellerId).get();
+  const seller = sellerSnap.exists ? sellerSnap.data() : null;
+  if (!seller?.stripeAccountId || seller.chargesEnabled !== true) {
+    throw new HttpsError('failed-precondition', 'Seller has not set up payouts yet.');
+  }
+  let amount;
+  try { amount = priceToPence(item.price); } catch { throw new HttpsError('failed-precondition', 'Item price is not payable.'); }
+  const origins = allowedOrigins();
+  const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
+  const session = await stripe().checkout.sessions.create({
+    mode: 'payment',
+    line_items: [{ quantity: 1, price_data: {
+      currency: 'gbp', unit_amount: amount,
+      product_data: { name: String(item.title || 'KonnectS item').slice(0, 200) },
+    } }],
+    payment_intent_data: {
+      application_fee_amount: commissionPence(amount),
+      transfer_data: { destination: seller.stripeAccountId },
+      metadata: { itemId, buyerId: req.auth.uid, sellerId: item.sellerId },
+    },
+    metadata: { itemId, buyerId: req.auth.uid, sellerId: item.sellerId },
+    success_url: `${back}?checkout=done`,
+    cancel_url: `${back}?checkout=cancelled`,
+  }, { idempotencyKey: `konnects-checkout-${itemId}-${req.auth.uid}-${amount}` });
+  return { url: session.url };
+});
+
 // Stripe calls this when a connected account changes. Register it in the Stripe dashboard as a
 // "Connected accounts" webhook for the event account.updated (see README.md).
 exports.stripeWebhook = onRequest(
@@ -145,6 +188,19 @@ exports.stripeWebhook = onRequest(
       return;
     }
     try {
+      if (event.type === 'checkout.session.completed') {
+        const s = event.data.object;
+        const m = s.metadata || {};
+        if (s.payment_status === 'paid' && m.itemId && m.buyerId && m.sellerId) {
+          await db.doc(`orders/${s.id}`).set({
+            itemId: m.itemId, buyerId: m.buyerId, sellerId: m.sellerId,
+            amountPence: s.amount_total, commissionPence: commissionPence(s.amount_total),
+            status: 'paid', livemode: s.livemode === true,
+            createdAt: FieldValue.serverTimestamp(),
+          }, { merge: true });
+          await db.doc(`items/${m.itemId}`).set({ status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        }
+      }
       if (event.type === 'account.updated') {
         const account = event.data.object;
         const uid = account.metadata?.firebaseUid;
