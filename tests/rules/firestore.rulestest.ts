@@ -306,6 +306,25 @@ describe('login_index', () => {
     }));
   });
 
+  // The whole "Edit profile" save, as EditProfileForm does it: check the new name, claim it and
+  // release the old one in a transaction, then write the profile (username + About text).
+  it('lets a user change their username and About text from the profile form', async () => {
+    await seedUser('alice', { username: 'alice_old', firstName: 'Alice', lastName: 'Smith' });
+    await seed((db) => setDoc(doc(db, 'login_index', 'u_alice_old'), { uid: 'alice', username: 'alice_old' }));
+    const db = as('alice');
+    await assertSucceeds(getDoc(doc(db, 'login_index', 'u_alice_new')));
+    await assertSucceeds(runTransaction(db, async (tx) => {
+      const newRef = doc(db, 'login_index', 'u_alice_new');
+      const oldRef = doc(db, 'login_index', 'u_alice_old');
+      await tx.get(newRef);
+      await tx.get(oldRef);
+      tx.set(newRef, { uid: 'alice', username: 'alice_new' });
+      tx.delete(oldRef);
+    }));
+    await assertSucceeds(setDoc(doc(db, 'users', 'alice'),
+      { username: 'alice_new', bio: 'Plumber in Camden.', updatedAt: serverTimestamp() }, { merge: true }));
+  });
+
   it('refuses to store an email or phone number in the index', async () => {
     await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_alice'), { ...entry('alice'), email: 'alice@example.com' }));
     await assertFails(setDoc(doc(as('alice'), 'login_index', 'u_alice'), { ...entry('alice'), mobileNumber: '447700900123' }));

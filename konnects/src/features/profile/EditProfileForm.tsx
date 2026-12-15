@@ -52,6 +52,7 @@ const INPUT =
   "w-full min-h-12 min-w-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
 const INPUT_ERROR =
   "border-2 border-rose-500 bg-rose-50/30 text-rose-700 ring-2 ring-rose-500/20";
+const BIO_MAX = 500;
 const LABEL = "block text-sm font-semibold text-slate-700 dark:text-slate-200";
 
 function FieldError({ msg }: { msg?: string }) {
@@ -95,6 +96,13 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
     hourlyRate: profile?.hourlyRate != null ? String(profile.hourlyRate) : "",
   }));
   const [values, setValues] = useState<ProfileFormValues>(original);
+  const [originalBio] = useState(() => profile?.bio ?? "");
+  const [bio, setBio] = useState(originalBio);
+  const bioChanged = bio.trim() !== originalBio.trim();
+  const bioError =
+    bio.trim().length > BIO_MAX
+      ? `Use ${BIO_MAX} characters or fewer.`
+      : undefined;
   const [originalNeighborhood] = useState(() => ({
     name: profile?.neighborhood?.name ?? "",
     radiusKm: profile?.neighborhood?.radiusKm ?? 5,
@@ -225,6 +233,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
   const anyChange =
     nameChanged ||
     usernameChanged ||
+    bioChanged ||
     phoneChanged ||
     emailChanged ||
     rateChanged ||
@@ -234,6 +243,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
 
   const hasErrors =
     Object.keys(errors).length > 0 ||
+    !!bioError ||
     !!neighborhoodNameError ||
     !!neighborhoodRadiusError;
   const blocked =
@@ -283,6 +293,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
           displayName: fullName,
         });
       if (usernameChanged) updates.username = newUsername;
+      if (bioChanged) updates.bio = bio.trim();
       if (phoneChanged) updates.mobileNumber = cleanMobile(values.mobile);
       if (rateChanged) updates.hourlyRate = Number(values.hourlyRate) || 0;
       if (typeChanged) updates.workerType = workerType;
@@ -511,6 +522,31 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
                 when you save.
               </p>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <label htmlFor="ep-bio" className={LABEL}>
+              About you
+            </label>
+            <textarea
+              id="ep-bio"
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={4}
+              maxLength={BIO_MAX + 50}
+              placeholder="Tell your neighbours a little about yourself or the services you offer."
+              aria-describedby="ep-bio-count"
+              className={`${INPUT} min-h-28 resize-y ${bioError ? INPUT_ERROR : ""}`}
+            />
+            <div className="ml-1 flex items-start justify-between gap-3">
+              <FieldError msg={bioError} />
+              <p
+                id="ep-bio-count"
+                className="ml-auto mt-1 shrink-0 text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                {bio.trim().length}/{BIO_MAX}
+              </p>
+            </div>
           </div>
 
           <div className="space-y-2">

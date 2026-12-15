@@ -402,7 +402,8 @@ export function ProfileOverview({
                 About you
               </h3>
               <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">
-                {profile.bio || "You haven’t added an introduction yet."}
+                {profile.bio ||
+                  "You haven’t added an introduction yet. Use Edit to add one."}
               </p>
             </div>
           </section>
