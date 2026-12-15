@@ -268,9 +268,11 @@ service cloud.firestore {
                data.username is string && data.username.size() <= 64 &&
                data.get('isWorker', false) == ownDoc().get('isWorker', false) &&
                // Current mode may be mirrored for the chat people directory,
-               // but never forged: it must equal the owner's real mode.
-               // Mode is display only here; it never gates chat (below).
-               data.get('isWorkerMode', false) == ownDoc().get('isWorkerMode', false) &&
+               // but never forged: when present it must equal the owner's
+               // real mode. Legacy mirrors without it stay valid. Mode is
+               // display only here; it never gates chat (below).
+               (!('isWorkerMode' in data) ||
+                data.isWorkerMode == ownDoc().get('isWorkerMode', false)) &&
                data.get('rating', 0) == ownDoc().get('rating', 0) &&
                data.get('reviewCount', 0) == ownDoc().get('reviewCount', 0) &&
                data.get('verificationStatus', '') == ownDoc().get('verificationStatus', '') &&
