@@ -39,7 +39,8 @@ import { startRealtimeDbSync } from "./services/dbSyncService";
 import { ReportIssueModal } from "./components/ReportIssueModal";
 import { haptics } from "./utils/haptics";
 import { initBackgroundSync } from "./services/backgroundSyncManager";
-import { doc, updateDoc } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
+import { isUnreadFor, formatUnreadBadge } from "./services/chatService";
 import { db } from "./lib/firebase";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ShowcaseSpaceView } from "./components/ShowcaseSpaceView";
@@ -171,6 +172,21 @@ function AppContent() {
   const [showGuidedTour, setShowGuidedTour] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [forceLoaded, setForceLoaded] = useState(false);
+  // Phase 2: real unread chat total for the Inbox button badge, derived
+  // from per-message readBy (latest 200 messages addressed to me).
+  const [chatUnreadTotal, setChatUnreadTotal] = useState(0);
+  useEffect(() => {
+    if (!user?.uid || user.isAnonymous) { setChatUnreadTotal(0); return; }
+    const q = query(
+      collection(db, "chats"),
+      where("recipientId", "==", user.uid),
+      orderBy("timestamp", "desc"),
+      limit(200),
+    );
+    return onSnapshot(q, (snapshot) => {
+      setChatUnreadTotal(snapshot.docs.filter((d) => isUnreadFor(d.data() as any, user.uid)).length);
+    }, () => setChatUnreadTotal(0));
+  }, [user?.uid, user?.isAnonymous]);
   const [showBypass, setShowBypass] = useState(false);
 
   useEffect(() => {
@@ -610,9 +626,15 @@ function AppContent() {
         <button
           type="button"
           onClick={openInbox}
-          className="fixed bottom-24 right-4 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer"
+          className="fixed bottom-24 right-4 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer flex items-center gap-2"
+          aria-label={chatUnreadTotal > 0 ? `Inbox, ${chatUnreadTotal} unread messages` : "Inbox"}
         >
           Inbox
+          {chatUnreadTotal > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1.5 inline-flex items-center justify-center bg-[#25D366] text-white text-[11px] font-black rounded-full normal-case tracking-normal border-2 border-white" aria-label={`${chatUnreadTotal} unread messages`}>
+              {formatUnreadBadge(chatUnreadTotal)}
+            </span>
+          )}
         </button>
       )}
       <GeminiAssistant />

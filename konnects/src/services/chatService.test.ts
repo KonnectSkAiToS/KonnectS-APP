@@ -23,8 +23,16 @@ vi.mock('./geminiService', () => ({
 }));
 
 import {
+  chatDisplayName,
+  chatModeLabel,
+  chatRoleLabel,
+  chatTickLabel,
+  chatTickState,
+  formatUnreadBadge,
   CONTACT_POLICY_MESSAGE,
   containsContactDetails,
+  isReadByRecipient,
+  isUnreadFor,
   MAX_CHAT_MESSAGE_LENGTH,
   sendMessageSafely,
 } from './chatService';
@@ -65,6 +73,7 @@ describe('sendMessageSafely', () => {
       recipientId: 'test-seller',
       participants: ['test-buyer', 'test-seller'],
       text: 'Is this available?',
+      readBy: ['test-buyer'],
     });
   });
 
@@ -113,5 +122,70 @@ describe('sendMessageSafely', () => {
     await expect(
       sendMessageSafely('test-buyer', 'test-cleaner', 'hello', 'msg-7'),
     ).resolves.toBe(false);
+  });
+});
+
+describe('Phase 2 unread / read ticks / names / roles', () => {
+  it('unread only for the recipient until they are in readBy', () => {
+    const msg = { senderId: 'test-seller', recipientId: 'test-buyer', readBy: ['test-seller'] };
+    expect(isUnreadFor(msg, 'test-buyer')).toBe(true);
+    expect(isUnreadFor(msg, 'test-seller')).toBe(false);
+    expect(isUnreadFor(msg, 'test-driver')).toBe(false);
+    expect(isReadByRecipient(msg)).toBe(false);
+    const read = { ...msg, readBy: ['test-seller', 'test-buyer'] };
+    expect(isUnreadFor(read, 'test-buyer')).toBe(false);
+    expect(isReadByRecipient(read)).toBe(true);
+    // Legacy message with no readBy counts as unread for the recipient.
+    expect(isUnreadFor({ recipientId: 'test-cleaner' }, 'test-cleaner')).toBe(true);
+  });
+
+  it('role labels for Driver, Cleaner, Seller, Buyer; name never a UID', () => {
+    expect(chatRoleLabel({ workerType: 'cab_owner', isWorker: true })).toBe('Driver');
+    expect(chatRoleLabel({ workerType: 'cleaner', isWorker: true })).toBe('Cleaner');
+    expect(chatRoleLabel({ workerType: 'other', isWorker: true })).toBe('Seller');
+    expect(chatRoleLabel({ isWorker: false })).toBe('Buyer');
+    expect(chatRoleLabel(undefined)).toBe('');
+    expect(chatDisplayName({ fullName: 'Test Driver', username: 'test-driver' })).toBe('Test Driver');
+    expect(chatDisplayName({ username: 'test-buyer' })).toBe('test-buyer');
+    expect(chatDisplayName(undefined)).toBe('KonnectS member');
+  });
+
+  it('mode labels: Worker/User are hats on one account, never a chat gate', () => {
+    // Worker mode, user mode, and a worker currently in user mode
+    // (isWorker stays true after toggling) all label by current mode.
+    expect(chatModeLabel({ isWorker: true, isWorkerMode: true })).toBe('Worker');
+    expect(chatModeLabel({ isWorker: false, isWorkerMode: false })).toBe('User');
+    expect(chatModeLabel({ isWorker: true, isWorkerMode: false, workerType: 'cleaner' })).toBe('User');
+    expect(chatModeLabel({ isWorker: true })).toBe('');
+    expect(chatModeLabel(undefined)).toBe('');
+    // Role label still works from mode alone when isWorker is absent.
+    expect(chatRoleLabel({ isWorkerMode: true })).toBe('Worker');
+    expect(chatRoleLabel({ isWorkerMode: false })).toBe('Buyer');
+    // A cleaner in user mode is still a Cleaner who can chat everyone.
+    expect(chatRoleLabel({ workerType: 'cleaner', isWorker: true, isWorkerMode: false })).toBe('Cleaner');
+  });
+
+  it('single tick only: grey Not seen, blue Seen, no double ticks', () => {
+    const sent = { senderId: 'test-buyer', recipientId: 'test-seller', readBy: ['test-buyer'] };
+    expect(chatTickState(sent)).toBe('not-seen');
+    expect(chatTickLabel('not-seen')).toEqual({ symbol: '✓', label: 'Not seen' });
+    const seen = { ...sent, readBy: ['test-buyer', 'test-seller'] };
+    expect(chatTickState(seen)).toBe('seen');
+    expect(chatTickLabel('seen')).toEqual({ symbol: '✓', label: 'Seen' });
+    expect(chatTickState(sent, 'sending')).toBe('sending');
+    expect(chatTickLabel('sending').label).toBe('Sending…');
+    expect(chatTickState(sent, 'failed')).toBe('failed');
+    expect(chatTickLabel('failed').label).toBe('Failed');
+    for (const state of ['sending', 'failed', 'not-seen', 'seen'] as const) {
+      expect(chatTickLabel(state).symbol).not.toContain('✓✓');
+    }
+  });
+
+  it('unread badge caps at 99+ and hides at zero', () => {
+    expect(formatUnreadBadge(0)).toBe('');
+    expect(formatUnreadBadge(1)).toBe('1');
+    expect(formatUnreadBadge(99)).toBe('99');
+    expect(formatUnreadBadge(100)).toBe('99+');
+    expect(formatUnreadBadge(250)).toBe('99+');
   });
 });

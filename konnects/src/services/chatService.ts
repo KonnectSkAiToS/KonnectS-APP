@@ -20,6 +20,93 @@ export const CONTACT_POLICY_MESSAGE =
 /** Firestore rules cap chat text at 1000 chars; enforce the same in the UI. */
 export const MAX_CHAT_MESSAGE_LENGTH = 1000;
 
+/** True when `uid` received this message and has not marked it read yet. */
+export function isUnreadFor(
+  message: { recipientId?: string; readBy?: string[] },
+  uid: string,
+): boolean {
+  return message.recipientId === uid && !(message.readBy || []).includes(uid);
+}
+
+/** True when the recipient has read a message sent by `senderId`. */
+export function isReadByRecipient(
+  message: { senderId?: string; recipientId?: string; readBy?: string[] },
+): boolean {
+  return Boolean(message.recipientId && (message.readBy || []).includes(message.recipientId));
+}
+
+/**
+ * Role label from a public_profiles doc. KonnectS has no role enum:
+ * Driver = workerType cab_owner, Cleaner = cleaner, Seller = other worker,
+ * Buyer = non-worker. Returns '' when the profile gives no signal.
+ */
+export function chatRoleLabel(profile: any): string {
+  if (!profile) return '';
+  switch (profile.workerType) {
+    case 'cab_owner':
+    case 'driver':
+      return 'Driver';
+    case 'cleaner':
+      return 'Cleaner';
+    case 'seller':
+    case 'other':
+      return 'Seller';
+    default:
+      if (profile.isWorker === true || profile.isWorkerMode === true) return 'Worker';
+      if (profile.isWorker === false || profile.isWorkerMode === false) return 'Buyer';
+      return '';
+  }
+}
+
+/**
+ * Current mode label from a public_profiles doc. One KonnectS account is
+ * both user and worker; isWorkerMode is only which hat they are wearing
+ * right now. It must never gate chat: Worker-Worker, User-User and
+ * Worker-User direct + community chat all work in either mode.
+ */
+export function chatModeLabel(profile: any): string {
+  if (!profile || typeof profile.isWorkerMode !== 'boolean') return '';
+  return profile.isWorkerMode ? 'Worker' : 'User';
+}
+
+export type ChatTickState = 'sending' | 'failed' | 'not-seen' | 'seen';
+
+/**
+ * WhatsApp-style tick state for an own direct message, as Kamal asked:
+ * a SINGLE tick in both states — grey = Not seen, blue = Seen.
+ * No double ticks anywhere.
+ * Honest meaning: 'not-seen' = stored in Firestore, recipient has not
+ * read it yet (not in readBy); 'seen' = recipient opened/read it.
+ * This does not prove delivery to the recipient's device.
+ */
+export function chatTickState(
+  message: { senderId?: string; recipientId?: string; readBy?: string[] },
+  pendingStatus?: 'sending' | 'failed',
+): ChatTickState {
+  if (pendingStatus) return pendingStatus;
+  return isReadByRecipient(message) ? 'seen' : 'not-seen';
+}
+
+export function chatTickLabel(state: ChatTickState): { symbol: string; label: string } {
+  switch (state) {
+    case 'sending': return { symbol: '◷', label: 'Sending…' };
+    case 'failed': return { symbol: '!', label: 'Failed' };
+    case 'seen': return { symbol: '✓', label: 'Seen' };
+    default: return { symbol: '✓', label: 'Not seen' };
+  }
+}
+
+/** WhatsApp-style unread badge text: '' when none, capped at 99+. */
+export function formatUnreadBadge(count: number): string {
+  if (!count || count <= 0) return '';
+  return count > 99 ? '99+' : String(count);
+}
+
+/** Real display name from public_profiles; never a UID fragment. */
+export function chatDisplayName(profile: any): string {
+  return profile?.fullName || profile?.username || 'KonnectS member';
+}
+
 export const AI_BLOCKED_MESSAGE =
   '[Message blocked for safety. Please avoid sharing personal details.]';
 
@@ -92,7 +179,10 @@ export async function sendMessageSafely(
       recipientId,
       participants: [senderId, recipientId],
       text: filteredText,
-      timestamp: serverTimestamp()
+      timestamp: serverTimestamp(),
+      // Sender has obviously read their own message; the recipient adds
+      // themselves when they open the thread (status-only rules update).
+      readBy: [senderId]
     };
 
     // A client-generated ID makes the optimistic bubble and the Firestore

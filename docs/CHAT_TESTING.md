@@ -13,6 +13,17 @@ Driver = worker, `workerType: cab_owner`; Cleaner = worker,
 (listing needs worker mode); Buyer = user mode. Chat itself has no
 role/mode gate — only a real (non-anonymous) account.
 
+Mode matrix (one account is both user and worker; `isWorkerMode` is only
+the current hat): **Worker↔Worker, User↔User, Worker↔User and
+User↔Worker must all chat both ways**, direct and community, with
+unread/Seen working and nobody needing to switch mode to talk. The
+people directory lists worker-mode and user-mode people alike, and a
+failed profile mirror must never block the directory. The rules test
+covers this with explicit worker-mode and user-mode accounts (including
+a worker currently in user mode); the seed script also creates
+**Test User Two** so User↔User can be checked manually (Driver↔Cleaner
+covers Worker↔Worker).
+
 ## Automated tests (CI, emulator only — no production accounts)
 
 ```bash
@@ -42,7 +53,24 @@ cd konnects && VITE_USE_FIREBASE_EMULATORS=true npm run dev
 
 Sign in as each test account (`test-driver@example.com`,
 `test-cleaner@example.com`, `test-seller@example.com`,
-`test-buyer@example.com`) and check every pair above, community chat,
+`test-buyer@example.com`, `test-user-two@example.com`) and check every
+pair above plus Worker↔Worker (Driver↔Cleaner) and User↔User
+(Buyer↔User Two) without switching mode, community chat,
 AI quick replies, phone/email blocking, a >50-message thread
 (latest + Load older), failed-send Retry with no duplicates, and
-emoji/long messages (1000-char cap).
+emoji/long messages (1000-char cap), WhatsApp-style green unread badges
+(right of inbox row under the time, Inbox header, top-right of the
+floating Inbox button, capped 99+) clearing when a thread is opened,
+single-tick seen state on your own messages (grey ✓ Not seen = stored,
+recipient hasn't read; blue ✓ Seen = recipient read; no double ticks),
+and real names + role chips (Driver/Cleaner/Seller/Buyer) in the inbox,
+people directory and thread header.
+
+Phase 2 model: each direct message carries `readBy` (sender only at
+create); the recipient marks read with a status-only update
+(`readBy` + `readAt`) that firestore.rules restricts to exactly the two
+participants — text/participants cannot be edited that way, and nobody
+can forge a read for someone else. Unread counts are derived from
+`readBy` over the latest 200 messages addressed to you, so there is no
+separate conversation document to diverge from the messages. Legacy
+messages without `readBy` count as unread until the thread is opened.
