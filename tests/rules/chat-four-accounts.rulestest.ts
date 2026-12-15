@@ -7,7 +7,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
+  collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 
@@ -621,5 +621,181 @@ describe('mode matrix: Worker-Worker, User-User, Worker-User can chat', () => {
       uid: MODE_ACCOUNTS.workerA.uid, username: MODE_ACCOUNTS.workerA.uid,
       isWorker: true, isWorkerMode: false, updatedAt: serverTimestamp(),
     }, { merge: true }));
+  });
+});
+
+
+// Phase 3: typing, presence, block/report/mute. Same four accounts; every
+// new collection is own-write only and expiry/forgery shapes are rejected.
+describe('Phase 3 typing, presence, block, report, mute', () => {
+  const typingDoc = (from: Role, to: Role, expiresInMs = 5000) => ({
+    uid: ACCOUNTS[from].uid,
+    roomId: roomIdFor(from, to),
+    displayName: ACCOUNTS[from].label,
+    participants: [ACCOUNTS[from].uid, ACCOUNTS[to].uid],
+    typing: true,
+    updatedAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + expiresInMs),
+  });
+
+  it('direct typing: participant reads, third party cannot, forgery/expiry rejected', async () => {
+    await seedFourAccounts();
+    const id = `${roomIdFor('buyer', 'seller')}__${ACCOUNTS.buyer.uid}`;
+    await assertSucceeds(setDoc(doc(as('buyer'), 'chat_typing', id), typingDoc('buyer', 'seller')));
+    // Counterpart sees it; a third account cannot get or list direct typing.
+    await assertSucceeds(getDoc(doc(as('seller'), 'chat_typing', id)));
+    await assertFails(getDoc(doc(as('driver'), 'chat_typing', id)));
+    await assertFails(getDocs(query(collection(as('driver'), 'chat_typing'), limit(10))));
+    // Cannot write typing as someone else, or with a mismatched doc id.
+    await assertFails(setDoc(doc(as('seller'), 'chat_typing', id), typingDoc('buyer', 'seller')));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_typing', 'wrong-id'), typingDoc('buyer', 'seller')));
+    // Expiry must be in the near future: far-future and past are rejected.
+    await assertFails(setDoc(doc(as('buyer'), 'chat_typing', id), typingDoc('buyer', 'seller', 10 * 60 * 1000)));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_typing', id), typingDoc('buyer', 'seller', -1000)));
+    // Extra keys rejected; anonymous cannot type; owner can clear (delete).
+    await assertFails(setDoc(doc(as('buyer'), 'chat_typing', id),
+      { ...typingDoc('buyer', 'seller'), text: 'sneaky' }));
+    await assertFails(setDoc(doc(anon(), 'chat_typing', id), typingDoc('buyer', 'seller')));
+    await assertFails(deleteDoc(doc(as('seller'), 'chat_typing', id)));
+    await assertSucceeds(deleteDoc(doc(as('buyer'), 'chat_typing', id)));
+  });
+
+  it('community typing: all four can write/read, wrong room rejected', async () => {
+    await seedFourAccounts();
+    for (const role of Object.keys(ACCOUNTS) as Role[]) {
+      await assertSucceeds(setDoc(
+        doc(as(role), 'community_typing', `comm-1__${ACCOUNTS[role].uid}`),
+        {
+          uid: ACCOUNTS[role].uid, roomId: 'comm-1',
+          displayName: ACCOUNTS[role].label, typing: true,
+          updatedAt: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(Date.now() + 5000),
+        },
+      ));
+    }
+    const snap = await getDocs(query(
+      collection(as('buyer'), 'community_typing'),
+      where('roomId', '==', 'comm-1'), limit(50),
+    ));
+    expect(snap.size).toBe(4);
+    await assertFails(setDoc(
+      doc(as('buyer'), 'community_typing', `comm-99__${ACCOUNTS.buyer.uid}`),
+      {
+        uid: ACCOUNTS.buyer.uid, roomId: 'comm-99', displayName: 'Test Buyer',
+        typing: true, updatedAt: serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 5000),
+      },
+    ));
+  });
+
+  it('presence: self heartbeat only, signed-in read, stale expiry shape validated', async () => {
+    await seedFourAccounts();
+    const presence = (role: Role, expiresInMs = 75000) => ({
+      uid: ACCOUNTS[role].uid, state: 'online',
+      lastSeenAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + expiresInMs),
+    });
+    await assertSucceeds(setDoc(doc(as('driver'), 'chat_presence', ACCOUNTS.driver.uid), presence('driver')));
+    // Counterpart / people directory (signed-in) can read; anonymous cannot.
+    await assertSucceeds(getDoc(doc(as('buyer'), 'chat_presence', ACCOUNTS.driver.uid)));
+    await assertFails(getDoc(doc(anon(), 'chat_presence', ACCOUNTS.driver.uid)));
+    // Cannot forge someone else's presence or claim far-future online.
+    await assertFails(setDoc(doc(as('buyer'), 'chat_presence', ACCOUNTS.driver.uid), presence('driver')));
+    await assertFails(setDoc(doc(as('driver'), 'chat_presence', ACCOUNTS.driver.uid),
+      presence('driver', 24 * 60 * 60 * 1000)));
+    await assertFails(setDoc(doc(as('driver'), 'chat_presence', ACCOUNTS.driver.uid),
+      { ...presence('driver'), state: 'invisible' }));
+  });
+
+  it('block is symmetric for direct chat; unblock restores; block doc is private', async () => {
+    await seedFourAccounts();
+    await assertSucceeds(directMessage('seller', 'buyer', 'before block'));
+    const blockId = `${ACCOUNTS.buyer.uid}__${ACCOUNTS.seller.uid}`;
+    await assertSucceeds(setDoc(doc(as('buyer'), 'chat_blocks', blockId), {
+      blockerId: ACCOUNTS.buyer.uid, blockedId: ACCOUNTS.seller.uid,
+      createdAt: serverTimestamp(),
+    }));
+    // Blocked user cannot send to blocker, and blocker cannot send either
+    // (symmetric until unblock). Other pairs are unaffected.
+    await assertFails(directMessage('seller', 'buyer', 'hello?'));
+    await assertFails(directMessage('buyer', 'seller', 'changed my mind'));
+    await assertSucceeds(directMessage('driver', 'buyer', 'still fine'));
+    await assertSucceeds(directMessage('seller', 'driver', 'also fine'));
+    // The blocked person cannot read/list the block; only the blocker can.
+    await assertFails(getDoc(doc(as('seller'), 'chat_blocks', blockId)));
+    const mine = await getDocs(query(
+      collection(as('buyer'), 'chat_blocks'),
+      where('blockerId', '==', ACCOUNTS.buyer.uid), limit(10),
+    ));
+    expect(mine.size).toBe(1);
+    // Cannot forge a block in someone else's name, block yourself, or
+    // unblock someone else's block.
+    await assertFails(setDoc(doc(as('seller'), 'chat_blocks',
+      `${ACCOUNTS.driver.uid}__${ACCOUNTS.buyer.uid}`), {
+      blockerId: ACCOUNTS.driver.uid, blockedId: ACCOUNTS.buyer.uid,
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_blocks',
+      `${ACCOUNTS.buyer.uid}__${ACCOUNTS.buyer.uid}`), {
+      blockerId: ACCOUNTS.buyer.uid, blockedId: ACCOUNTS.buyer.uid,
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(deleteDoc(doc(as('seller'), 'chat_blocks', blockId)));
+    // Unblock restores both directions.
+    await assertSucceeds(deleteDoc(doc(as('buyer'), 'chat_blocks', blockId)));
+    await assertSucceeds(directMessage('seller', 'buyer', 'after unblock'));
+    await assertSucceeds(directMessage('buyer', 'seller', 'welcome back'));
+  });
+
+  it('report: reporter-only create/read, forgery and third-party read rejected', async () => {
+    await seedFourAccounts();
+    const report = {
+      reporterId: ACCOUNTS.buyer.uid, reportedId: ACCOUNTS.seller.uid,
+      roomId: roomIdFor('buyer', 'seller'), reason: 'spam',
+      messageId: 'test-msg-1', details: 'junk links', status: 'open',
+      createdAt: serverTimestamp(),
+    };
+    await assertSucceeds(setDoc(doc(as('buyer'), 'chat_reports', 'report-1'), report));
+    await assertSucceeds(getDoc(doc(as('buyer'), 'chat_reports', 'report-1')));
+    // Reported person and third parties cannot read it.
+    await assertFails(getDoc(doc(as('seller'), 'chat_reports', 'report-1')));
+    await assertFails(getDoc(doc(as('driver'), 'chat_reports', 'report-1')));
+    // Cannot forge the reporter, report yourself, or use a bad reason/status.
+    await assertFails(setDoc(doc(as('seller'), 'chat_reports', 'report-2'), report));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_reports', 'report-3'),
+      { ...report, reportedId: ACCOUNTS.buyer.uid }));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_reports', 'report-4'),
+      { ...report, reason: 'rude' }));
+    await assertFails(setDoc(doc(as('buyer'), 'chat_reports', 'report-5'),
+      { ...report, status: 'closed' }));
+    // Reports are immutable for clients.
+    await assertFails(updateDoc(doc(as('buyer'), 'chat_reports', 'report-1'), { status: 'closed' }));
+    await assertFails(deleteDoc(doc(as('buyer'), 'chat_reports', 'report-1')));
+  });
+
+  it('mute is per-user only and isolated from the other participant', async () => {
+    await seedFourAccounts();
+    const roomId = roomIdFor('buyer', 'seller');
+    const muteId = `${ACCOUNTS.buyer.uid}__${roomId}`;
+    await assertSucceeds(setDoc(doc(as('buyer'), 'chat_mutes', muteId), {
+      uid: ACCOUNTS.buyer.uid, roomId, muted: true, updatedAt: serverTimestamp(),
+    }));
+    // Seller cannot read, change or delete buyer's mute, and has no mute
+    // of their own until they set one (isolation).
+    await assertFails(getDoc(doc(as('seller'), 'chat_mutes', muteId)));
+    await assertFails(setDoc(doc(as('seller'), 'chat_mutes', muteId), {
+      uid: ACCOUNTS.buyer.uid, roomId, muted: false, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(deleteDoc(doc(as('seller'), 'chat_mutes', muteId)));
+    const sellerMutes = await getDocs(query(
+      collection(as('seller'), 'chat_mutes'),
+      where('uid', '==', ACCOUNTS.seller.uid), limit(10),
+    ));
+    expect(sellerMutes.size).toBe(0);
+    // Muting does not block messages either way; buyer can unmute.
+    await assertSucceeds(directMessage('seller', 'buyer', 'muted but delivered'));
+    await assertSucceeds(setDoc(doc(as('buyer'), 'chat_mutes', muteId), {
+      uid: ACCOUNTS.buyer.uid, roomId, muted: false, updatedAt: serverTimestamp(),
+    }));
   });
 });

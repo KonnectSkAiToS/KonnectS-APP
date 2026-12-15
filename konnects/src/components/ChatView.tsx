@@ -8,11 +8,11 @@ import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getD
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatModeLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatModeLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge, setTyping, clearTyping, isTypingActive, presenceState, presenceLabel, blockUser, unblockUser, reportUser, setChatMuted, unreadTotalExcludingMuted, typingDocId, directRoomId, TYPING_WRITE_THROTTLE_MS, REPORT_REASONS, type ReportReason } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Send, ArrowLeft, ShieldCheck, User, X, Sparkles, Scale, AlertTriangle, Percent, ShieldAlert, Volume2, VolumeX, Users, MessageSquare, Compass, Shield, Upload, Video, Image, FileText, CheckCircle2 } from 'lucide-react';
+import { Send, ArrowLeft, ShieldCheck, User, X, Sparkles, Scale, AlertTriangle, Percent, ShieldAlert, Volume2, VolumeX, Users, MessageSquare, Compass, Shield, Upload, Video, Image, FileText, CheckCircle2, MoreVertical, BellOff, Ban, Flag } from 'lucide-react';
 
 interface ChatViewProps {
   recipientId: string | null;
@@ -38,6 +38,19 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   const [profilesById, setProfilesById] = useState<Record<string, any>>({});
   const [unreadByRoom, setUnreadByRoom] = useState<Record<string, number>>({});
   const markReadAttemptedRef = useRef<Set<string>>(new Set());
+  // Phase 3: typing / presence / block / report / mute.
+  const [presenceById, setPresenceById] = useState<Record<string, any>>({});
+  const [mutedRooms, setMutedRooms] = useState<Set<string>>(new Set());
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
+  const [otherTyping, setOtherTyping] = useState(false);
+  const [communityTypingNames, setCommunityTypingNames] = useState<string[]>([]);
+  const [showThreadMenu, setShowThreadMenu] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{ uid: string; name: string; messageId?: string } | null>(null);
+  const [reportReason, setReportReason] = useState<ReportReason>('spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const lastTypingWriteRef = useRef(0);
+  const typingRoomRef = useRef<{ roomId: string; isCommunity: boolean } | null>(null);
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
   const [activeRecipient, setActiveRecipient] = useState<any | null>(recipientId ? {id: recipientId, name: recipientName, isCommunity: false} : null);
   const [input, setInput] = useState('');
@@ -320,7 +333,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     return () => unsubscribe();
   }, [user?.uid]);
 
-  const totalUnread = Object.values(unreadByRoom).reduce((sum, n) => sum + n, 0);
+  // Muted threads do not count towards the badge total (emphasis suppressed
+  // for me only; the other person is unaffected).
+  const totalUnread = unreadTotalExcludingMuted(unreadByRoom, mutedRooms);
   const profileFor = useCallback((uid?: string | null) => (uid ? profilesById[uid] : undefined), [profilesById]);
 
   // Fetch public_profiles for conversation partners / the open thread who
@@ -375,6 +390,139 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       }
     })();
   }, [user?.uid, view, activeRecipient?.id, activeRecipient?.isCommunity, messages]);
+
+  // --- Phase 3 effects -------------------------------------------------
+  const activeRoomId = !user?.uid || !activeRecipient ? null
+    : activeRecipient.isCommunity ? activeRecipient.id
+    : directRoomId(user.uid, activeRecipient.id);
+  const blockedByMe = Boolean(
+    activeRecipient && !activeRecipient.isCommunity && blockedIds.has(activeRecipient.id),
+  );
+
+  // Presence for people directory / inbox / thread header (signed-in only,
+  // same audience as public_profiles). Stale heartbeat = offline/last seen.
+  useEffect(() => {
+    if (!user?.uid) return;
+    const q = query(collection(db, 'chat_presence'), limit(100));
+    return onSnapshot(q, (snapshot) => {
+      const map: Record<string, any> = {};
+      snapshot.docs.forEach(d => { map[d.id] = d.data(); });
+      setPresenceById(map);
+    }, () => { /* presence is decoration; chat works without it */ });
+  }, [user?.uid]);
+
+  // My muted rooms + my blocked people (rules: only I can read these).
+  useEffect(() => {
+    if (!user?.uid) return;
+    const unsubMutes = onSnapshot(
+      query(collection(db, 'chat_mutes'), where('uid', '==', user.uid), limit(200)),
+      (snapshot) => setMutedRooms(new Set(
+        snapshot.docs.filter(d => d.data().muted).map(d => d.data().roomId),
+      )),
+      () => {},
+    );
+    const unsubBlocks = onSnapshot(
+      query(collection(db, 'chat_blocks'), where('blockerId', '==', user.uid), limit(200)),
+      (snapshot) => setBlockedIds(new Set(snapshot.docs.map(d => d.data().blockedId))),
+      () => {},
+    );
+    return () => { unsubMutes(); unsubBlocks(); };
+  }, [user?.uid]);
+
+  // Typing indicator: direct = the other participant's doc only (rules
+  // get-only for participants); community = room query. Expired docs are
+  // ignored, so a crashed tab stops "typing" within ~5s on its own.
+  useEffect(() => {
+    setOtherTyping(false);
+    setCommunityTypingNames([]);
+    if (!user?.uid || view !== 'thread' || !activeRecipient || !activeRoomId) return;
+    if (activeRecipient.isCommunity) {
+      const q = query(
+        collection(db, 'community_typing'),
+        where('roomId', '==', activeRecipient.id),
+        limit(50),
+      );
+      return onSnapshot(q, (snapshot) => {
+        setCommunityTypingNames(snapshot.docs
+          .map(d => d.data())
+          .filter(t => isTypingActive(t, user.uid))
+          .map(t => t.displayName || 'Someone'));
+      }, () => {});
+    }
+    return onSnapshot(
+      doc(db, 'chat_typing', typingDocId(activeRoomId, activeRecipient.id)),
+      (snap) => setOtherTyping(snap.exists() && isTypingActive(snap.data(), user.uid)),
+      () => setOtherTyping(false),
+    );
+  }, [user?.uid, view, activeRecipient?.id, activeRecipient?.isCommunity, activeRoomId]);
+
+  // Clear my typing doc when leaving a thread / unmounting.
+  useEffect(() => () => {
+    const room = typingRoomRef.current;
+    if (room && user?.uid) void clearTyping(user.uid, room.roomId, room.isCommunity);
+    typingRoomRef.current = null;
+  }, [user?.uid, activeRoomId]);
+
+  const handleInputChange = (value: string) => {
+    setInput(value);
+    if (!user?.uid || !activeRecipient || !activeRoomId || blockedByMe) return;
+    if (!value.trim()) {
+      void clearTyping(user.uid, activeRoomId, Boolean(activeRecipient.isCommunity));
+      typingRoomRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingWriteRef.current < TYPING_WRITE_THROTTLE_MS) return;
+    lastTypingWriteRef.current = now;
+    typingRoomRef.current = { roomId: activeRoomId, isCommunity: Boolean(activeRecipient.isCommunity) };
+    void setTyping({
+      uid: user.uid,
+      roomId: activeRoomId,
+      displayName: profile?.fullName || profile?.username || 'KonnectS member',
+      ...(activeRecipient.isCommunity
+        ? {}
+        : { participants: [user.uid, activeRecipient.id] as [string, string] }),
+    });
+  };
+
+  const toggleMute = async () => {
+    if (!user?.uid || !activeRoomId) return;
+    const muted = !mutedRooms.has(activeRoomId);
+    setShowThreadMenu(false);
+    if (await setChatMuted(user.uid, activeRoomId, muted)) {
+      setActionMsg(muted ? 'Thread muted. Unread badges for it are toned down for you only.' : 'Thread unmuted.');
+    } else setActionMsg('Could not update mute. Please try again.');
+  };
+
+  const toggleBlock = async () => {
+    if (!user?.uid || !activeRecipient || activeRecipient.isCommunity) return;
+    setShowThreadMenu(false);
+    const name = chatDisplayName(profileFor(activeRecipient.id));
+    if (blockedByMe) {
+      if (await unblockUser(user.uid, activeRecipient.id)) {
+        setActionMsg(`${name} unblocked. You can both message again.`);
+      } else setActionMsg('Could not unblock. Please try again.');
+    } else if (await blockUser(user.uid, activeRecipient.id)) {
+      setActionMsg(`${name} blocked. Neither of you can send direct messages until you unblock.`);
+    } else setActionMsg('Could not block. Please try again.');
+  };
+
+  const submitReport = async () => {
+    if (!user?.uid || !reportTarget || !activeRoomId) return;
+    const ok = await reportUser({
+      reporterId: user.uid,
+      reportedId: reportTarget.uid,
+      roomId: activeRoomId,
+      reason: reportReason,
+      messageId: reportTarget.messageId,
+      details: reportDetails,
+    });
+    setReportTarget(null);
+    setReportDetails('');
+    setActionMsg(ok
+      ? 'Report sent. KonnectS support can review it; the other person is not told who reported them.'
+      : 'Could not send the report. Please try again.');
+  };
 
   const formatTime = useCallback((ts: any) => {
     if (!ts) return '';
@@ -553,6 +701,10 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     if (!requireAccount()) return;
     const text = input.trim();
     if (!text || !user?.uid || !activeRecipient) return;
+    if (blockedByMe) {
+      setSendError('You blocked this person, so direct messages are paused. Unblock from the thread menu to message again.');
+      return;
+    }
     if (text.length > MAX_CHAT_MESSAGE_LENGTH) {
       setSendError(`Message is too long (${text.length}/${MAX_CHAT_MESSAGE_LENGTH} characters). Please shorten it.`);
       return;
@@ -573,6 +725,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     };
     setSendError(null);
     setInput('');
+    // Sending clears my typing indicator immediately.
+    if (activeRoomId) void clearTyping(user.uid, activeRoomId, Boolean(activeRecipient.isCommunity));
+    typingRoomRef.current = null;
     setPendingMessages(prev => [...prev, pending]);
     void deliverPending(pending);
   };
@@ -586,6 +741,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   };
 
   const selectConversation = (id: string, name: string, isCommunity = false) => {
+    setShowThreadMenu(false);
+    setReportTarget(null);
+    setActionMsg(null);
     setMessageLimit(50);
     setCommunityLimit(100);
     setSendError(null);
@@ -682,6 +840,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       <span className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-[10px] font-black text-slate-500 overflow-hidden shrink-0">
                         {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="w-full h-full object-cover" /> : chatDisplayName(person).charAt(0).toUpperCase()}
                       </span>
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${presenceState(presenceById[person.id]) === 'online' ? 'bg-[#25D366]' : 'bg-slate-300'}`} aria-label={presenceLabel(presenceById[person.id]) || 'Offline'} />
                       <span className="font-black text-slate-900">{chatDisplayName(person)}</span>
                       {chatRoleLabel(person) ? (
                         <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide">{chatRoleLabel(person)}</span>
@@ -707,6 +866,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               const otherName = chatDisplayName(otherProfile);
               const otherRole = chatRoleLabel(otherProfile);
               const unread = unreadByRoom[conv.roomId] ?? conv.unreadCount ?? 0;
+              const muted = mutedRooms.has(conv.roomId);
+              const emphasised = unread > 0 && !muted;
               return (
               <motion.button
                 key={conv.roomId}
@@ -720,7 +881,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                    : 'bg-white border-slate-100 shadow-sm'
                 }`}
               >
-                <div className={`w-14 h-14 rounded-full flex items-center justify-center shadow-inner overflow-hidden shrink-0 ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
+                <div className={`relative w-14 h-14 rounded-full flex items-center justify-center shadow-inner overflow-hidden shrink-0 ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
                    {otherProfile?.avatarUrl ? (
                      <img src={otherProfile.avatarUrl} alt="" className="w-full h-full object-cover" />
                    ) : (
@@ -728,6 +889,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                        {otherName.charAt(0).toUpperCase()}
                      </span>
                    )}
+                   <span className={`absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full border-2 border-white ${presenceState(presenceById[conv.otherId]) === 'online' ? 'bg-[#25D366]' : 'bg-slate-300'}`} aria-label={presenceLabel(presenceById[conv.otherId]) || 'Offline'} />
                 </div>
                 <div className="flex-1 min-w-0">
                    <div className="flex items-center gap-2 mb-1 min-w-0">
@@ -737,17 +899,18 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                      {otherRole ? (
                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide shrink-0">{otherRole}</span>
                      ) : null}
+                     {muted ? <BellOff size={12} className="text-slate-400 shrink-0" aria-label="Muted" /> : null}
                    </div>
-                   <p className={`text-xs line-clamp-1 ${unread > 0 ? 'font-black text-slate-900' : activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
+                   <p className={`text-xs line-clamp-1 ${emphasised ? 'font-black text-slate-900' : activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
                      {conv.lastMessage}
                    </p>
                 </div>
                 <div className="flex flex-col items-end gap-1.5 shrink-0 self-start pt-0.5">
-                  <span className={`text-[10px] ${unread > 0 ? 'font-black text-[#128C4B]' : activeRecipient?.id === conv.otherId ? 'font-bold text-white/60' : 'font-bold text-slate-400'}`}>
+                  <span className={`text-[10px] ${emphasised ? 'font-black text-[#128C4B]' : activeRecipient?.id === conv.otherId ? 'font-bold text-white/60' : 'font-bold text-slate-400'}`}>
                     {formatTime(conv.timestamp)}
                   </span>
                   {unread > 0 && (
-                    <span className="min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center bg-[#25D366] text-white text-[11px] font-black rounded-full" aria-label={`${unread} unread`}>
+                    <span className={`min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center text-white text-[11px] font-black rounded-full ${muted ? 'bg-slate-300' : 'bg-[#25D366]'}`} aria-label={`${unread} unread${muted ? ' (muted)' : ''}`}>
                       {formatUnreadBadge(unread)}
                     </span>
                   )}
@@ -795,18 +958,105 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               {activeRecipient?.isCommunity ? (
                 <>
                   <Compass size={10} className="text-indigo-600" />
-                  <p className="text-[9px] text-indigo-600 font-black uppercase tracking-wider">Active Community Forum</p>
+                  <p className="text-[9px] text-indigo-600 font-black uppercase tracking-wider">
+                    {communityTypingNames.length > 0
+                      ? `${communityTypingNames.slice(0, 2).join(', ')}${communityTypingNames.length > 2 ? ' and others' : ''} typing…`
+                      : 'Active Community Forum'}
+                  </p>
                 </>
+              ) : otherTyping ? (
+                <p className="text-[9px] text-emerald-600 font-black uppercase tracking-wider" aria-live="polite">typing…</p>
               ) : (
                 <>
-                  <ShieldCheck size={10} className="text-emerald-500" />
-                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">KonnectS chat</p>
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${presenceState(activeRecipient?.id ? presenceById[activeRecipient.id] : undefined) === 'online' ? 'bg-[#25D366]' : 'bg-slate-300'}`} aria-hidden="true" />
+                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">
+                    {presenceLabel(activeRecipient?.id ? presenceById[activeRecipient.id] : undefined) || 'KonnectS chat'}
+                  </p>
                 </>
               )}
             </div>
           </div>
         </div>
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            aria-label="Thread options: mute, report, block"
+            onClick={() => setShowThreadMenu(v => !v)}
+            className="p-2 hover:bg-slate-50 rounded-xl border-none cursor-pointer bg-transparent text-slate-700"
+          >
+            <MoreVertical size={20} />
+          </button>
+          {showThreadMenu && (
+            <div className="absolute right-0 top-full mt-1 w-56 bg-white border border-slate-200 rounded-2xl shadow-xl z-[120] p-1.5 text-left">
+              <button type="button" onClick={toggleMute} className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 border-none bg-transparent cursor-pointer text-xs font-bold text-slate-700 flex items-center gap-2">
+                <BellOff size={14} /> {activeRoomId && mutedRooms.has(activeRoomId) ? 'Unmute thread' : 'Mute thread'}
+              </button>
+              {!activeRecipient?.isCommunity && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowThreadMenu(false);
+                      setReportTarget({ uid: activeRecipient.id, name: chatDisplayName(profileFor(activeRecipient.id)) });
+                    }}
+                    className="w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 border-none bg-transparent cursor-pointer text-xs font-bold text-slate-700 flex items-center gap-2"
+                  >
+                    <Flag size={14} /> Report person
+                  </button>
+                  <button type="button" onClick={toggleBlock} className="w-full px-3 py-2.5 rounded-xl hover:bg-red-50 border-none bg-transparent cursor-pointer text-xs font-bold text-red-600 flex items-center gap-2">
+                    <Ban size={14} /> {blockedByMe ? 'Unblock person' : 'Block person'}
+                  </button>
+                </>
+              )}
+              {activeRecipient?.isCommunity && (
+                <p className="px-3 py-2 text-[10px] font-semibold text-slate-400">Use Report under a message to report its sender.</p>
+              )}
+            </div>
+          )}
+        </div>
       </header>
+
+      {actionMsg && (
+        <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-100 text-[11px] font-bold text-emerald-800 flex items-center justify-between gap-2">
+          <span>{actionMsg}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setActionMsg(null)} className="border-none bg-transparent cursor-pointer text-emerald-800 p-0"><X size={14} /></button>
+        </div>
+      )}
+      {blockedByMe && (
+        <div className="px-4 py-2 bg-red-50 border-b border-red-100 text-[11px] font-bold text-red-700 flex items-center justify-between gap-2">
+          <span>You blocked this person. Neither of you can send direct messages.</span>
+          <button type="button" onClick={toggleBlock} className="underline border-none bg-transparent cursor-pointer text-red-700 font-black p-0">Unblock</button>
+        </div>
+      )}
+      {reportTarget && (
+        <div className="px-4 py-3 bg-white border-b border-slate-200 text-left space-y-2">
+          <p className="text-xs font-black text-slate-900">Report {reportTarget.name}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {REPORT_REASONS.map(reason => (
+              <button
+                key={reason}
+                type="button"
+                onClick={() => setReportReason(reason)}
+                className={`px-2.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wide border cursor-pointer ${reportReason === reason ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}
+              >
+                {reason.replace('_', ' ')}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={reportDetails}
+            onChange={(e) => setReportDetails(e.target.value)}
+            maxLength={500}
+            placeholder="Details (optional)"
+            className="w-full bg-slate-100 rounded-xl px-3 py-2 text-xs focus:outline-none"
+          />
+          <div className="flex gap-2">
+            <button type="button" onClick={submitReport} className="px-3 py-2 bg-red-600 text-white rounded-xl text-[11px] font-black border-none cursor-pointer">Send report</button>
+            <button type="button" onClick={() => setReportTarget(null)} className="px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-[11px] font-black border-none cursor-pointer">Cancel</button>
+          </div>
+        </div>
+      )}
 
       {/* Safety Notice */}
       <div className="bg-amber-50 p-3 flex items-start space-x-2 border-b border-amber-100 text-left">
@@ -870,7 +1120,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               <Users size={32} className="mx-auto text-slate-200 mb-2" />
               <p className="text-xs font-black text-slate-400 uppercase tracking-widest">No messages yet — say hello</p>
             </div>
-          ) : communityServerMessages.map((msg: any, i: number) => {
+          ) : communityServerMessages.filter((msg: any) => !blockedIds.has(msg.senderId)).map((msg: any, i: number) => {
             const isMe = msg.senderId === user?.uid;
             return (
               <motion.div
@@ -886,6 +1136,15 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                 </div>
                 <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
                   {isMe ? 'You' : msg.senderName} • {msg.time || 'Just Now'}
+                  {!isMe && (
+                    <button
+                      type="button"
+                      onClick={() => setReportTarget({ uid: msg.senderId, name: msg.senderName || 'this person', messageId: msg.id })}
+                      className="ml-2 underline border-none bg-transparent cursor-pointer text-slate-400 p-0 text-[9px] font-black uppercase"
+                    >
+                      Report
+                    </button>
+                  )}
                 </span>
               </motion.div>
             );
@@ -1006,15 +1265,16 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         <input
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
           maxLength={MAX_CHAT_MESSAGE_LENGTH}
-          placeholder="Type a message..."
+          disabled={blockedByMe}
+          placeholder={blockedByMe ? 'Blocked — unblock to message' : 'Type a message...'}
           className="flex-1 bg-slate-100 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
         />
         <button
           onClick={handleSend}
-          disabled={!input.trim()}
+          disabled={!input.trim() || blockedByMe}
           className="p-3 bg-slate-900 text-white rounded-xl disabled:opacity-50 transition-all hover:bg-black"
         >
           <Send size={20} />

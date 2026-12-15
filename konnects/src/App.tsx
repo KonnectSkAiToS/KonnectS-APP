@@ -40,7 +40,7 @@ import { ReportIssueModal } from "./components/ReportIssueModal";
 import { haptics } from "./utils/haptics";
 import { initBackgroundSync } from "./services/backgroundSyncManager";
 import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
-import { isUnreadFor, formatUnreadBadge } from "./services/chatService";
+import { isUnreadFor, formatUnreadBadge, heartbeatPresence, unreadTotalExcludingMuted, PRESENCE_HEARTBEAT_MS } from "./services/chatService";
 import { db } from "./lib/firebase";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ShowcaseSpaceView } from "./components/ShowcaseSpaceView";
@@ -174,18 +174,50 @@ function AppContent() {
   const [forceLoaded, setForceLoaded] = useState(false);
   // Phase 2: real unread chat total for the Inbox button badge, derived
   // from per-message readBy (latest 200 messages addressed to me).
-  const [chatUnreadTotal, setChatUnreadTotal] = useState(0);
+  const [chatUnreadByRoom, setChatUnreadByRoom] = useState<Record<string, number>>({});
+  const [chatMutedRooms, setChatMutedRooms] = useState<Set<string>>(new Set());
+  // Muted threads do not emphasise the floating Inbox badge (per-user only).
+  const chatUnreadTotal = unreadTotalExcludingMuted(chatUnreadByRoom, chatMutedRooms);
   useEffect(() => {
-    if (!user?.uid || user.isAnonymous) { setChatUnreadTotal(0); return; }
+    if (!user?.uid || user.isAnonymous) { setChatUnreadByRoom({}); setChatMutedRooms(new Set()); return; }
     const q = query(
       collection(db, "chats"),
       where("recipientId", "==", user.uid),
       orderBy("timestamp", "desc"),
       limit(200),
     );
-    return onSnapshot(q, (snapshot) => {
-      setChatUnreadTotal(snapshot.docs.filter((d) => isUnreadFor(d.data() as any, user.uid)).length);
-    }, () => setChatUnreadTotal(0));
+    const unsubUnread = onSnapshot(q, (snapshot) => {
+      const counts: Record<string, number> = {};
+      snapshot.docs.forEach((d) => {
+        const m = d.data() as any;
+        if (m.roomId && isUnreadFor(m, user.uid)) counts[m.roomId] = (counts[m.roomId] || 0) + 1;
+      });
+      setChatUnreadByRoom(counts);
+    }, () => setChatUnreadByRoom({}));
+    const unsubMutes = onSnapshot(
+      query(collection(db, "chat_mutes"), where("uid", "==", user.uid), limit(200)),
+      (snapshot) => setChatMutedRooms(new Set(
+        snapshot.docs.filter((d) => d.data().muted).map((d) => d.data().roomId),
+      )),
+      () => {},
+    );
+    return () => { unsubUnread(); unsubMutes(); };
+  }, [user?.uid, user?.isAnonymous]);
+  // Phase 3 presence heartbeat: throttled, TTL-based. Online only while
+  // this tab is visible and heartbeating; a stale doc reads as
+  // offline/last-seen, so a crashed/closed tab cannot stay "online".
+  useEffect(() => {
+    if (!user?.uid || user.isAnonymous) return;
+    const uid = user.uid;
+    const beat = () => { void heartbeatPresence(uid, document.visibilityState === "visible"); };
+    beat();
+    const timer = setInterval(beat, PRESENCE_HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", beat);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", beat);
+      void heartbeatPresence(uid, false);
+    };
   }, [user?.uid, user?.isAnonymous]);
   const [showBypass, setShowBypass] = useState(false);
 
