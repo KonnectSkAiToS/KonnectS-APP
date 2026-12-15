@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Send, X, User, Sparkles } from 'lucide-react';
 import { askAI } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
+import ReactMarkdown from 'react-markdown';
 import { useAuth } from '../contexts/AuthContext';
 
 export function GeminiAssistant() {
@@ -177,7 +178,7 @@ export function GeminiAssistant() {
                       ? 'bg-white text-slate-800 rounded-tl-none shadow-sm' 
                       : 'bg-slate-900 text-white rounded-tr-none'
                   }`}>
-                    {msg.text}
+                    <ReactMarkdown>{msg.text}</ReactMarkdown>
                   </div>
                 </motion.div>
               ))}
