@@ -13,3 +13,6 @@ node_modules
 konnects/emulator-data/
 konnects/emulator-backup-*/
 konnects/firebase-export-*/
+# Stripe keys saved to a file for `firebase functions:secrets:set --data-file`; never commit them
+key.txt
+whsec.txt
