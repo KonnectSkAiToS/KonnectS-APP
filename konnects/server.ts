@@ -7,47 +7,6 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-function getOfflineChatFallback(prompt: string): string | null {
-  const text = (prompt || '').toLowerCase().trim();
-  const normalized = text.replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
-
-  if (/\b(healthcare|health case|healthcase|health|doctor|nurse|medical|gp|dentist|therapist|pharmacist|midwife)\b/.test(normalized)) {
-    return "The **Healthcare** field in Services includes professionals such as doctors, nurses, therapists, pharmacists, dentists and midwives. Open **Services**, choose **Healthcare**, then review the professionals listed and submit a request describing the help you need. For a medical emergency in the UK, call **999** or go to an emergency department.";
-  }
-  if (/\b(painter|painting|decorator|decorating)\b/.test(normalized)) {
-    return "To request a painter, open **Services** and browse **Skilled Trades**. Choose a suitable professional, review their listing, then select **Request Service Support**. Describe the rooms and work, add your address and preferred date, and submit your request.";
-  }
-  if (/\b(profile|account|reward|rewards|points|referral|referrals|loyalty)\b/.test(normalized)) {
-    return "Open **Profile** to view your account, listings, booking activity, referrals and rewards. Any points or rewards available to your account should appear there. Reward eligibility and balances depend on the actions and offers currently enabled in the app.";
-  }
-  if (/\b(list|show|browse|explore|available|categories|category).*(services?|experts?|professionals?|workers?|trades?)\b/.test(normalized)
-      || /^(what|which|how many).*(services?|experts?|professionals?)\b/.test(normalized)
-      || /\b(i (would|want|like) to (explore|browse|see)|explore services?|browse services?)\b/.test(normalized)
-      || /^services?\.?$/.test(normalized)) {
-    return "KonnectS Services covers **Healthcare**, **Technology**, **Skilled Trades**, **Education**, **Transportation**, **Construction**, **Public Services**, **Business**, **Science & Research**, and **Agriculture & Food**. Open the **Services** tab, choose a field, and browse the professionals currently listed.";
-  }
-  if (/\b(service|services)\b/.test(normalized)) {
-    return "In **Services**, you can browse local professionals by field, review their listings, and send a service request with details about what you need. Which field are you looking for—for example, Healthcare or Skilled Trades?";
-  }
-  if (/\b(marketplace|item|items|sell|buy|shop|listing|furniture|clothes|product)\b/.test(normalized)) {
-    return "Open **Marketplace** to browse nearby items or create a listing. Search for what you need, check the listing details, or add your own item with a price (or mark it free).";
-  }
-  if (/\b(rides?|ride sharing|ride-sharing|taxi|cab|driver|pickup|journey|transport)\b/.test(normalized)) {
-    return "Open **Rides** to offer or find a local trip. Review the route and pickup details, then use the ride listing to connect with the driver or passenger.";
-  }
-  if (/\b(how are you|how're you|how r you|are you ok|are you well)\b/.test(normalized)) {
-    return "I'm doing well, thanks! I can help you find Services, browse the Marketplace, arrange a Ride, or find Profile and rewards information. What are you looking for?";
-  }
-  if (/^(hi|hey|hello|hiya|good morning|good afternoon|good evening)$/.test(normalized)) {
-    return "Hello! I can help you find local services, browse Marketplace items, arrange a ride, or understand Profile and rewards. What would you like help with?";
-  }
-  if (/\b(thanks|thank you|cheers)\b/.test(normalized)) {
-    return "You're welcome! Let me know if you need help with another part of KonnectS.";
-  }
-
-  return null;
-}
-
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -267,7 +226,7 @@ Return ONLY a raw JSON object with the following schema:
             return res.json({ text: "rides" });
           } else if (/\b(market|marketplace|item|items|goods|product|products|buy|sell|store|shop|clothes|furniture|antique|vintage)\b/.test(lowerPrompt)) {
             return res.json({ text: "marketplace" });
-          } else if (/\b(service|services|cleaner|expert|handyman|plumber|electrician|decorator|painter|doctor|nurse|therapist|healthcare|task|tutor|gardener|tasker|help)\b/.test(lowerPrompt)) {
+          } else if (/\b(service|services|cleaner|expert|handyman|plumber|task|tutor|gardener|tasker|help)\b/.test(lowerPrompt)) {
             return res.json({ text: "services" });
           } else if (/\b(profile|settings|account|rewards|points|referral|me|username)\b/.test(lowerPrompt)) {
             return res.json({ text: "profile" });
@@ -276,11 +235,17 @@ Return ONLY a raw JSON object with the following schema:
           }
         }
 
-        const offlineReply = getOfflineChatFallback(prompt || '');
-        if (offlineReply) return res.json({ text: offlineReply });
-
+        // Standard user conversational offline help
         return res.json({
-          text: "I can help with Services, Marketplace, Rides, or Profile and rewards. Ask me about a specific category or feature and I'll point you in the right direction."
+          text: `👋 Hello! I am KonnectS Assistant. (Offline Demo mode enabled)
+          
+I can help guide you around the app!
+- To **hire service experts** (e.g., plumbers, decorators), navigate to the **Services** tab.
+- To **find or list items** for sale/free, explore the **Marketplace** tab.
+- To **arrange local ride sharing**, open the **Rides** tab.
+- To manage listings and rewards, visit the **Profile** tab.
+
+*Note: Please configure a GEMINI_API_KEY in the Settings > Secrets panel on the top-right of your workspace to enable full generative intelligence.*`
         });
       }
 
@@ -290,30 +255,33 @@ Return ONLY a raw JSON object with the following schema:
         contents: [
           {
             parts: [
-              { text: `You are KonnectS AI, a helpful assistant for the KonnectS app in the United Kingdom.
-              Answer the user's actual question directly; do not repeat a generic welcome or ask what they want to explore when they have already said.
-              The Services directory includes Healthcare, Technology, Skilled Trades, Education, Transportation, Construction, Public Services, Business, Science & Research, and Agriculture & Food. Healthcare examples include doctors, nurses, therapists, pharmacists, dentists and midwives.
-              To request a service, explain how to open Services, choose a category and listing, select Request Service Support, describe the need, and submit the address and preferred timing.
-              Profile contains account details, listings, activity, referrals and any rewards shown as available. Do not invent reward rates, balances, providers, availability, or prices; direct users to the relevant screen for current details.
-              For medical emergencies in the UK, advise calling 999 or going to an emergency department, not using the app for immediate care.
-              Be concise and use readable Markdown when listing steps or categories.
-
-              Current screen context: ${context || 'Main dashboard'}
-              User question: ${prompt}` }
+              { text: `You are KonnectS AI, the helpful assistant for the UK's super app "KonnectS". 
+              KonnectS is an all-in-one app for buying/selling, booking services (plumbers, doctors), ride-sharing, and community help.
+              Current UK Context: You are talking to someone in the United Kingdom.
+              App Features:
+              - Marketplace: Buy/sell/free items.
+              - Services: Immediate help (plumber, electrician, etc.).
+              - Rides: Offer/book rides.
+              - Fetch: Someone can fetch forgotten items.
+              - Charity: Donations.
+              
+              Context about the current screen or user: ${context || 'Main dashboard'}
+              
+              Question: ${prompt}` }
             ]
           }
         ]
       });
       res.json({ text: response.text });
     } catch (error: any) {
-      console.error("Gemini Chat Error, returning offline guidance:", error);
+      console.error("Gemini Chat Error, returning fallback:", error);
       const lowerPrompt = (prompt || '').toLowerCase();
       if (lowerPrompt.includes("exactly one of these lowercased words")) {
         if (/\b(ride|rides|car|cab|taxi|driver|uber|pickup|transport|van|journey)\b/.test(lowerPrompt)) {
           return res.json({ text: "rides" });
         } else if (/\b(market|marketplace|item|items|goods|product|products|buy|sell|store|shop|clothes|furniture|antique|vintage)\b/.test(lowerPrompt)) {
           return res.json({ text: "marketplace" });
-          } else if (/\b(service|services|cleaner|expert|handyman|plumber|electrician|decorator|painter|doctor|nurse|therapist|healthcare|task|tutor|gardener|tasker|help)\b/.test(lowerPrompt)) {
+        } else if (/\b(service|services|cleaner|expert|handyman|plumber|task|tutor|gardener|tasker|help)\b/.test(lowerPrompt)) {
           return res.json({ text: "services" });
         } else if (/\b(profile|settings|account|rewards|points|referral|me|username)\b/.test(lowerPrompt)) {
           return res.json({ text: "profile" });
@@ -321,8 +289,9 @@ Return ONLY a raw JSON object with the following schema:
           return res.json({ text: "unknown" });
         }
       }
-      const offlineReply = getOfflineChatFallback(prompt || '');
-      res.json({ text: offlineReply || "I couldn't connect to the assistant just now. You can still browse Services, Marketplace, Rides, or Profile in the app." });
+      res.json({
+        text: `I'm currently running in fallback guide mode. Let me know if I can guide you to Marketplace, Rides, Services, or Profile!`
+      });
     }
   });
 
