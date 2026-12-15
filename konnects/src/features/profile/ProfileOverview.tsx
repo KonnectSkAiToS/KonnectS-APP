@@ -244,16 +244,18 @@ export function ProfileOverview({
                 />
               </div>
 
-              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="mt-4 flex flex-col gap-3">
                 <div className="min-w-0">
                   <h2 className="break-words text-xl font-bold">{name}</h2>
 
-                  <p className="mt-1 break-all text-sm text-slate-600 dark:text-slate-400">
-                    @{profile.username}
-                  </p>
+                  {profile.username && (
+                    <p className="mt-1 break-words text-sm text-slate-600 dark:text-slate-400">
+                      @{profile.username}
+                    </p>
+                  )}
                 </div>
 
-                <div className="w-full shrink-0 sm:w-auto">
+                <div className="w-full">
                   {identityControls}
                 </div>
               </div>
@@ -402,7 +404,8 @@ export function ProfileOverview({
                 About you
               </h3>
               <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">
-                {profile.bio || "You haven’t added an introduction yet."}
+                {profile.bio ||
+                  "You haven’t added an introduction yet. Use Edit to add one."}
               </p>
             </div>
           </section>

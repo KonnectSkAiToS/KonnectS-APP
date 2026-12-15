@@ -16,7 +16,6 @@ import {
 import { auth, db } from "../../lib/firebase";
 import { useAuth } from "../../contexts/AuthContext";
 import { haptics } from "../../utils/haptics";
-import { cleanMobile } from "../../lib/contactValidation";
 import { AvatarUploader } from "./AvatarUploader";
 import type { ToastApi } from "./useToast";
 import {
@@ -52,6 +51,7 @@ const INPUT =
   "w-full min-h-12 min-w-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-medium text-slate-900 placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100";
 const INPUT_ERROR =
   "border-2 border-rose-500 bg-rose-50/30 text-rose-700 ring-2 ring-rose-500/20";
+const BIO_MAX = 500;
 const LABEL = "block text-sm font-semibold text-slate-700 dark:text-slate-200";
 
 function FieldError({ msg }: { msg?: string }) {
@@ -95,6 +95,13 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
     hourlyRate: profile?.hourlyRate != null ? String(profile.hourlyRate) : "",
   }));
   const [values, setValues] = useState<ProfileFormValues>(original);
+  const [originalBio] = useState(() => profile?.bio ?? "");
+  const [bio, setBio] = useState(originalBio);
+  const bioChanged = bio.trim() !== originalBio.trim();
+  const bioError =
+    bio.trim().length > BIO_MAX
+      ? `Use ${BIO_MAX} characters or fewer.`
+      : undefined;
   const [originalNeighborhood] = useState(() => ({
     name: profile?.neighborhood?.name ?? "",
     radiusKm: profile?.neighborhood?.radiusKm ?? 5,
@@ -215,6 +222,16 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
     values.firstName.trim() !== original.firstName.trim() ||
     values.lastName.trim() !== original.lastName.trim();
   const phoneChanged = values.mobile.trim() !== original.mobile.trim();
+  // The database only accepts the number Firebase has verified by SMS on this account,
+  // so any other number would make the whole save fail with "permission denied".
+  const verifiedPhone = auth.currentUser?.phoneNumber ?? "";
+  const digits = (v: string) => v.replace(/\D/g, "");
+  const phoneVerifyError =
+    phoneChanged &&
+    !errors.mobile &&
+    (!verifiedPhone || digits(values.mobile) !== digits(verifiedPhone))
+      ? "A new number has to be verified by SMS first, which isn't available yet. Put your current number back to save your other changes."
+      : undefined;
   const emailChanged =
     canEditEmail &&
     values.email.trim().toLowerCase() !== original.email.trim().toLowerCase();
@@ -225,6 +242,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
   const anyChange =
     nameChanged ||
     usernameChanged ||
+    bioChanged ||
     phoneChanged ||
     emailChanged ||
     rateChanged ||
@@ -234,6 +252,8 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
 
   const hasErrors =
     Object.keys(errors).length > 0 ||
+    !!bioError ||
+    !!phoneVerifyError ||
     !!neighborhoodNameError ||
     !!neighborhoodRadiusError;
   const blocked =
@@ -283,7 +303,8 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
           displayName: fullName,
         });
       if (usernameChanged) updates.username = newUsername;
-      if (phoneChanged) updates.mobileNumber = cleanMobile(values.mobile);
+      if (bioChanged) updates.bio = bio.trim();
+      if (phoneChanged) updates.mobileNumber = verifiedPhone;
       if (rateChanged) updates.hourlyRate = Number(values.hourlyRate) || 0;
       if (typeChanged) updates.workerType = workerType;
       if (neighborhoodChanged) {
@@ -330,10 +351,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
       }
 
       haptics.success();
-      const phoneNote = phoneChanged
-        ? " Your new number is saved but not verified yet."
-        : "";
-      toast.success(`Profile updated successfully!${phoneNote}${emailNote}`);
+      toast.success(`Profile updated successfully!${emailNote}`);
       if (emailProblem)
         toast.error(`Your email was not changed: ${emailProblem}`);
       onDone();
@@ -514,6 +532,31 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
           </div>
 
           <div className="space-y-2">
+            <label htmlFor="ep-bio" className={LABEL}>
+              About you
+            </label>
+            <textarea
+              id="ep-bio"
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={4}
+              maxLength={BIO_MAX + 50}
+              placeholder="Tell your neighbours a little about yourself or the services you offer."
+              aria-describedby="ep-bio-count"
+              className={`${INPUT} min-h-28 resize-y ${bioError ? INPUT_ERROR : ""}`}
+            />
+            <div className="ml-1 flex items-start justify-between gap-3">
+              <FieldError msg={bioError} />
+              <p
+                id="ep-bio-count"
+                className="ml-auto mt-1 shrink-0 text-xs font-medium text-slate-600 dark:text-slate-300"
+              >
+                {bio.trim().length}/{BIO_MAX}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
             <label htmlFor="ep-phone" className={LABEL}>
               Mobile number
             </label>
@@ -534,13 +577,7 @@ export function EditProfileForm({ toast, onDone }: EditProfileFormProps) {
                 className={`${INPUT} pl-11 ${showErr("mobile") ? INPUT_ERROR : ""}`}
               />
             </div>
-            <FieldError msg={showErr("mobile")} />
-            {phoneChanged && !errors.mobile && (
-              <p className="ml-1 mt-1 text-sm font-medium text-slate-600 dark:text-slate-300">
-                A changed number is saved as unverified until SMS verification
-                is available.
-              </p>
-            )}
+            <FieldError msg={showErr("mobile") || phoneVerifyError} />
           </div>
 
           <div className="space-y-2">

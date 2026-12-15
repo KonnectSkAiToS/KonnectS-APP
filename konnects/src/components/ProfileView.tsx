@@ -1595,7 +1595,7 @@ Your transaction is secured with ISO-27001 standard.
           >
             <ProfileOverview
               identityControls={
-                <div className="flex w-full flex-col gap-2 sm:w-36">
+                <div className="flex w-full flex-col gap-2">
                   <button
                     type="button"
                     role="switch"
@@ -1637,7 +1637,7 @@ Your transaction is secured with ISO-27001 standard.
                         }`}
                       />
 
-                      {isOnline ? "Online" : "Offline"}
+                      {isOnline ? "Available for work" : "Not available for work"}
                     </button>
                   )}
                 </div>
