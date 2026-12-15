@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const { cleanKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -19,11 +19,28 @@ const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
 
+// Wraps every app-facing function: logs the real error, and sends the app a reason it can show
+// instead of a bare "internal".
+function callable(name, handler) {
+  return onCall(opts, async req => {
+    try {
+      return await handler(req);
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      logger.error(`${name} failed`, { uid: req.auth?.uid, type: err?.type, code: err?.code, message: err?.message });
+      const known = explainError(err);
+      if (known) throw new HttpsError(known.code, known.message);
+      throw new HttpsError('internal', `Payment server error in ${name}. Check the function logs.`);
+    }
+  });
+}
+
 let stripeClient = null;
 function stripe() {
   if (!stripeClient) {
-    const mode = assertKeyAllowed(STRIPE_SECRET_KEY.value(), ALLOW_LIVE_PAYMENTS.value());
-    stripeClient = new Stripe(STRIPE_SECRET_KEY.value(), { maxNetworkRetries: 2, appInfo: { name: 'KonnectS' } });
+    const key = cleanKey(STRIPE_SECRET_KEY.value());
+    const mode = assertKeyAllowed(key, ALLOW_LIVE_PAYMENTS.value());
+    stripeClient = new Stripe(key, { maxNetworkRetries: 2, appInfo: { name: 'KonnectS' } });
     stripeClient.__mode = mode;
   }
   return stripeClient;
@@ -67,7 +84,7 @@ async function saveStatus(uid, account) {
 
 // Creates (once) a Stripe Express account for the signed-in worker and returns a one-time link to
 // Stripe's hosted onboarding, where the worker gives ID and bank details to Stripe, not to KonnectS.
-exports.createPayoutOnboardingLink = onCall(opts, async req => {
+exports.createPayoutOnboardingLink = callable('createPayoutOnboardingLink', async req => {
   const profile = await requireWorker(req);
   const uid = req.auth.uid;
   const s = stripe();
@@ -110,7 +127,7 @@ exports.createPayoutOnboardingLink = onCall(opts, async req => {
 
 // Called when the worker comes back from Stripe, so the app shows the new status straight away
 // (the webhook below also keeps it in sync, but may arrive a few seconds later).
-exports.refreshPayoutStatus = onCall(opts, async req => {
+exports.refreshPayoutStatus = callable('refreshPayoutStatus', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const snap = await payoutDoc(req.auth.uid).get();
   if (!snap.exists || !snap.data().stripeAccountId) return { status: 'none' };
@@ -120,7 +137,7 @@ exports.refreshPayoutStatus = onCall(opts, async req => {
 });
 
 // A short-lived link to the worker's Stripe Express dashboard (payout history, bank details).
-exports.createPayoutDashboardLink = onCall(opts, async req => {
+exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const snap = await payoutDoc(req.auth.uid).get();
   if (!snap.exists || !snap.data().detailsSubmitted) {
@@ -134,7 +151,7 @@ exports.createPayoutDashboardLink = onCall(opts, async req => {
 // Buyer pays for a marketplace item. Destination charge: Stripe holds the money,
 // sends the seller their share to their Express account and keeps KonnectS 5% commission.
 // The buyer never pays KonnectS bank directly and KonnectS never holds seller money.
-exports.createCheckoutSession = onCall(opts, async req => {
+exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
     throw new HttpsError('permission-denied', 'Create an account to buy.');
@@ -181,7 +198,7 @@ exports.stripeWebhook = onRequest(
     if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
     let event;
     try {
-      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], STRIPE_WEBHOOK_SECRET.value());
+      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], cleanKey(STRIPE_WEBHOOK_SECRET.value()));
     } catch (err) {
       logger.warn('Rejected Stripe webhook', { reason: err.message });
       res.status(400).send('Bad signature');

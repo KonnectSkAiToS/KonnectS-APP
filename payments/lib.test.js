@@ -38,3 +38,18 @@ test('price to pence', () => {
   assert.strictEqual(priceToPence('2.50'), 250);
   assert.throws(() => priceToPence(0.1));
 });
+
+const { cleanKey, explainError } = require('./lib');
+test('pasted keys are trimmed', () => {
+  assert.strictEqual(cleanKey('  sk_test_abc\r\n'), 'sk_test_abc');
+  assert.strictEqual(cleanKey(undefined), '');
+});
+test('errors the app would only see as "internal" get a reason', () => {
+  assert.strictEqual(explainError({ type: 'StripeAuthenticationError', message: 'Invalid API Key provided: sk_test_***' }).code, 'failed-precondition');
+  assert.doesNotMatch(explainError({ type: 'StripeAuthenticationError', message: 'Invalid API Key provided: sk_test_abc' }).message, /sk_test_abc/);
+  assert.match(explainError({ type: 'StripeInvalidRequestError', message: 'You can only create new accounts if you have signed up for Connect' }).message, /^Stripe: You can only/);
+  assert.strictEqual(explainError({ type: 'StripeConnectionError' }).code, 'unavailable');
+  let cfg; try { assertKeyAllowed('pk_test_abc', false); } catch (e) { cfg = e; }
+  assert.match(explainError(cfg).message, /should start with sk_test_/);
+  assert.strictEqual(explainError(new Error('boom')), null);
+});

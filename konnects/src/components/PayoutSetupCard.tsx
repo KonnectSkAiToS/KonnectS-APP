@@ -21,10 +21,10 @@ const createDashboardLink = httpsCallable<void, { url: string }>(functions, 'cre
 function friendlyError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   const msg = (err as { message?: string })?.message || '';
-  if (code.endsWith('not-found') || code.endsWith('unavailable') || code.endsWith('internal')) {
-    return 'Payouts are not switched on yet. Please try again later.';
-  }
-  return msg || 'Something went wrong. Please try again.';
+  // not-found: the payment server is not deployed. Anything else carries a reason from the server.
+  if (code.endsWith('not-found')) return 'Payouts are not switched on yet. Please try again later.';
+  if (!msg || msg === 'internal') return 'Something went wrong on the payment server. Please try again.';
+  return msg;
 }
 
 // Lets a worker connect a bank account through Stripe so KonnectS can pay them.
