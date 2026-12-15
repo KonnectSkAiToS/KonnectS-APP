@@ -8,7 +8,7 @@ import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getD
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, isReadByRecipient, chatRoleLabel, chatDisplayName } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -596,8 +596,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
              <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
                Inbox
                {totalUnread > 0 && (
-                 <span className="px-2 py-0.5 bg-red-600 text-white text-[11px] font-black rounded-full" aria-label={`${totalUnread} unread messages`}>
-                   {totalUnread > 99 ? '99+' : totalUnread}
+                 <span className="min-w-[22px] h-[22px] px-1.5 inline-flex items-center justify-center bg-[#25D366] text-white text-[11px] font-black rounded-full" aria-label={`${totalUnread} unread messages`}>
+                   {formatUnreadBadge(totalUnread)}
                  </span>
                )}
              </h1>
@@ -667,10 +667,15 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       key={person.id}
                       type="button"
                       onClick={() => selectConversation(person.id, person.fullName || person.username || 'Member')}
-                      className="px-3 py-2 bg-white border border-slate-200 rounded-full text-[11px] font-bold text-slate-700 active:scale-95 transition-all cursor-pointer"
+                      className="pl-1.5 pr-3 py-1.5 bg-white border border-slate-200 rounded-full text-[11px] font-bold text-slate-700 active:scale-95 transition-all cursor-pointer inline-flex items-center gap-2"
                     >
-                      {chatDisplayName(person)}
-                      {chatRoleLabel(person) ? ` · ${chatRoleLabel(person)}` : ''}
+                      <span className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-[10px] font-black text-slate-500 overflow-hidden shrink-0">
+                        {person.avatarUrl ? <img src={person.avatarUrl} alt="" className="w-full h-full object-cover" /> : chatDisplayName(person).charAt(0).toUpperCase()}
+                      </span>
+                      <span className="font-black text-slate-900">{chatDisplayName(person)}</span>
+                      {chatRoleLabel(person) ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide">{chatRoleLabel(person)}</span>
+                      ) : null}
                     </button>
                   ))}
                 </div>
@@ -702,7 +707,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                    : 'bg-white border-slate-100 shadow-sm'
                 }`}
               >
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner overflow-hidden shrink-0 ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
+                <div className={`w-14 h-14 rounded-full flex items-center justify-center shadow-inner overflow-hidden shrink-0 ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
                    {otherProfile?.avatarUrl ? (
                      <img src={otherProfile.avatarUrl} alt="" className="w-full h-full object-cover" />
                    ) : (
@@ -712,23 +717,28 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                    )}
                 </div>
                 <div className="flex-1 min-w-0">
-                   <div className="flex justify-between items-center mb-1">
-                     <h4 className={`font-black text-sm ${activeRecipient?.id === conv.otherId ? 'text-white' : 'text-slate-900'}`}>
-                       {otherName}{otherRole ? <span className="font-bold text-slate-400"> · {otherRole}</span> : null}
+                   <div className="flex items-center gap-2 mb-1 min-w-0">
+                     <h4 className={`font-black text-[15px] truncate ${activeRecipient?.id === conv.otherId ? 'text-white' : 'text-slate-900'}`}>
+                       {otherName}
                      </h4>
-                     <span className={`text-[9px] font-bold ${activeRecipient?.id === conv.otherId ? 'text-white/60' : 'text-slate-400'}`}>
-                       {formatTime(conv.timestamp)}
-                     </span>
+                     {otherRole ? (
+                       <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide shrink-0">{otherRole}</span>
+                     ) : null}
                    </div>
                    <p className={`text-xs line-clamp-1 ${unread > 0 ? 'font-black text-slate-900' : activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
                      {conv.lastMessage}
                    </p>
                 </div>
-                {unread > 0 && (
-                  <span className="px-2 py-0.5 bg-red-600 text-white text-[11px] font-black rounded-full shrink-0" aria-label={`${unread} unread`}>
-                    {unread > 99 ? '99+' : unread}
+                <div className="flex flex-col items-end gap-1.5 shrink-0 self-start pt-0.5">
+                  <span className={`text-[10px] ${unread > 0 ? 'font-black text-[#128C4B]' : activeRecipient?.id === conv.otherId ? 'font-bold text-white/60' : 'font-bold text-slate-400'}`}>
+                    {formatTime(conv.timestamp)}
                   </span>
-                )}
+                  {unread > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 inline-flex items-center justify-center bg-[#25D366] text-white text-[11px] font-black rounded-full" aria-label={`${unread} unread`}>
+                      {formatUnreadBadge(unread)}
+                    </span>
+                  )}
+                </div>
               </motion.button>
               );
             })
@@ -765,7 +775,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                 ? (activeRecipient?.name || recipientName)
                 : (profileFor(activeRecipient?.id)?.fullName || profileFor(activeRecipient?.id)?.username || activeRecipient?.name || recipientName)}
               {!activeRecipient?.isCommunity && chatRoleLabel(profileFor(activeRecipient?.id)) ? (
-                <span className="font-bold text-slate-400"> · {chatRoleLabel(profileFor(activeRecipient?.id))}</span>
+                <span className="ml-2 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide align-middle">{chatRoleLabel(profileFor(activeRecipient?.id))}</span>
               ) : null}
             </h4>
             <div className="flex items-center space-x-1 mt-0.5">
@@ -887,10 +897,27 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                 }`}>
                   {msg.text}
                 </div>
-                <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
-                  {isMe
-                    ? `You • ${formatTime(msg.timestamp)} • ${isReadByRecipient(msg) ? 'Read ✓✓' : 'Sent ✓'}`
-                    : `${profileFor(activeRecipient?.id)?.fullName || profileFor(activeRecipient?.id)?.username || activeRecipient?.name || recipientName} • ${formatTime(msg.timestamp)}`}
+                <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter inline-flex items-center gap-1">
+                  {isMe ? (
+                    <>
+                      <span>You • {formatTime(msg.timestamp)} •</span>
+                      {(() => {
+                        const tick = chatTickLabel(chatTickState(msg));
+                        const seen = chatTickState(msg) === 'seen';
+                        return (
+                          <span
+                            title={tick.label}
+                            aria-label={tick.label}
+                            className={`normal-case tracking-normal text-[10px] font-black ${seen ? 'text-sky-500' : 'text-slate-400'}`}
+                          >
+                            {tick.symbol} {tick.label}
+                          </span>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <span>{`${chatDisplayName(profileFor(activeRecipient?.id))} • ${formatTime(msg.timestamp)}`}</span>
+                  )}
                 </span>
               </motion.div>
             );
@@ -912,7 +939,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                 {pending.text}
               </div>
               <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
-                {pending.status === 'sending' ? 'You • Sending…' : 'You • Failed'}
+                {pending.status === 'sending'
+                  ? <span title="Sending…" aria-label="Sending…">You • ◷ Sending…</span>
+                  : <span className="text-red-600" title="Failed" aria-label="Failed">You • ! Failed</span>}
                 {pending.status === 'failed' && (
                   <button
                     type="button"

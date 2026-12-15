@@ -25,6 +25,9 @@ vi.mock('./geminiService', () => ({
 import {
   chatDisplayName,
   chatRoleLabel,
+  chatTickLabel,
+  chatTickState,
+  formatUnreadBadge,
   CONTACT_POLICY_MESSAGE,
   containsContactDetails,
   isReadByRecipient,
@@ -144,5 +147,29 @@ describe('Phase 2 unread / read ticks / names / roles', () => {
     expect(chatDisplayName({ fullName: 'Test Driver', username: 'test-driver' })).toBe('Test Driver');
     expect(chatDisplayName({ username: 'test-buyer' })).toBe('test-buyer');
     expect(chatDisplayName(undefined)).toBe('KonnectS member');
+  });
+
+  it('single tick only: grey Not seen, blue Seen, no double ticks', () => {
+    const sent = { senderId: 'test-buyer', recipientId: 'test-seller', readBy: ['test-buyer'] };
+    expect(chatTickState(sent)).toBe('not-seen');
+    expect(chatTickLabel('not-seen')).toEqual({ symbol: '✓', label: 'Not seen' });
+    const seen = { ...sent, readBy: ['test-buyer', 'test-seller'] };
+    expect(chatTickState(seen)).toBe('seen');
+    expect(chatTickLabel('seen')).toEqual({ symbol: '✓', label: 'Seen' });
+    expect(chatTickState(sent, 'sending')).toBe('sending');
+    expect(chatTickLabel('sending').label).toBe('Sending…');
+    expect(chatTickState(sent, 'failed')).toBe('failed');
+    expect(chatTickLabel('failed').label).toBe('Failed');
+    for (const state of ['sending', 'failed', 'not-seen', 'seen'] as const) {
+      expect(chatTickLabel(state).symbol).not.toContain('✓✓');
+    }
+  });
+
+  it('unread badge caps at 99+ and hides at zero', () => {
+    expect(formatUnreadBadge(0)).toBe('');
+    expect(formatUnreadBadge(1)).toBe('1');
+    expect(formatUnreadBadge(99)).toBe('99');
+    expect(formatUnreadBadge(100)).toBe('99+');
+    expect(formatUnreadBadge(250)).toBe('99+');
   });
 });

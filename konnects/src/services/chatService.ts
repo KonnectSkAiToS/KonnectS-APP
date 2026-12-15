@@ -58,6 +58,39 @@ export function chatRoleLabel(profile: any): string {
   }
 }
 
+export type ChatTickState = 'sending' | 'failed' | 'not-seen' | 'seen';
+
+/**
+ * WhatsApp-style tick state for an own direct message, as Kamal asked:
+ * a SINGLE tick in both states — grey = Not seen, blue = Seen.
+ * No double ticks anywhere.
+ * Honest meaning: 'not-seen' = stored in Firestore, recipient has not
+ * read it yet (not in readBy); 'seen' = recipient opened/read it.
+ * This does not prove delivery to the recipient's device.
+ */
+export function chatTickState(
+  message: { senderId?: string; recipientId?: string; readBy?: string[] },
+  pendingStatus?: 'sending' | 'failed',
+): ChatTickState {
+  if (pendingStatus) return pendingStatus;
+  return isReadByRecipient(message) ? 'seen' : 'not-seen';
+}
+
+export function chatTickLabel(state: ChatTickState): { symbol: string; label: string } {
+  switch (state) {
+    case 'sending': return { symbol: '◷', label: 'Sending…' };
+    case 'failed': return { symbol: '!', label: 'Failed' };
+    case 'seen': return { symbol: '✓', label: 'Seen' };
+    default: return { symbol: '✓', label: 'Not seen' };
+  }
+}
+
+/** WhatsApp-style unread badge text: '' when none, capped at 99+. */
+export function formatUnreadBadge(count: number): string {
+  if (!count || count <= 0) return '';
+  return count > 99 ? '99+' : String(count);
+}
+
 /** Real display name from public_profiles; never a UID fragment. */
 export function chatDisplayName(profile: any): string {
   return profile?.fullName || profile?.username || 'KonnectS member';

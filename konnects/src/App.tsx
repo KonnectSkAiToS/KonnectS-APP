@@ -40,7 +40,7 @@ import { ReportIssueModal } from "./components/ReportIssueModal";
 import { haptics } from "./utils/haptics";
 import { initBackgroundSync } from "./services/backgroundSyncManager";
 import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
-import { isUnreadFor } from "./services/chatService";
+import { isUnreadFor, formatUnreadBadge } from "./services/chatService";
 import { db } from "./lib/firebase";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ShowcaseSpaceView } from "./components/ShowcaseSpaceView";
@@ -627,11 +627,12 @@ function AppContent() {
           type="button"
           onClick={openInbox}
           className="fixed bottom-24 right-4 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer flex items-center gap-2"
+          aria-label={chatUnreadTotal > 0 ? `Inbox, ${chatUnreadTotal} unread messages` : "Inbox"}
         >
           Inbox
           {chatUnreadTotal > 0 && (
-            <span className="px-1.5 py-0.5 bg-red-600 text-white text-[10px] font-black rounded-full normal-case tracking-normal" aria-label={`${chatUnreadTotal} unread messages`}>
-              {chatUnreadTotal > 99 ? "99+" : chatUnreadTotal}
+            <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1.5 inline-flex items-center justify-center bg-[#25D366] text-white text-[11px] font-black rounded-full normal-case tracking-normal border-2 border-white" aria-label={`${chatUnreadTotal} unread messages`}>
+              {formatUnreadBadge(chatUnreadTotal)}
             </span>
           )}
         </button>

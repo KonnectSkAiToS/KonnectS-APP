@@ -45,10 +45,13 @@ Sign in as each test account (`test-driver@example.com`,
 `test-buyer@example.com`) and check every pair above, community chat,
 AI quick replies, phone/email blocking, a >50-message thread
 (latest + Load older), failed-send Retry with no duplicates, and
-emoji/long messages (1000-char cap), unread badges (inbox row, Inbox
-header and floating Inbox button) clearing when a thread is opened,
-Sent/Read ticks on your own messages, and real names + role labels
-(Driver/Cleaner/Seller/Buyer) in the inbox and thread header.
+emoji/long messages (1000-char cap), WhatsApp-style green unread badges
+(right of inbox row under the time, Inbox header, top-right of the
+floating Inbox button, capped 99+) clearing when a thread is opened,
+single-tick seen state on your own messages (grey ✓ Not seen = stored,
+recipient hasn't read; blue ✓ Seen = recipient read; no double ticks),
+and real names + role chips (Driver/Cleaner/Seller/Buyer) in the inbox,
+people directory and thread header.
 
 Phase 2 model: each direct message carries `readBy` (sender only at
 create); the recipient marks read with a status-only update
