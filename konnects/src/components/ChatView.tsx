@@ -4,11 +4,11 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { collection, query, where, orderBy, onSnapshot, limit, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getDocs, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -26,32 +26,31 @@ const COMMUNITY_ROOMS = [
   { id: 'comm-3', name: '🏥 Hackney Health & Support', desc: '0.8 mi • Support, checkups & medicine exchange', icon: '🩺', color: 'bg-rose-550 text-rose-600' }
 ];
 
-const INITIAL_COMMUNITY_MESSAGES: Record<string, { id: string, senderId: string, senderName: string, text: string, time: string }[]> = {
-  'comm-1': [
-    { id: 'm-comm-1-1', senderId: 'user-sarah', senderName: 'Sarah Jenkins', text: 'Hey neighbors! Does anyone have a tall extension ladder I can borrow for about 2 hours to clear my guttering?', time: '10:15 AM' },
-    { id: 'm-comm-1-2', senderId: 'user-david', senderName: 'David Mercer', text: 'Yes, I have a 5m safety telescopic ladder you can borrow Sarah! It is flat packed in my garage near the Old Street road crossings.', time: '10:22 AM' },
-    { id: 'm-comm-1-3', senderId: 'user-sarah', senderName: 'Sarah Jenkins', text: 'Oh outstanding! Could I swap you some freshly baked cinnamon buns for the loan? I just took them out of the oven.', time: '10:25 AM' },
-    { id: 'm-comm-1-4', senderId: 'user-david', senderName: 'David Mercer', text: 'Deal! Absolute winner. Pick it up whenever you are ready.', time: '10:28 AM' }
-  ],
-  'comm-2': [
-    { id: 'm-comm-2-1', senderId: 'user-tom', senderName: 'Tom Fletcher', text: 'Organising some neighborhood food aid packages at Chapel Office this Saturday. If anyone has spare canned dry goods, feel free to drop them off.', time: 'Yesterday' },
-    { id: 'm-comm-2-2', senderId: 'user-arlo', senderName: 'Arlo Finch', text: 'Id love to help package them too! Do we need any cardboard crates or boxes?', time: 'Yesterday' },
-    { id: 'm-comm-2-3', senderId: 'user-tom', senderName: 'Tom Fletcher', text: 'Yes actually, boxes would be extremely helpful. We have about 60 delivery runs to cover for our high-risk elderly neighbors this week.', time: 'Yesterday' }
-  ],
-  'comm-3': [
-    { id: 'm-comm-3-1', senderId: 'user-evelyn', senderName: 'Dr. Evelyn Carter', text: 'Welcome to our local wellness thread! Just a reminder to check in on your elderly neighbors during the warm heatwave this week.', time: '2 days ago' },
-    { id: 'm-comm-3-2', senderId: 'user-clara', senderName: 'Clara Jenkins (Nurse)', text: 'I have some extra hydration packs and sunscreen units if anyone needs them for outdoor volunteers.', time: '2 days ago' }
-  ]
-};
 
 export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) {
   const { user, profile, requireAccount } = useAuth() as any;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversations, setConversations] = useState<any[]>([]);
+  const [people, setPeople] = useState<any[]>([]);
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
   const [activeRecipient, setActiveRecipient] = useState<any | null>(recipientId ? {id: recipientId, name: recipientName, isCommunity: false} : null);
   const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+  // P0 chat fixes: latest-first pagination + optimistic send.
+  // messageLimit/communityLimit grow when the user taps "Load older messages";
+  // queries always fetch the newest page first, so new messages always show.
+  const [messageLimit, setMessageLimit] = useState(50);
+  const [communityLimit, setCommunityLimit] = useState(100);
+  const [pendingMessages, setPendingMessages] = useState<Array<{
+    id: string;
+    roomKey: string;
+    recipientId: string;
+    isCommunity: boolean;
+    text: string;
+    status: 'sending' | 'failed';
+  }>>([]);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const quickReplyForRef = useRef<string | null>(null);
   const [suggestedReplies, setSuggestedReplies] = useState<string[]>([]);
   const [isRepliesLoading, setIsRepliesLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -59,7 +58,6 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   // Community Chat variables
   const [listType, setListType] = useState<'direct' | 'community'>('direct');
   const [communityServerMessages, setCommunityServerMessages] = useState<any[]>([]);
-  const [localCommunityMessages, setLocalCommunityMessages] = useState<Record<string, any[]>>({});
 
   // Audio Playback states for Terms summary text conversion
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -203,6 +201,39 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     }
   };
 
+  // People directory (public_profiles): lets every role start a chat with
+  // every other role. Also mirror our own safe profile so others can find us.
+  useEffect(() => {
+    if (!user?.uid) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (profile?.username) {
+          await setDoc(doc(db, 'public_profiles', user.uid), {
+            uid: user.uid,
+            username: profile.username,
+            fullName: profile.fullName || profile.username,
+            isWorker: Boolean(profile.isWorker),
+            ...(profile.workerType ? { workerType: profile.workerType } : {}),
+            rating: profile.rating || 0,
+            reviewCount: profile.reviewCount || 0,
+            verificationStatus: profile.verificationStatus || '',
+            isPremiumWorker: Boolean(profile.isPremiumWorker),
+            featured: Boolean(profile.featured),
+            updatedAt: serverTimestamp(),
+          }, { merge: true });
+        }
+        const snap = await getDocs(query(collection(db, 'public_profiles'), limit(100)));
+        if (!cancelled) {
+          setPeople(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter((p: any) => p.id !== user.uid));
+        }
+      } catch (error) {
+        console.warn('People directory fetch failed', error);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid, profile?.username]);
+
   // Fetch Conversations (Inbox)
   useEffect(() => {
     if (!user?.uid) return;
@@ -218,6 +249,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       const rooms: Record<string, any> = {};
       
       msgs.forEach(m => {
+        if (!m.roomId || !Array.isArray(m.participants)) return;
         if (!rooms[m.roomId]) {
           const otherId = m.participants.find(p => p !== user.uid) || user.uid;
           rooms[m.roomId] = {
@@ -230,7 +262,11 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         }
       });
 
+      setLoadError(null);
       setConversations(Object.values(rooms));
+    }, (error) => {
+      console.warn("Inbox fetch failed", error);
+      setLoadError('Could not load your conversations. Check your connection and try again.');
     });
 
     return () => unsubscribe();
@@ -257,11 +293,13 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       const q = query(
         collection(db, 'community_chats'),
         where('roomId', '==', activeRecipient.id),
-        orderBy('timestamp', 'asc'),
-        limit(100)
+        orderBy('timestamp', 'desc'),
+        limit(communityLimit)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {
+        // Query is newest-first (so the latest messages always load);
+        // reverse back to chronological order for display.
         const msgs = snapshot.docs.map(doc => ({
           id: doc.id,
           senderId: doc.data().senderId,
@@ -269,10 +307,11 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           text: doc.data().text,
           timestamp: doc.data().timestamp,
           time: doc.data().timestamp ? formatTime(doc.data().timestamp) : 'Just Now'
-        }));
+        })).reverse();
         setCommunityServerMessages(msgs);
       }, (error) => {
-        console.warn("Community chat fetch failed, using fallback state:", error);
+        console.warn("Community chat fetch failed:", error);
+        setLoadError('Could not load this community chat. Check your connection and try again.');
       });
 
       return () => {
@@ -286,15 +325,16 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         collection(db, 'chats'),
         where('roomId', '==', roomId),
         where('participants', 'array-contains', user.uid),
-        orderBy('timestamp', 'asc'),
-        limit(50)
+        orderBy('timestamp', 'desc'),
+        limit(messageLimit)
       );
 
       const unsubscribe = onSnapshot(q, (snapshot) => {
-        const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage));
+        const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage)).reverse();
         setMessages(msgs);
       }, (error) => {
         console.warn("Chat fetch failed", error);
+        setLoadError('Could not load this chat. Check your connection and try again.');
       });
 
       return () => {
@@ -302,7 +342,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         unsubscribe();
       };
     }
-  }, [user?.uid, activeRecipient?.id, formatTime]);
+  }, [user?.uid, activeRecipient?.id, activeRecipient?.isCommunity, formatTime, messageLimit, communityLimit]);
 
   useEffect(() => {
     // Generate suggested quick replies if the last message is from the other person
@@ -311,7 +351,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       const lastMsg = messages[messages.length - 1];
       const isFromMe = lastMsg.senderId === user?.uid;
       
-      if (!isFromMe && lastMsg.text) {
+      if (!isFromMe && lastMsg.text && quickReplyForRef.current !== lastMsg.id) {
+        quickReplyForRef.current = lastMsg.id;
         Promise.resolve().then(() => {
           if (active) setIsRepliesLoading(true);
         });
@@ -347,7 +388,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     if (scrollRef.current && view === 'thread') {
       scrollRef.current.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
     }
-  }, [messages, communityServerMessages, view]);
+  }, [messages, communityServerMessages, pendingMessages, view]);
 
   const speakMessageSent = () => {
     const synth = window.speechSynthesis;
@@ -359,57 +400,96 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     }
   };
 
-  const handleSend = async () => {
-    if (!requireAccount()) return;
-    if (!input.trim() || !user?.uid || !activeRecipient || isSending) return;
-    
-    setIsSending(true);
+  const makeClientMessageId = () =>
+    (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+      ? crypto.randomUUID()
+      : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-    if (activeRecipient.isCommunity) {
-      try {
-        await addDoc(collection(db, 'community_chats'), {
-          roomId: activeRecipient.id,
+  const deliverPending = async (pending: { id: string; roomKey: string; recipientId: string; isCommunity: boolean; text: string }) => {
+    if (!user?.uid) return;
+    const isCommunity = pending.isCommunity;
+    let success = false;
+    try {
+      if (isCommunity) {
+        // Same instant contact-details policy as direct chat. The AI layer
+        // is intentionally not run for community in this P0 (see PR notes).
+        const safeText = containsContactDetails(pending.text) ? CONTACT_POLICY_MESSAGE : pending.text;
+        const existing = await getDoc(doc(db, 'community_chats', pending.id));
+        if (existing.exists() && existing.data()?.senderId === user.uid) {
+          success = true;
+        } else await setDoc(doc(db, 'community_chats', pending.id), {
+          roomId: pending.recipientId,
           senderId: user.uid,
           senderName: profile?.username || 'Neighbor',
-          text: input.trim(),
+          text: safeText,
           timestamp: serverTimestamp()
         });
-        haptics.success();
-        speakMessageSent();
-        setInput('');
-      } catch (err) {
-        console.warn("Unable to write to firestore community_chats, falling back to local:", err);
-        // Fallback to offline/local append
-        const customMsg = {
-          id: `local-${Date.now()}`,
-          senderId: user.uid,
-          senderName: profile?.username || 'Neighbor (You)',
-          text: input.trim(),
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        };
-        setLocalCommunityMessages(prev => ({
-          ...prev,
-          [activeRecipient.id]: [...(prev[activeRecipient.id] || []), customMsg]
-        }));
-        haptics.success();
-        speakMessageSent();
-        setInput('');
-      } finally {
-        setIsSending(false);
+        success = true;
+      } else {
+        success = await sendMessageSafely(user.uid, pending.recipientId, pending.text, pending.id);
       }
-      return;
+    } catch (err) {
+      console.warn('Chat send failed:', err);
+      success = false;
     }
 
-    const success = await sendMessageSafely(user.uid, activeRecipient.id, input.trim());
     if (success) {
       haptics.success();
       speakMessageSent();
-      setInput('');
+      setPendingMessages(prev => prev.filter(m => m.id !== pending.id));
+    } else {
+      // Keep the bubble visible as failed with a retry, instead of
+      // pretending it sent (old community fallback) or silently losing it.
+      setPendingMessages(prev => prev.map(m => m.id === pending.id ? { ...m, status: 'failed' as const } : m));
+      setSendError('Message failed to send. Tap Retry on the message.');
     }
-    setIsSending(false);
+  };
+
+  const handleSend = () => {
+    if (!requireAccount()) return;
+    const text = input.trim();
+    if (!text || !user?.uid || !activeRecipient) return;
+    if (text.length > MAX_CHAT_MESSAGE_LENGTH) {
+      setSendError(`Message is too long (${text.length}/${MAX_CHAT_MESSAGE_LENGTH} characters). Please shorten it.`);
+      return;
+    }
+
+    // Instant send: clear the composer and show an optimistic bubble
+    // immediately. The input is never blocked while the network/AI check
+    // runs, so the user can keep typing or send the next message.
+    const pending = {
+      id: makeClientMessageId(),
+      roomKey: activeRecipient.isCommunity
+        ? `community:${activeRecipient.id}`
+        : [user.uid, activeRecipient.id].sort().join('_'),
+      recipientId: activeRecipient.id,
+      isCommunity: Boolean(activeRecipient.isCommunity),
+      text,
+      status: 'sending' as const
+    };
+    setSendError(null);
+    setInput('');
+    setPendingMessages(prev => [...prev, pending]);
+    void deliverPending(pending);
+  };
+
+  const retryPending = (id: string) => {
+    const pending = pendingMessages.find(m => m.id === id);
+    if (!pending) return;
+    setSendError(null);
+    setPendingMessages(prev => prev.map(m => m.id === id ? { ...m, status: 'sending' as const } : m));
+    void deliverPending(pending);
   };
 
   const selectConversation = (id: string, name: string, isCommunity = false) => {
+    setMessageLimit(50);
+    setCommunityLimit(100);
+    setSendError(null);
+    setLoadError(null);
+    setMessages([]);
+    setCommunityServerMessages([]);
+    setSuggestedReplies([]);
+    quickReplyForRef.current = null;
     setActiveRecipient({ id, name, isCommunity });
     setView('thread');
   };
@@ -444,6 +524,11 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         </div>
 
         <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3">
+          {loadError && (
+            <div className="px-4 py-2 bg-red-50 border border-red-100 rounded-2xl text-[11px] font-bold text-red-700">
+              {loadError}
+            </div>
+          )}
           {listType === 'community' ? (
             COMMUNITY_ROOMS.map((room, i) => (
               <motion.button
@@ -470,7 +555,27 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                 </div>
               </motion.button>
             ))
-          ) : conversations.length === 0 ? (
+          ) : (
+            <>
+            {people.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 px-1">Start a chat</p>
+                <div className="flex flex-wrap gap-2">
+                  {people.map((person: any) => (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => selectConversation(person.id, person.fullName || person.username || 'Member')}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-full text-[11px] font-bold text-slate-700 active:scale-95 transition-all cursor-pointer"
+                    >
+                      {person.fullName || person.username || 'Member'}
+                      {person.workerType ? ` · ${person.workerType}` : person.isWorker ? ' · worker' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {conversations.length === 0 ? (
             <div className="text-center py-20">
               <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-200">
                 <Send size={32} />
@@ -500,7 +605,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                        {conv.otherId.slice(0, 8)}...
                      </h4>
                      <span className={`text-[9px] font-bold ${activeRecipient?.id === conv.otherId ? 'text-white/60' : 'text-slate-400'}`}>
-                       {conv.timestamp?.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                       {formatTime(conv.timestamp)}
                      </span>
                    </div>
                    <p className={`text-xs line-clamp-1 ${activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
@@ -510,6 +615,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
 
               </motion.button>
             ))
+            )}
+            </>
           )}
         </div>
       </div>
@@ -544,7 +651,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               ) : (
                 <>
                   <ShieldCheck size={10} className="text-emerald-500" />
-                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Verified Worker</p>
+                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">KonnectS chat</p>
                 </>
               )}
             </div>
@@ -594,12 +701,27 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
 
       {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar bg-slate-50/30">
+        {((activeRecipient?.isCommunity && communityServerMessages.length >= communityLimit) ||
+          (!activeRecipient?.isCommunity && messages.length >= messageLimit)) && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => activeRecipient?.isCommunity
+                ? setCommunityLimit(limit => limit + 100)
+                : setMessageLimit(limit => limit + 50)}
+              className="px-3 py-1.5 bg-white border border-slate-200 rounded-full text-[10px] font-black uppercase tracking-wider text-slate-600 cursor-pointer"
+            >
+              Load older messages
+            </button>
+          </div>
+        )}
         {activeRecipient?.isCommunity ? (
-          [
-            ...(INITIAL_COMMUNITY_MESSAGES[activeRecipient.id] || []),
-            ...communityServerMessages,
-            ...(localCommunityMessages[activeRecipient.id] || [])
-          ].map((msg: any, i: number) => {
+          communityServerMessages.length === 0 ? (
+            <div className="text-center py-20">
+              <Users size={32} className="mx-auto text-slate-200 mb-2" />
+              <p className="text-xs font-black text-slate-400 uppercase tracking-widest">No messages yet — say hello</p>
+            </div>
+          ) : communityServerMessages.map((msg: any, i: number) => {
             const isMe = msg.senderId === user?.uid;
             return (
               <motion.div
@@ -640,13 +762,53 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                   {msg.text}
                 </div>
                 <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
-                  {isMe ? 'You' : recipientName} • {formatTime(msg.timestamp)}
+                  {isMe ? 'You' : (activeRecipient?.name || recipientName)} • {formatTime(msg.timestamp)}
                 </span>
               </motion.div>
             );
           })
         )}
+        {pendingMessages
+          .filter(pending => {
+            const roomKey = !activeRecipient || !user?.uid ? '' : activeRecipient.isCommunity
+              ? `community:${activeRecipient.id}`
+              : [user.uid, activeRecipient.id].sort().join('_');
+            if (pending.roomKey !== roomKey) return false;
+            // Exact de-duplication: pending ID is the Firestore document ID.
+            const serverIds = new Set((activeRecipient?.isCommunity ? communityServerMessages : messages).map((m: any) => m.id));
+            return !serverIds.has(pending.id);
+          })
+          .map(pending => (
+            <div key={pending.id} className="flex flex-col items-end">
+              <div className={`max-w-[75%] p-3 rounded-2xl text-sm bg-slate-900 text-white rounded-tr-none ${pending.status === 'sending' ? 'opacity-60' : ''}`}>
+                {pending.text}
+              </div>
+              <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
+                {pending.status === 'sending' ? 'You • Sending…' : 'You • Failed'}
+                {pending.status === 'failed' && (
+                  <button
+                    type="button"
+                    onClick={() => retryPending(pending.id)}
+                    className="ml-2 text-red-600 underline cursor-pointer bg-transparent border-none p-0 text-[9px] font-black uppercase"
+                  >
+                    Retry
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
       </div>
+
+      {loadError && (
+        <div className="px-4 py-2 bg-red-50 border-t border-red-100 text-[11px] font-bold text-red-700">
+          {loadError}
+        </div>
+      )}
+      {sendError && (
+        <div className="px-4 py-2 bg-red-50 border-t border-red-100 text-[11px] font-bold text-red-700">
+          {sendError}
+        </div>
+      )}
 
       {/* Quick Replies Carousel */}
       {suggestedReplies.length > 0 && (
@@ -676,20 +838,16 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+          maxLength={MAX_CHAT_MESSAGE_LENGTH}
           placeholder="Type a message..."
-          disabled={isSending}
           className="flex-1 bg-slate-100 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand"
         />
         <button
           onClick={handleSend}
-          disabled={!input.trim() || isSending}
+          disabled={!input.trim()}
           className="p-3 bg-slate-900 text-white rounded-xl disabled:opacity-50 transition-all hover:bg-black"
         >
-          {isSending ? (
-            <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-          ) : (
-            <Send size={20} />
-          )}
+          <Send size={20} />
         </button>
       </div>
 

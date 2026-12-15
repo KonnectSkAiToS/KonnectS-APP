@@ -66,7 +66,14 @@ function AppContent() {
 
   // Guests browse freely; opening a chat is an action and needs an account.
   const openChat = (id: string, name: string) => {
+    if (id && user?.uid && id === user.uid) return; // no self-chat
     if (requireAccount()) setChattingWith({ id, name });
+  };
+  // Inbox + community must be reachable for every role (Driver, Cleaner,
+  // Seller, Buyer): ChatView with no recipient opens the inbox list, from
+  // which direct conversations, people directory and community rooms open.
+  const openInbox = () => {
+    if (requireAccount()) setChattingWith({ id: null, name: "Inbox" });
   };
   const [previewOnboarding, setPreviewOnboarding] = useState(
     () => new URLSearchParams(window.location.search).get("onboarding") === "1",
@@ -156,7 +163,7 @@ function AppContent() {
   };
 
   const [chattingWith, setChattingWith] = useState<{
-    id: string;
+    id: string | null;
     name: string;
   } | null>(null);
   const [toastNotification, setToastNotification] =
@@ -511,7 +518,7 @@ function AppContent() {
           />
         );
       case "marketplace":
-        return <MarketplaceView />;
+        return <MarketplaceView onChat={openChat} />;
       case "services":
         if (profile?.isWorkerMode) {
           return (
@@ -599,6 +606,15 @@ function AppContent() {
       </AnimatePresence>
 
       <Navigation activeTab={activeTab} setActiveTab={setActiveTab} />
+      {user && !isGuest && !chattingWith && (
+        <button
+          type="button"
+          onClick={openInbox}
+          className="fixed bottom-24 right-4 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer"
+        >
+          Inbox
+        </button>
+      )}
       <GeminiAssistant />
       <GlobalVoiceCommand />
       <DeveloperHUD />

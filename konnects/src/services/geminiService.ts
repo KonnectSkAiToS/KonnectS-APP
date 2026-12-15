@@ -30,11 +30,17 @@ export async function getQuickReplies(lastMessage: string): Promise<string[]> {
     const response = await fetch('/api/gemini/quick-reply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lastMessage })
+      body: JSON.stringify({ lastMessage: String(lastMessage ?? '').slice(0, 1000) })
     });
     if (!response.ok) throw new Error('Failed to get quick replies');
     const data = await response.json();
-    return data.replies || [];
+    // Never trust the shape: a non-array (or non-string entries) would crash
+    // the quick-reply carousel render. Keep at most 3 short suggestions.
+    if (!Array.isArray(data?.replies)) return [];
+    return data.replies
+      .filter((r: unknown): r is string => typeof r === 'string' && r.trim().length > 0)
+      .map((r: string) => r.trim().slice(0, 120))
+      .slice(0, 3);
   } catch (error) {
     console.warn("Quick replies failed:", error);
     return ["Sounds good!", "Sure thing.", "I will check."];
