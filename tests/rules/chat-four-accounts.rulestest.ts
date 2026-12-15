@@ -8,7 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, Timestamp, where,
+  serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 
 // Four clearly-labelled TEST accounts, emulator only (project demo-konnects).
@@ -88,6 +88,7 @@ function directMessage(from: Role, to: Role, text: string) {
     participants: [ACCOUNTS[from].uid, ACCOUNTS[to].uid],
     text,
     timestamp: serverTimestamp(),
+    readBy: [ACCOUNTS[from].uid],
   });
 }
 
@@ -266,6 +267,7 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
       senderId: ACCOUNTS.buyer.uid, recipientId: ACCOUNTS.seller.uid,
       participants: [ACCOUNTS.buyer.uid, ACCOUNTS.seller.uid],
       text: 'sent once', timestamp: serverTimestamp(),
+      readBy: [ACCOUNTS.buyer.uid],
     };
     await assertSucceeds(setDoc(ref(), data));
     // A blind retry is an update and must fail; the client therefore checks
@@ -354,4 +356,95 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
     await directMessage('buyer', 'seller', 'realtime hello');
     await expect(received).resolves.toContain('realtime hello');
   });
+
+  it('Phase 2 unread increments, clears on read, and read tick transitions', async () => {
+    await seedFourAccounts();
+    await directMessage('seller', 'buyer', 'unread one');
+    await directMessage('seller', 'buyer', 'unread two');
+    await directMessage('driver', 'buyer', 'unread from driver');
+
+    const unreadFor = async (role: Role) => {
+      const snap = await getDocs(query(
+        collection(as(role), 'chats'),
+        where('recipientId', '==', ACCOUNTS[role].uid),
+        orderBy('timestamp', 'desc'),
+        limit(200),
+      ));
+      return snap.docs.filter((d) => !(d.data().readBy || []).includes(ACCOUNTS[role].uid));
+    };
+    expect((await unreadFor('buyer')).length).toBe(3);
+    expect((await unreadFor('seller')).length).toBe(0);
+
+    // Buyer opens the seller thread and marks both seller messages read
+    // (status-only update: readBy + readAt, exactly as ChatView does).
+    const sellerMsgs = (await unreadFor('buyer')).filter((d) => d.data().senderId === ACCOUNTS.seller.uid);
+    expect(sellerMsgs.length).toBe(2);
+    for (const d of sellerMsgs) {
+      await assertSucceeds(updateDoc(doc(as('buyer'), 'chats', d.id), {
+        readBy: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid],
+        readAt: serverTimestamp(),
+      }));
+    }
+    // Unread clears for that room; driver's message is still unread.
+    const remaining = await unreadFor('buyer');
+    expect(remaining.length).toBe(1);
+    expect(remaining[0].data().senderId).toBe(ACCOUNTS.driver.uid);
+    // Sender now sees the read tick state on their message.
+    const seen = await getDoc(doc(as('seller'), 'chats', sellerMsgs[0].id));
+    expect(seen.data()?.readBy).toEqual(expect.arrayContaining([ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid]));
+    expect(seen.data()?.readAt).toBeTruthy();
+  });
+
+  it('Phase 2 read receipts cannot be forged or used to edit a message', async () => {
+    await seedFourAccounts();
+    await directMessage('seller', 'buyer', 'receipt guard');
+    const snap = await getDocs(query(
+      collection(as('buyer'), 'chats'),
+      where('recipientId', '==', ACCOUNTS.buyer.uid),
+    ));
+    const id = snap.docs[0].id;
+    const read = { readBy: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid], readAt: serverTimestamp() };
+    // Third party cannot mark it read
+    await assertFails(updateDoc(doc(as('driver'), 'chats', id), read));
+    await assertFails(updateDoc(doc(as('cleaner'), 'chats', id), read));
+    // Sender cannot mark their own message read for the recipient
+    await assertFails(updateDoc(doc(as('seller'), 'chats', id), read));
+    // Recipient cannot forge a read by someone else / add a third reader
+    await assertFails(updateDoc(doc(as('buyer'), 'chats', id), {
+      readBy: [ACCOUNTS.seller.uid, ACCOUNTS.driver.uid], readAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(as('buyer'), 'chats', id), {
+      readBy: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid, ACCOUNTS.driver.uid], readAt: serverTimestamp(),
+    }));
+    // Recipient cannot edit text/participants through the status path
+    await assertFails(updateDoc(doc(as('buyer'), 'chats', id), { ...read, text: 'edited' }));
+    await assertFails(updateDoc(doc(as('buyer'), 'chats', id), {
+      ...read, participants: [ACCOUNTS.buyer.uid, ACCOUNTS.driver.uid],
+    }));
+    // A new message cannot be created already read by the recipient
+    await assertFails(setDoc(doc(as('seller'), 'chats', 'pre-read-1'), {
+      roomId: roomIdFor('seller', 'buyer'),
+      senderId: ACCOUNTS.seller.uid, recipientId: ACCOUNTS.buyer.uid,
+      participants: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid],
+      text: 'already read, honest', timestamp: serverTimestamp(),
+      readBy: [ACCOUNTS.seller.uid, ACCOUNTS.buyer.uid],
+    }));
+    // The honest recipient mark still works after all that
+    await assertSucceeds(updateDoc(doc(as('buyer'), 'chats', id), read));
+  });
+
+  it('Phase 2 legacy message without readBy can be marked read', async () => {
+    await seedFourAccounts();
+    await seed((db) => setDoc(doc(db, 'chats', 'legacy-1'), {
+      roomId: roomIdFor('cleaner', 'buyer'),
+      senderId: ACCOUNTS.cleaner.uid, recipientId: ACCOUNTS.buyer.uid,
+      participants: [ACCOUNTS.cleaner.uid, ACCOUNTS.buyer.uid],
+      text: 'sent before Phase 2', timestamp: Timestamp.now(),
+    }));
+    await assertSucceeds(updateDoc(doc(as('buyer'), 'chats', 'legacy-1'), {
+      readBy: [ACCOUNTS.cleaner.uid, ACCOUNTS.buyer.uid],
+      readAt: serverTimestamp(),
+    }));
+  });
 });
+

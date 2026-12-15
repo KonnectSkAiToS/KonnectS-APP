@@ -171,4 +171,10 @@ export interface ChatMessage {
   participants: string[];
   text: string;
   timestamp: any;
+  // Phase 2 read receipts: sender is in readBy from creation; the recipient
+  // (and only the recipient) may add themselves + readAt via a status-only
+  // update enforced in firestore.rules. Legacy messages may have neither
+  // field and count as unread for the recipient until marked.
+  readBy?: string[];
+  readAt?: any;
 }

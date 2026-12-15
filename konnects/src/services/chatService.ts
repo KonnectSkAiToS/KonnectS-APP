@@ -20,6 +20,49 @@ export const CONTACT_POLICY_MESSAGE =
 /** Firestore rules cap chat text at 1000 chars; enforce the same in the UI. */
 export const MAX_CHAT_MESSAGE_LENGTH = 1000;
 
+/** True when `uid` received this message and has not marked it read yet. */
+export function isUnreadFor(
+  message: { recipientId?: string; readBy?: string[] },
+  uid: string,
+): boolean {
+  return message.recipientId === uid && !(message.readBy || []).includes(uid);
+}
+
+/** True when the recipient has read a message sent by `senderId`. */
+export function isReadByRecipient(
+  message: { senderId?: string; recipientId?: string; readBy?: string[] },
+): boolean {
+  return Boolean(message.recipientId && (message.readBy || []).includes(message.recipientId));
+}
+
+/**
+ * Role label from a public_profiles doc. KonnectS has no role enum:
+ * Driver = workerType cab_owner, Cleaner = cleaner, Seller = other worker,
+ * Buyer = non-worker. Returns '' when the profile gives no signal.
+ */
+export function chatRoleLabel(profile: any): string {
+  if (!profile) return '';
+  switch (profile.workerType) {
+    case 'cab_owner':
+    case 'driver':
+      return 'Driver';
+    case 'cleaner':
+      return 'Cleaner';
+    case 'seller':
+    case 'other':
+      return 'Seller';
+    default:
+      if (profile.isWorker === true) return 'Worker';
+      if (profile.isWorker === false) return 'Buyer';
+      return '';
+  }
+}
+
+/** Real display name from public_profiles; never a UID fragment. */
+export function chatDisplayName(profile: any): string {
+  return profile?.fullName || profile?.username || 'KonnectS member';
+}
+
 export const AI_BLOCKED_MESSAGE =
   '[Message blocked for safety. Please avoid sharing personal details.]';
 
@@ -92,7 +135,10 @@ export async function sendMessageSafely(
       recipientId,
       participants: [senderId, recipientId],
       text: filteredText,
-      timestamp: serverTimestamp()
+      timestamp: serverTimestamp(),
+      // Sender has obviously read their own message; the recipient adds
+      // themselves when they open the thread (status-only rules update).
+      readBy: [senderId]
     };
 
     // A client-generated ID makes the optimistic bubble and the Firestore

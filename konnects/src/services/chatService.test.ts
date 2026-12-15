@@ -23,8 +23,12 @@ vi.mock('./geminiService', () => ({
 }));
 
 import {
+  chatDisplayName,
+  chatRoleLabel,
   CONTACT_POLICY_MESSAGE,
   containsContactDetails,
+  isReadByRecipient,
+  isUnreadFor,
   MAX_CHAT_MESSAGE_LENGTH,
   sendMessageSafely,
 } from './chatService';
@@ -65,6 +69,7 @@ describe('sendMessageSafely', () => {
       recipientId: 'test-seller',
       participants: ['test-buyer', 'test-seller'],
       text: 'Is this available?',
+      readBy: ['test-buyer'],
     });
   });
 
@@ -113,5 +118,31 @@ describe('sendMessageSafely', () => {
     await expect(
       sendMessageSafely('test-buyer', 'test-cleaner', 'hello', 'msg-7'),
     ).resolves.toBe(false);
+  });
+});
+
+describe('Phase 2 unread / read ticks / names / roles', () => {
+  it('unread only for the recipient until they are in readBy', () => {
+    const msg = { senderId: 'test-seller', recipientId: 'test-buyer', readBy: ['test-seller'] };
+    expect(isUnreadFor(msg, 'test-buyer')).toBe(true);
+    expect(isUnreadFor(msg, 'test-seller')).toBe(false);
+    expect(isUnreadFor(msg, 'test-driver')).toBe(false);
+    expect(isReadByRecipient(msg)).toBe(false);
+    const read = { ...msg, readBy: ['test-seller', 'test-buyer'] };
+    expect(isUnreadFor(read, 'test-buyer')).toBe(false);
+    expect(isReadByRecipient(read)).toBe(true);
+    // Legacy message with no readBy counts as unread for the recipient.
+    expect(isUnreadFor({ recipientId: 'test-cleaner' }, 'test-cleaner')).toBe(true);
+  });
+
+  it('role labels for Driver, Cleaner, Seller, Buyer; name never a UID', () => {
+    expect(chatRoleLabel({ workerType: 'cab_owner', isWorker: true })).toBe('Driver');
+    expect(chatRoleLabel({ workerType: 'cleaner', isWorker: true })).toBe('Cleaner');
+    expect(chatRoleLabel({ workerType: 'other', isWorker: true })).toBe('Seller');
+    expect(chatRoleLabel({ isWorker: false })).toBe('Buyer');
+    expect(chatRoleLabel(undefined)).toBe('');
+    expect(chatDisplayName({ fullName: 'Test Driver', username: 'test-driver' })).toBe('Test Driver');
+    expect(chatDisplayName({ username: 'test-buyer' })).toBe('test-buyer');
+    expect(chatDisplayName(undefined)).toBe('KonnectS member');
   });
 });

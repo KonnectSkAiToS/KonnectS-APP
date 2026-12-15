@@ -45,4 +45,16 @@ Sign in as each test account (`test-driver@example.com`,
 `test-buyer@example.com`) and check every pair above, community chat,
 AI quick replies, phone/email blocking, a >50-message thread
 (latest + Load older), failed-send Retry with no duplicates, and
-emoji/long messages (1000-char cap).
+emoji/long messages (1000-char cap), unread badges (inbox row, Inbox
+header and floating Inbox button) clearing when a thread is opened,
+Sent/Read ticks on your own messages, and real names + role labels
+(Driver/Cleaner/Seller/Buyer) in the inbox and thread header.
+
+Phase 2 model: each direct message carries `readBy` (sender only at
+create); the recipient marks read with a status-only update
+(`readBy` + `readAt`) that firestore.rules restricts to exactly the two
+participants — text/participants cannot be edited that way, and nobody
+can forge a read for someone else. Unread counts are derived from
+`readBy` over the latest 200 messages addressed to you, so there is no
+separate conversation document to diverge from the messages. Legacy
+messages without `readBy` count as unread until the thread is opened.

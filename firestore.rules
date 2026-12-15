@@ -349,6 +349,7 @@ service cloud.firestore {
         // role: no worker/mode gate here, only a real account + a message
         // addressed exactly to the other participant in their shared room.
         return data.keys().hasAll(['senderId', 'recipientId', 'text', 'timestamp', 'roomId', 'participants']) &&
+               data.keys().hasOnly(['senderId', 'recipientId', 'text', 'timestamp', 'roomId', 'participants', 'readBy']) &&
                data.senderId == request.auth.uid &&
                data.recipientId is string && data.recipientId != request.auth.uid &&
                data.text is string && data.text.size() > 0 && data.text.size() <= 1000 &&
@@ -357,7 +358,11 @@ service cloud.firestore {
                data.senderId in data.participants && data.recipientId in data.participants &&
                data.roomId is string &&
                (data.roomId == data.senderId + '_' + data.recipientId ||
-                data.roomId == data.recipientId + '_' + data.senderId);
+                data.roomId == data.recipientId + '_' + data.senderId) &&
+               // Read receipts (Phase 2): a new message is read only by its
+               // sender. Legacy clients may omit readBy entirely; nobody may
+               // create a message already "read" by the recipient.
+               (!('readBy' in data) || data.readBy == [data.senderId]);
       }
 
       allow read: if isSignedIn() && (
@@ -366,6 +371,20 @@ service cloud.firestore {
         resource.data.recipientId == request.auth.uid
       );
       allow create: if isRealUser() && notBlocked() && isValidMessage(incoming()) && incoming().timestamp == request.time;
+      // Status-only read receipt: the recipient (never the sender, never a
+      // third party) may add exactly themselves to readBy and stamp readAt.
+      // changed().hasOnly means text/participants/room/timestamp cannot be
+      // edited through this path, and readBy must end up exactly the two
+      // participants, so nobody can forge a read for someone else.
+      allow update: if isRealUser() &&
+                    existing().recipientId == request.auth.uid &&
+                    existing().senderId != request.auth.uid &&
+                    changed().hasOnly(['readBy', 'readAt']) &&
+                    incoming().readBy is list && incoming().readBy.size() == 2 &&
+                    existing().senderId in incoming().readBy &&
+                    existing().recipientId in incoming().readBy &&
+                    incoming().readAt == request.time;
+      allow delete: if false;
     }
 
     // ---------- 4. Bookings ----------

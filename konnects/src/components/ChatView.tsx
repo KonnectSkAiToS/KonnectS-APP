@@ -4,11 +4,11 @@
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getDocs, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getDocs, setDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, isReadByRecipient, chatRoleLabel, chatDisplayName } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -32,6 +32,12 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversations, setConversations] = useState<any[]>([]);
   const [people, setPeople] = useState<any[]>([]);
+  // Phase 2: real names/avatars/roles from public_profiles, keyed by uid,
+  // and real unread counts derived from per-message readBy (no separate
+  // conversation doc to diverge from the messages themselves).
+  const [profilesById, setProfilesById] = useState<Record<string, any>>({});
+  const [unreadByRoom, setUnreadByRoom] = useState<Record<string, number>>({});
+  const markReadAttemptedRef = useRef<Set<string>>(new Set());
   const [view, setView] = useState<'list' | 'thread'>(recipientId ? 'thread' : 'list');
   const [activeRecipient, setActiveRecipient] = useState<any | null>(recipientId ? {id: recipientId, name: recipientName, isCommunity: false} : null);
   const [input, setInput] = useState('');
@@ -71,14 +77,17 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   // Dispute Triage state triggers
   const [showDisputeModal, setShowDisputeModal] = useState(false);
   const [isDisputing, setIsDisputing] = useState(false);
+  // No hard-coded demo dispute: the form starts empty and the user writes
+  // their own issue/statement. No transaction is linked from chat yet, so
+  // none is invented here.
   const [selectedDisputeTx, setSelectedDisputeTx] = useState({
-    id: 'TX-89021',
-    serviceType: 'Main Drainage Pipe Unclog & Sealing',
-    amount: 145.00,
-    date: '2026-06-08'
+    id: '',
+    serviceType: '',
+    amount: 0,
+    date: ''
   });
-  const [disputeIssue, setDisputeIssue] = useState('Property Leakage & Quality of Repair Completed');
-  const [claimantMessage, setClaimantMessage] = useState('The drainage sealant failed 2 hours after the provider checked out of Hoxton Court. Water flooded the lower hall. I request partial refund for cleanup.');
+  const [disputeIssue, setDisputeIssue] = useState('');
+  const [claimantMessage, setClaimantMessage] = useState('');
   const [disputeResult, setDisputeResult] = useState<any>(null);
   const [disputeError, setDisputeError] = useState<string | null>(null);
 
@@ -91,17 +100,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     timestamp: string;
     status: 'analyzing' | 'verified' | 'failed';
     metadata: string[];
-  }>>([
-    {
-      id: 'ev-1',
-      name: 'leakage_damage_hallway.png',
-      size: '4.8 MB',
-      type: 'photo',
-      timestamp: '2026-06-14 10:12:04 (UTC)',
-      status: 'verified',
-      metadata: ['📍 GPS matched: Shoreditch High St', '⏱️ Exif Date original validated', '🤖 Verification check: Authenticated']
-    }
-  ]);
+  }>>([]);
   const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
 
   // Toggle Speech summary output
@@ -139,6 +138,10 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   };
 
   const handleTriageDispute = async () => {
+    if (!disputeIssue.trim() || !claimantMessage.trim()) {
+      setDisputeError('Please write the issue title and your statement first — nothing is pre-filled for you.');
+      return;
+    }
     haptics.beacon();
     setIsDisputing(true);
     setDisputeResult(null);
@@ -220,12 +223,19 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
             verificationStatus: profile.verificationStatus || '',
             isPremiumWorker: Boolean(profile.isPremiumWorker),
             featured: Boolean(profile.featured),
+            ...((profile.avatarUrl || profile.photoURL) ? { avatarUrl: profile.avatarUrl || profile.photoURL } : {}),
             updatedAt: serverTimestamp(),
           }, { merge: true });
         }
         const snap = await getDocs(query(collection(db, 'public_profiles'), limit(100)));
         if (!cancelled) {
-          setPeople(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter((p: any) => p.id !== user.uid));
+          const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          setPeople(all.filter((p: any) => p.id !== user.uid));
+          setProfilesById(prev => {
+            const next = { ...prev };
+            all.forEach((p: any) => { next[p.id] = p; });
+            return next;
+          });
         }
       } catch (error) {
         console.warn('People directory fetch failed', error);
@@ -245,9 +255,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const msgs = snapshot.docs.map(doc => doc.data() as ChatMessage);
+      const msgs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ChatMessage));
       const rooms: Record<string, any> = {};
-      
+
       msgs.forEach(m => {
         if (!m.roomId || !Array.isArray(m.participants)) return;
         if (!rooms[m.roomId]) {
@@ -257,9 +267,10 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
             lastMessage: m.text,
             timestamp: m.timestamp,
             otherId,
-            unreadCount: 0 
+            unreadCount: 0
           };
         }
+        if (isUnreadFor(m, user.uid)) rooms[m.roomId].unreadCount += 1;
       });
 
       setLoadError(null);
@@ -271,6 +282,89 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
 
     return () => unsubscribe();
   }, [user?.uid]);
+
+  // Real unread counts: latest 200 messages addressed to me, counted by
+  // readBy. This stays correct even when I sent many recent messages
+  // (which would push incoming ones out of the inbox window above).
+  // Counts are exact within that 200-message window.
+  useEffect(() => {
+    if (!user?.uid) return;
+    const q = query(
+      collection(db, 'chats'),
+      where('recipientId', '==', user.uid),
+      orderBy('timestamp', 'desc'),
+      limit(200)
+    );
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const counts: Record<string, number> = {};
+      snapshot.docs.forEach(d => {
+        const m = d.data() as ChatMessage;
+        if (m.roomId && isUnreadFor(m, user.uid)) {
+          counts[m.roomId] = (counts[m.roomId] || 0) + 1;
+        }
+      });
+      setUnreadByRoom(counts);
+    }, (error) => {
+      console.warn('Unread count fetch failed', error);
+    });
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  const totalUnread = Object.values(unreadByRoom).reduce((sum, n) => sum + n, 0);
+  const profileFor = useCallback((uid?: string | null) => (uid ? profilesById[uid] : undefined), [profilesById]);
+
+  // Fetch public_profiles for conversation partners / the open thread who
+  // were not in the first 100 people, so inbox/thread show real names,
+  // avatars and role labels instead of UID fragments.
+  useEffect(() => {
+    if (!user?.uid) return;
+    const wanted = new Set<string>();
+    conversations.forEach((c: any) => { if (c.otherId && !profilesById[c.otherId]) wanted.add(c.otherId); });
+    if (activeRecipient?.id && !activeRecipient.isCommunity && !profilesById[activeRecipient.id]) {
+      wanted.add(activeRecipient.id);
+    }
+    if (wanted.size === 0) return;
+    let cancelled = false;
+    (async () => {
+      const fetched: Record<string, any> = {};
+      await Promise.all([...wanted].map(async (uid) => {
+        try {
+          const snap = await getDoc(doc(db, 'public_profiles', uid));
+          // Cache a miss too (empty object) so we do not refetch forever;
+          // display falls back to 'KonnectS member'.
+          fetched[uid] = snap.exists() ? { id: uid, ...snap.data() } : { id: uid };
+        } catch {
+          fetched[uid] = { id: uid };
+        }
+      }));
+      if (!cancelled) setProfilesById(prev => ({ ...prev, ...fetched }));
+    })();
+    return () => { cancelled = true; };
+  }, [user?.uid, conversations, activeRecipient?.id, activeRecipient?.isCommunity, profilesById]);
+
+  // Mark incoming messages read when the thread is open. Status-only
+  // update (readBy + readAt) enforced by firestore.rules; attempted IDs
+  // are remembered so a failure does not loop on every snapshot.
+  useEffect(() => {
+    if (!user?.uid || view !== 'thread' || !activeRecipient || activeRecipient.isCommunity) return;
+    const unread = messages.filter(m => isUnreadFor(m, user.uid) && m.id && !markReadAttemptedRef.current.has(m.id));
+    if (unread.length === 0) return;
+    unread.forEach(m => markReadAttemptedRef.current.add(m.id));
+    (async () => {
+      try {
+        const batch = writeBatch(db);
+        unread.forEach(m => {
+          batch.update(doc(db, 'chats', m.id), {
+            readBy: [m.senderId, user.uid],
+            readAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      } catch (error) {
+        console.warn('Marking chat as read failed', error);
+      }
+    })();
+  }, [user?.uid, view, activeRecipient?.id, activeRecipient?.isCommunity, messages]);
 
   const formatTime = useCallback((ts: any) => {
     if (!ts) return '';
@@ -499,7 +593,14 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       <div className="fixed inset-0 bg-bg z-[100] flex flex-col max-w-md md:max-w-2xl lg:max-w-3xl mx-auto shadow-2xl">
         <header className="p-6 bg-white border-b border-slate-100 flex items-center justify-between">
            <div>
-             <h1 className="text-2xl font-black text-slate-900">Inbox</h1>
+             <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
+               Inbox
+               {totalUnread > 0 && (
+                 <span className="px-2 py-0.5 bg-red-600 text-white text-[11px] font-black rounded-full" aria-label={`${totalUnread} unread messages`}>
+                   {totalUnread > 99 ? '99+' : totalUnread}
+                 </span>
+               )}
+             </h1>
              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Direct & Group Conversations</p>
            </div>
            <button onClick={onBack} className="p-3 bg-slate-50 rounded-2xl border-none cursor-pointer">
@@ -568,8 +669,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       onClick={() => selectConversation(person.id, person.fullName || person.username || 'Member')}
                       className="px-3 py-2 bg-white border border-slate-200 rounded-full text-[11px] font-bold text-slate-700 active:scale-95 transition-all cursor-pointer"
                     >
-                      {person.fullName || person.username || 'Member'}
-                      {person.workerType ? ` · ${person.workerType}` : person.isWorker ? ' · worker' : ''}
+                      {chatDisplayName(person)}
+                      {chatRoleLabel(person) ? ` · ${chatRoleLabel(person)}` : ''}
                     </button>
                   ))}
                 </div>
@@ -583,38 +684,54 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               <p className="text-xs font-black text-slate-400 uppercase tracking-widest">No conversations yet</p>
             </div>
           ) : (
-            conversations.map((conv, i) => (
+            conversations.map((conv, i) => {
+              const otherProfile = profileFor(conv.otherId);
+              const otherName = chatDisplayName(otherProfile);
+              const otherRole = chatRoleLabel(otherProfile);
+              const unread = unreadByRoom[conv.roomId] ?? conv.unreadCount ?? 0;
+              return (
               <motion.button
                 key={conv.roomId}
                 initial={{ opacity: 0, x: -10 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.05 }}
-                onClick={() => selectConversation(conv.otherId, 'User')}
+                onClick={() => selectConversation(conv.otherId, otherName)}
                 className={`w-full p-5 rounded-[40px] border text-left transition-all active:scale-[0.98] flex items-center space-x-4 cursor-pointer ${
                   activeRecipient?.id === conv.otherId 
                    ? 'bg-slate-900 border-slate-900 shadow-xl shadow-slate-200' 
                    : 'bg-white border-slate-100 shadow-sm'
                 }`}
               >
-                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
-                   <User size={24} className={activeRecipient?.id === conv.otherId ? 'text-white' : 'text-slate-300'} />
+                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner overflow-hidden shrink-0 ${activeRecipient?.id === conv.otherId ? 'bg-white/10' : 'bg-slate-50'}`}>
+                   {otherProfile?.avatarUrl ? (
+                     <img src={otherProfile.avatarUrl} alt="" className="w-full h-full object-cover" />
+                   ) : (
+                     <span className={`text-lg font-black ${activeRecipient?.id === conv.otherId ? 'text-white' : 'text-slate-400'}`}>
+                       {otherName.charAt(0).toUpperCase()}
+                     </span>
+                   )}
                 </div>
                 <div className="flex-1 min-w-0">
                    <div className="flex justify-between items-center mb-1">
                      <h4 className={`font-black text-sm ${activeRecipient?.id === conv.otherId ? 'text-white' : 'text-slate-900'}`}>
-                       {conv.otherId.slice(0, 8)}...
+                       {otherName}{otherRole ? <span className="font-bold text-slate-400"> · {otherRole}</span> : null}
                      </h4>
                      <span className={`text-[9px] font-bold ${activeRecipient?.id === conv.otherId ? 'text-white/60' : 'text-slate-400'}`}>
                        {formatTime(conv.timestamp)}
                      </span>
                    </div>
-                   <p className={`text-xs line-clamp-1 ${activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
+                   <p className={`text-xs line-clamp-1 ${unread > 0 ? 'font-black text-slate-900' : activeRecipient?.id === conv.otherId ? 'text-white/70' : 'text-slate-500 font-medium'}`}>
                      {conv.lastMessage}
                    </p>
                 </div>
-
+                {unread > 0 && (
+                  <span className="px-2 py-0.5 bg-red-600 text-white text-[11px] font-black rounded-full shrink-0" aria-label={`${unread} unread`}>
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
               </motion.button>
-            ))
+              );
+            })
             )}
             </>
           )}
@@ -631,16 +748,25 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
           <ArrowLeft size={20} />
         </button>
         <div className="flex-1 flex items-center space-x-3">
-          <div className="w-10 h-10 bg-slate-50 rounded-full flex items-center justify-center text-xl">
+          <div className="w-10 h-10 bg-slate-50 rounded-full flex items-center justify-center text-xl overflow-hidden shrink-0">
             {activeRecipient?.isCommunity ? (
               <span>{COMMUNITY_ROOMS.find(r => r.id === activeRecipient.id)?.icon || '🏫'}</span>
+            ) : profileFor(activeRecipient?.id)?.avatarUrl ? (
+              <img src={profileFor(activeRecipient?.id).avatarUrl} alt="" className="w-full h-full object-cover" />
             ) : (
-              <User size={20} className="text-slate-400" />
+              <span className="text-sm font-black text-slate-400">
+                {(profileFor(activeRecipient?.id) ? chatDisplayName(profileFor(activeRecipient?.id)) : (activeRecipient?.name || recipientName || 'K')).charAt(0).toUpperCase()}
+              </span>
             )}
           </div>
           <div className="text-left">
             <h4 className="font-extrabold text-sm text-slate-900 leading-tight">
-              {activeRecipient?.name || recipientName}
+              {activeRecipient?.isCommunity
+                ? (activeRecipient?.name || recipientName)
+                : (profileFor(activeRecipient?.id)?.fullName || profileFor(activeRecipient?.id)?.username || activeRecipient?.name || recipientName)}
+              {!activeRecipient?.isCommunity && chatRoleLabel(profileFor(activeRecipient?.id)) ? (
+                <span className="font-bold text-slate-400"> · {chatRoleLabel(profileFor(activeRecipient?.id))}</span>
+              ) : null}
             </h4>
             <div className="flex items-center space-x-1 mt-0.5">
               {activeRecipient?.isCommunity ? (
@@ -762,7 +888,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                   {msg.text}
                 </div>
                 <span className="text-[9px] font-bold text-slate-400 mt-1 uppercase tracking-tighter">
-                  {isMe ? 'You' : (activeRecipient?.name || recipientName)} • {formatTime(msg.timestamp)}
+                  {isMe
+                    ? `You • ${formatTime(msg.timestamp)} • ${isReadByRecipient(msg) ? 'Read ✓✓' : 'Sent ✓'}`
+                    : `${profileFor(activeRecipient?.id)?.fullName || profileFor(activeRecipient?.id)?.username || activeRecipient?.name || recipientName} • ${formatTime(msg.timestamp)}`}
                 </span>
               </motion.div>
             );
@@ -970,19 +1098,25 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
               <div className="flex-1 overflow-y-auto p-6 space-y-4 no-scrollbar text-left text-xs">
                 {/* Transaction Card */}
                 <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100/80 space-y-2">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Disputed Transaction</span>
-                      <h4 className="text-xs font-black text-slate-800">{selectedDisputeTx.serviceType}</h4>
-                    </div>
-                    <span className="text-xs font-mono font-black text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-xl shadow-sm">
-                      £{selectedDisputeTx.amount.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[9px] text-slate-400 font-bold uppercase tracking-wider pt-2 border-t border-slate-200/60 font-mono">
-                    <span>ID: {selectedDisputeTx.id}</span>
-                    <span>Date: {selectedDisputeTx.date}</span>
-                  </div>
+                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">Disputed Transaction</span>
+                  {selectedDisputeTx.id ? (
+                    <>
+                      <div className="flex justify-between items-start">
+                        <h4 className="text-xs font-black text-slate-800">{selectedDisputeTx.serviceType}</h4>
+                        <span className="text-xs font-mono font-black text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-xl shadow-sm">
+                          £{selectedDisputeTx.amount.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[9px] text-slate-400 font-bold uppercase tracking-wider pt-2 border-t border-slate-200/60 font-mono">
+                        <span>ID: {selectedDisputeTx.id}</span>
+                        <span>Date: {selectedDisputeTx.date}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[10px] text-slate-500 font-semibold">
+                      No transaction is linked from this chat. Describe what happened below — support can match it to your booking.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-3.5">
@@ -991,10 +1125,10 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                     <label className="block text-[8.5px] font-black uppercase text-slate-400 tracking-wider mb-1.5">Select Primary Violation</label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { label: 'Property Damage', issue: 'Property Leakage & Quality of Repair Completed', msg: 'The pipe sealant failed quickly causing water logging in lower hall. Request refund to cover clean up cost.' },
-                        { label: 'Incomplete Work', issue: 'Unfinished Service Contractor Milestones', msg: 'The practitioner walked off-site before connecting secondary pipes. I must hire someone else.' },
-                        { label: 'Severe Tardiness', issue: 'Late Arrival Breach', msg: 'Arrived 2.5 hours late. Disrupted my schedule. Want 30% discount refund.' },
-                        { label: 'Practitioner No-Show', issue: 'Total Absence Failure', msg: 'No-show. Contractor never arrived at the site. Requesting full 100% money back split.' }
+                        { label: 'Property Damage', issue: 'Property damage' },
+                        { label: 'Incomplete Work', issue: 'Incomplete work' },
+                        { label: 'Severe Tardiness', issue: 'Severe tardiness' },
+                        { label: 'Practitioner No-Show', issue: 'Practitioner no-show' }
                       ].map((item) => (
                         <button
                           key={item.label}
@@ -1002,7 +1136,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                           onClick={() => {
                             haptics.light();
                             setDisputeIssue(item.issue);
-                            setClaimantMessage(item.msg);
+                            // Statement stays the user's own words; never
+                            // pre-fill an invented claim for them.
                           }}
                           className={`p-2.5 rounded-xl text-[10px] font-semibold text-center border transition-all cursor-pointer truncate ${
                             disputeIssue === item.issue
