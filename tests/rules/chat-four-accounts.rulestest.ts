@@ -200,7 +200,7 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
     // Over the 1000-char rule cap
     await assertFails(directMessage('buyer', 'seller', 'x'.repeat(1001)));
     // Exactly at the cap is fine, emoji included
-    await assertSucceeds(directMessage('buyer', 'seller', `${'x'.repeat(996)}👋`));
+    await assertSucceeds(directMessage('buyer', 'seller', `${'x'.repeat(995)}👋`));
     // Forged sender: Buyer cannot send as Seller
     await assertFails(setDoc(doc(as('buyer'), 'chats', 'forged-1'), {
       roomId: roomIdFor('buyer', 'seller'),

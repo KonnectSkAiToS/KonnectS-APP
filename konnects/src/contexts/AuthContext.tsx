@@ -612,10 +612,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const verifier = new RecaptchaVerifier(auth, slot, { size: 'invisible' });
     recaptchaRef.current = verifier;
     try {
-      // Render + run the invisible check first so a token exists before the SMS
-      // request; without this Firebase fails with auth/missing-client-identifier.
+      // Render the invisible check first. Do NOT call verify() here:
+      // signInWithPhoneNumber runs it internally, and a second verify on the
+      // same widget returns no token (auth/missing-client-identifier).
       await verifier.render();
-      await verifier.verify();
       const current = auth.currentUser;
       // Guests (anonymous) sign in fresh so profile creation + onboarding run;
       // signed-in users without a number link it to their account.
