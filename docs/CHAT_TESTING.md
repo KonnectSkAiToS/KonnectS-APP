@@ -13,6 +13,17 @@ Driver = worker, `workerType: cab_owner`; Cleaner = worker,
 (listing needs worker mode); Buyer = user mode. Chat itself has no
 role/mode gate — only a real (non-anonymous) account.
 
+Mode matrix (one account is both user and worker; `isWorkerMode` is only
+the current hat): **Worker↔Worker, User↔User, Worker↔User and
+User↔Worker must all chat both ways**, direct and community, with
+unread/Seen working and nobody needing to switch mode to talk. The
+people directory lists worker-mode and user-mode people alike, and a
+failed profile mirror must never block the directory. The rules test
+covers this with explicit worker-mode and user-mode accounts (including
+a worker currently in user mode); the seed script also creates
+**Test User Two** so User↔User can be checked manually (Driver↔Cleaner
+covers Worker↔Worker).
+
 ## Automated tests (CI, emulator only — no production accounts)
 
 ```bash
@@ -42,7 +53,9 @@ cd konnects && VITE_USE_FIREBASE_EMULATORS=true npm run dev
 
 Sign in as each test account (`test-driver@example.com`,
 `test-cleaner@example.com`, `test-seller@example.com`,
-`test-buyer@example.com`) and check every pair above, community chat,
+`test-buyer@example.com`, `test-user-two@example.com`) and check every
+pair above plus Worker↔Worker (Driver↔Cleaner) and User↔User
+(Buyer↔User Two) without switching mode, community chat,
 AI quick replies, phone/email blocking, a >50-message thread
 (latest + Load older), failed-send Retry with no duplicates, and
 emoji/long messages (1000-char cap), WhatsApp-style green unread badges

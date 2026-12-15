@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
- * Seed the four KonnectS chat TEST accounts into the LOCAL Firebase
- * emulators only: Test Driver, Test Cleaner, Test Seller, Test Buyer.
+ * Seed the KonnectS chat TEST accounts into the LOCAL Firebase
+ * emulators only: Test Driver, Test Cleaner, Test Seller, Test Buyer,
+ * plus Test User Two so User-User chat can be checked manually too
+ * (Driver/Cleaner already cover Worker-Worker). One account is both
+ * user and worker; mode must never gate chat.
  *
  * Safety:
  * - Refuses to run unless CHAT_TEST_EMULATOR=1 is set.
@@ -44,6 +47,8 @@ const ACCOUNTS = [
   { label: 'Test Seller', username: 'test-seller', email: 'test-seller@example.com',
     profile: { isWorker: true, isWorkerMode: true, workerType: 'other', onboardingRole: 'service_provider' } },
   { label: 'Test Buyer', username: 'test-buyer', email: 'test-buyer@example.com',
+    profile: { isWorker: false, isWorkerMode: false, onboardingRole: 'community_member' } },
+  { label: 'Test User Two', username: 'test-user-two', email: 'test-user-two@example.com',
     profile: { isWorker: false, isWorkerMode: false, onboardingRole: 'community_member' } },
 ];
 
@@ -96,6 +101,7 @@ for (const account of ACCOUNTS) {
     username: account.username,
     fullName: account.label,
     isWorker: Boolean(account.profile.isWorker),
+    isWorkerMode: Boolean(account.profile.isWorkerMode),
     ...(account.profile.workerType ? { workerType: account.profile.workerType } : {}),
     rating: 0,
     reviewCount: 0,
@@ -107,5 +113,5 @@ for (const account of ACCOUNTS) {
   console.log(`${account.label}: ${account.email} uid=${uid}`);
   await signOut(auth);
 }
-console.log('Done. All four accounts exist only in the local emulator (demo-konnects).');
+console.log('Done. All test accounts exist only in the local emulator (demo-konnects).');
 process.exit(0);

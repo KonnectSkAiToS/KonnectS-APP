@@ -448,3 +448,178 @@ describe('four test accounts: Driver, Cleaner, Seller, Buyer', () => {
   });
 });
 
+
+// Mode matrix (Kamal, 2026-12-15): "Worker - Worker - user - user can chat".
+// One KonnectS account is both user and worker; isWorkerMode is only the
+// current hat. Chat must work in ALL mode combinations, both ways, with no
+// mode gate on starting/reading/sending/marking-read, direct or community.
+//   workerA/workerB: worker mode on
+//   userA:           pure user (never a worker, mode off)
+//   userB:           a worker currently in user mode (isWorker stays true
+//                    after toggling, exactly as toggleWorkerMode leaves it)
+const MODE_ACCOUNTS = {
+  workerA: {
+    uid: 'test-worker-a', label: 'Test Worker A',
+    profile: { isWorker: true, isWorkerMode: true, workerType: 'cleaner' },
+  },
+  workerB: {
+    uid: 'test-worker-b', label: 'Test Worker B',
+    profile: { isWorker: true, isWorkerMode: true, workerType: 'cab_owner' },
+  },
+  userA: {
+    uid: 'test-user-a', label: 'Test User A',
+    profile: { isWorker: false, isWorkerMode: false },
+  },
+  userB: {
+    uid: 'test-user-b', label: 'Test User B',
+    profile: { isWorker: true, isWorkerMode: false, workerType: 'cleaner' },
+  },
+} as const;
+type ModeRole = keyof typeof MODE_ACCOUNTS;
+
+const asMode = (role: ModeRole) =>
+  env.authenticatedContext(MODE_ACCOUNTS[role].uid, { email: `${MODE_ACCOUNTS[role].uid}@example.com` }).firestore();
+
+async function seedModeAccounts() {
+  await seed(async (db) => {
+    for (const a of Object.values(MODE_ACCOUNTS)) {
+      await setDoc(doc(db, 'users', a.uid), {
+        uid: a.uid,
+        email: `${a.uid}@example.com`,
+        username: a.uid,
+        fullName: a.label,
+        createdAt: Timestamp.now(),
+        rewardsPoints: 0,
+        ...a.profile,
+      });
+    }
+  });
+}
+
+async function modeMessage(from: ModeRole, to: ModeRole, text: string) {
+  seq += 1;
+  const id = `test-mode-msg-${seq}`;
+  const roomId = [MODE_ACCOUNTS[from].uid, MODE_ACCOUNTS[to].uid].sort().join('_');
+  await assertSucceeds(setDoc(doc(asMode(from), 'chats', id), {
+    roomId,
+    senderId: MODE_ACCOUNTS[from].uid,
+    recipientId: MODE_ACCOUNTS[to].uid,
+    participants: [MODE_ACCOUNTS[from].uid, MODE_ACCOUNTS[to].uid],
+    text,
+    timestamp: serverTimestamp(),
+    readBy: [MODE_ACCOUNTS[from].uid],
+  }));
+  return { id, roomId };
+}
+
+const MODE_PAIRINGS: Array<[ModeRole, ModeRole, string]> = [
+  ['workerA', 'workerB', 'Worker-Worker'],
+  ['userA', 'userB', 'User-User'],
+  ['workerA', 'userB', 'Worker-User'],
+  ['userA', 'workerB', 'User-Worker'],
+];
+
+describe('mode matrix: Worker-Worker, User-User, Worker-User can chat', () => {
+  it.each(MODE_PAIRINGS)('%s <-> %s (%s) chat both ways, unread then Seen, third party blocked', async (a, b) => {
+    await seedModeAccounts();
+    const first = await modeMessage(a, b, `Hi from ${MODE_ACCOUNTS[a].label}`);
+    await modeMessage(b, a, `Reply from ${MODE_ACCOUNTS[b].label}`);
+
+    // Both can read the thread (inbox/thread query shape used by ChatView).
+    for (const role of [a, b]) {
+      const snap = await getDocs(query(
+        collection(asMode(role), 'chats'),
+        where('roomId', '==', first.roomId),
+        where('participants', 'array-contains', MODE_ACCOUNTS[role].uid),
+        orderBy('timestamp', 'desc'),
+        limit(50),
+      ));
+      expect(snap.size).toBe(2);
+    }
+
+    // Unread for the recipient, then marking read flips it to Seen
+    // (single-tick logic reads exactly this readBy state).
+    const before = await getDoc(doc(asMode(a), 'chats', first.id));
+    expect(before.data()?.readBy).toEqual([MODE_ACCOUNTS[a].uid]);
+    await assertSucceeds(updateDoc(doc(asMode(b), 'chats', first.id), {
+      readBy: [MODE_ACCOUNTS[a].uid, MODE_ACCOUNTS[b].uid],
+      readAt: serverTimestamp(),
+    }));
+    const after = await getDoc(doc(asMode(a), 'chats', first.id));
+    expect(after.data()?.readBy).toEqual(
+      expect.arrayContaining([MODE_ACCOUNTS[a].uid, MODE_ACCOUNTS[b].uid]),
+    );
+
+    // A third account, whatever its mode, cannot read or mark the thread.
+    const third = (Object.keys(MODE_ACCOUNTS) as ModeRole[]).find((r) => r !== a && r !== b)!;
+    await assertFails(getDocs(query(
+      collection(asMode(third), 'chats'),
+      where('roomId', '==', first.roomId),
+    )));
+    await assertFails(updateDoc(doc(asMode(third), 'chats', first.id), {
+      readBy: [MODE_ACCOUNTS[a].uid, MODE_ACCOUNTS[third].uid],
+      readAt: serverTimestamp(),
+    }));
+  });
+
+  it('all mode accounts can post and read in community chat', async () => {
+    await seedModeAccounts();
+    for (const role of Object.keys(MODE_ACCOUNTS) as ModeRole[]) {
+      seq += 1;
+      await assertSucceeds(setDoc(doc(asMode(role), 'community_chats', `test-mode-community-${seq}`), {
+        roomId: 'comm-1',
+        senderId: MODE_ACCOUNTS[role].uid,
+        senderName: MODE_ACCOUNTS[role].label,
+        text: `Community hello from ${MODE_ACCOUNTS[role].label}`,
+        timestamp: serverTimestamp(),
+      }));
+    }
+    for (const role of Object.keys(MODE_ACCOUNTS) as ModeRole[]) {
+      const snap = await getDocs(query(
+        collection(asMode(role), 'community_chats'),
+        where('roomId', '==', 'comm-1'),
+        orderBy('timestamp', 'desc'),
+        limit(100),
+      ));
+      expect(snap.size).toBe(4);
+    }
+  });
+
+  it('people directory: every mode can mirror its profile and list everyone', async () => {
+    await seedModeAccounts();
+    // Exactly the mirror ChatView writes on opening the inbox, per mode.
+    for (const role of Object.keys(MODE_ACCOUNTS) as ModeRole[]) {
+      const a = MODE_ACCOUNTS[role];
+      await assertSucceeds(setDoc(doc(asMode(role), 'public_profiles', a.uid), {
+        uid: a.uid,
+        username: a.uid,
+        fullName: a.label,
+        isWorker: a.profile.isWorker,
+        isWorkerMode: a.profile.isWorkerMode,
+        ...('workerType' in a.profile ? { workerType: a.profile.workerType } : {}),
+        rating: 0,
+        reviewCount: 0,
+        verificationStatus: '',
+        isPremiumWorker: false,
+        featured: false,
+        updatedAt: serverTimestamp(),
+      }, { merge: true }));
+    }
+    // Directory list (limit 100, as ChatView queries) works in both modes
+    // and contains worker-mode and user-mode people alike.
+    for (const role of Object.keys(MODE_ACCOUNTS) as ModeRole[]) {
+      const snap = await getDocs(query(collection(asMode(role), 'public_profiles'), limit(100)));
+      const ids = snap.docs.map((d) => d.id).sort();
+      expect(ids).toEqual(Object.values(MODE_ACCOUNTS).map((a) => a.uid).sort());
+    }
+    // Mode in the directory cannot be forged either way.
+    await assertFails(setDoc(doc(asMode('userA'), 'public_profiles', MODE_ACCOUNTS.userA.uid), {
+      uid: MODE_ACCOUNTS.userA.uid, username: MODE_ACCOUNTS.userA.uid,
+      isWorker: false, isWorkerMode: true, updatedAt: serverTimestamp(),
+    }, { merge: true }));
+    await assertFails(setDoc(doc(asMode('workerA'), 'public_profiles', MODE_ACCOUNTS.workerA.uid), {
+      uid: MODE_ACCOUNTS.workerA.uid, username: MODE_ACCOUNTS.workerA.uid,
+      isWorker: true, isWorkerMode: false, updatedAt: serverTimestamp(),
+    }, { merge: true }));
+  });
+});

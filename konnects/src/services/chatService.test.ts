@@ -24,6 +24,7 @@ vi.mock('./geminiService', () => ({
 
 import {
   chatDisplayName,
+  chatModeLabel,
   chatRoleLabel,
   chatTickLabel,
   chatTickState,
@@ -147,6 +148,21 @@ describe('Phase 2 unread / read ticks / names / roles', () => {
     expect(chatDisplayName({ fullName: 'Test Driver', username: 'test-driver' })).toBe('Test Driver');
     expect(chatDisplayName({ username: 'test-buyer' })).toBe('test-buyer');
     expect(chatDisplayName(undefined)).toBe('KonnectS member');
+  });
+
+  it('mode labels: Worker/User are hats on one account, never a chat gate', () => {
+    // Worker mode, user mode, and a worker currently in user mode
+    // (isWorker stays true after toggling) all label by current mode.
+    expect(chatModeLabel({ isWorker: true, isWorkerMode: true })).toBe('Worker');
+    expect(chatModeLabel({ isWorker: false, isWorkerMode: false })).toBe('User');
+    expect(chatModeLabel({ isWorker: true, isWorkerMode: false, workerType: 'cleaner' })).toBe('User');
+    expect(chatModeLabel({ isWorker: true })).toBe('');
+    expect(chatModeLabel(undefined)).toBe('');
+    // Role label still works from mode alone when isWorker is absent.
+    expect(chatRoleLabel({ isWorkerMode: true })).toBe('Worker');
+    expect(chatRoleLabel({ isWorkerMode: false })).toBe('Buyer');
+    // A cleaner in user mode is still a Cleaner who can chat everyone.
+    expect(chatRoleLabel({ workerType: 'cleaner', isWorker: true, isWorkerMode: false })).toBe('Cleaner');
   });
 
   it('single tick only: grey Not seen, blue Seen, no double ticks', () => {

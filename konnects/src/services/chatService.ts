@@ -52,10 +52,21 @@ export function chatRoleLabel(profile: any): string {
     case 'other':
       return 'Seller';
     default:
-      if (profile.isWorker === true) return 'Worker';
-      if (profile.isWorker === false) return 'Buyer';
+      if (profile.isWorker === true || profile.isWorkerMode === true) return 'Worker';
+      if (profile.isWorker === false || profile.isWorkerMode === false) return 'Buyer';
       return '';
   }
+}
+
+/**
+ * Current mode label from a public_profiles doc. One KonnectS account is
+ * both user and worker; isWorkerMode is only which hat they are wearing
+ * right now. It must never gate chat: Worker-Worker, User-User and
+ * Worker-User direct + community chat all work in either mode.
+ */
+export function chatModeLabel(profile: any): string {
+  if (!profile || typeof profile.isWorkerMode !== 'boolean') return '';
+  return profile.isWorkerMode ? 'Worker' : 'User';
 }
 
 export type ChatTickState = 'sending' | 'failed' | 'not-seen' | 'seen';

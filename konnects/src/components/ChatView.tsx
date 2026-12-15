@@ -8,7 +8,7 @@ import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getD
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { ChatMessage } from '../types';
-import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge } from '../services/chatService';
+import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatModeLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
 import { haptics } from '../utils/haptics';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -205,18 +205,24 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
   };
 
   // People directory (public_profiles): lets every role start a chat with
-  // every other role. Also mirror our own safe profile so others can find us.
+  // every other role, in every mode combination (Worker-Worker, User-User,
+  // Worker-User): one account is both user and worker, so mode never gates
+  // chat and nobody must switch mode to talk. Also mirror our own safe
+  // profile (including current mode, display only) so others can find us.
+  // Mirror and directory fetch are separate: a failed mirror write must
+  // never block listing people to chat with, in either mode.
   useEffect(() => {
     if (!user?.uid) return;
     let cancelled = false;
     (async () => {
-      try {
-        if (profile?.username) {
+      if (profile?.username) {
+        try {
           await setDoc(doc(db, 'public_profiles', user.uid), {
             uid: user.uid,
             username: profile.username,
             fullName: profile.fullName || profile.username,
             isWorker: Boolean(profile.isWorker),
+            isWorkerMode: Boolean(profile.isWorkerMode),
             ...(profile.workerType ? { workerType: profile.workerType } : {}),
             rating: profile.rating || 0,
             reviewCount: profile.reviewCount || 0,
@@ -226,7 +232,11 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
             ...((profile.avatarUrl || profile.photoURL) ? { avatarUrl: profile.avatarUrl || profile.photoURL } : {}),
             updatedAt: serverTimestamp(),
           }, { merge: true });
+        } catch (error) {
+          console.warn('Public profile mirror failed (directory still loads)', error);
         }
+      }
+      try {
         const snap = await getDocs(query(collection(db, 'public_profiles'), limit(100)));
         if (!cancelled) {
           const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -242,7 +252,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
       }
     })();
     return () => { cancelled = true; };
-  }, [user?.uid, profile?.username]);
+  }, [user?.uid, profile?.username, profile?.fullName, profile?.isWorker, profile?.isWorkerMode, profile?.workerType, profile?.avatarUrl, profile?.photoURL]);
 
   // Fetch Conversations (Inbox)
   useEffect(() => {
@@ -675,6 +685,9 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
                       <span className="font-black text-slate-900">{chatDisplayName(person)}</span>
                       {chatRoleLabel(person) ? (
                         <span className="px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wide">{chatRoleLabel(person)}</span>
+                      ) : null}
+                      {chatModeLabel(person) ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[9px] font-black uppercase tracking-wide">{chatModeLabel(person)}</span>
                       ) : null}
                     </button>
                   ))}

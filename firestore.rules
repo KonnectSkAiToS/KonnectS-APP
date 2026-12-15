@@ -261,12 +261,16 @@ service cloud.firestore {
       function isValidPublicProfile(data) {
         return data.keys().hasOnly([
                  'uid', 'username', 'fullName', 'avatarUrl', 'workerType', 'skills', 'hourlyRate',
-                 'availabilityStatus', 'bio', 'location', 'isWorker', 'rating', 'reviewCount',
+                 'availabilityStatus', 'bio', 'location', 'isWorker', 'isWorkerMode', 'rating', 'reviewCount',
                  'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt'
                ]) &&
                data.uid == request.auth.uid &&
                data.username is string && data.username.size() <= 64 &&
                data.get('isWorker', false) == ownDoc().get('isWorker', false) &&
+               // Current mode may be mirrored for the chat people directory,
+               // but never forged: it must equal the owner's real mode.
+               // Mode is display only here; it never gates chat (below).
+               data.get('isWorkerMode', false) == ownDoc().get('isWorkerMode', false) &&
                data.get('rating', 0) == ownDoc().get('rating', 0) &&
                data.get('reviewCount', 0) == ownDoc().get('reviewCount', 0) &&
                data.get('verificationStatus', '') == ownDoc().get('verificationStatus', '') &&
@@ -346,7 +350,9 @@ service cloud.firestore {
     match /chats/{messageId} {
       function isValidMessage(data) {
         // Every role (Driver/Cleaner/Seller/Buyer) may chat with every other
-        // role: no worker/mode gate here, only a real account + a message
+        // role, in every mode combination (Worker-Worker, User-User,
+        // Worker-User, User-Worker): one account is both user and worker,
+        // so there is no worker/mode gate here, only a real account + a message
         // addressed exactly to the other participant in their shared room.
         return data.keys().hasAll(['senderId', 'recipientId', 'text', 'timestamp', 'roomId', 'participants']) &&
                data.keys().hasOnly(['senderId', 'recipientId', 'text', 'timestamp', 'roomId', 'participants', 'readBy']) &&
