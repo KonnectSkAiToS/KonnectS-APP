@@ -8,7 +8,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, increment, limit, query,
-  serverTimestamp, setDoc, Timestamp, updateDoc, where,
+  runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
@@ -291,6 +291,19 @@ describe('login_index', () => {
     await assertSucceeds(getDoc(doc(as('bob'), 'login_index', 'u_alice')));
     await assertFails(getDoc(doc(anon(), 'login_index', 'u_alice')));
     await assertFails(getDocs(collection(as('bob'), 'login_index')));
+  });
+
+  // Regression: reading a username nobody has claimed yet was denied (the rule touched resource.data on a
+  // missing doc), so the profile form reported every new username as "already taken".
+  it('lets a signed-in user look up, and then claim, a username nobody has yet', async () => {
+    await assertSucceeds(getDoc(doc(as('alice'), 'login_index', 'u_brand_new')));
+    await assertFails(getDoc(doc(anon(), 'login_index', 'u_brand_new')));
+    const db = as('alice');
+    await assertSucceeds(runTransaction(db, async (tx) => {
+      const ref = doc(db, 'login_index', 'u_brand_new');
+      await tx.get(ref);
+      tx.set(ref, { uid: 'alice', username: 'brand_new' });
+    }));
   });
 
   it('refuses to store an email or phone number in the index', async () => {
