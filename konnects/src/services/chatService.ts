@@ -159,8 +159,10 @@ export async function sendMessageSafely(
     // ID would be an update and fail even though the first send delivered.
     // If the document is already there, this send already succeeded.
     if (clientMessageId) {
-      const existing = await getDoc(doc(db, 'chats', clientMessageId));
-      if (existing.exists() && existing.data()?.senderId === senderId) return true;
+      // Reading a not-yet-created doc is denied by rules (resource is null),
+      // so a permission error here simply means "not sent yet" — proceed.
+      const existing = await getDoc(doc(db, 'chats', clientMessageId)).catch(() => null);
+      if (existing?.exists() && existing.data()?.senderId === senderId) return true;
     }
     // 1. Instant regex check for standard UK patterns (no network wait).
     let filteredText = text;

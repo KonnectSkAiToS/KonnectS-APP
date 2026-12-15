@@ -518,8 +518,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
         // Same instant contact-details policy as direct chat. The AI layer
         // is intentionally not run for community in this P0 (see PR notes).
         const safeText = containsContactDetails(pending.text) ? CONTACT_POLICY_MESSAGE : pending.text;
-        const existing = await getDoc(doc(db, 'community_chats', pending.id));
-        if (existing.exists() && existing.data()?.senderId === user.uid) {
+        const existing = await getDoc(doc(db, 'community_chats', pending.id)).catch(() => null);
+        if (existing?.exists() && existing.data()?.senderId === user.uid) {
           success = true;
         } else await setDoc(doc(db, 'community_chats', pending.id), {
           roomId: pending.recipientId,
