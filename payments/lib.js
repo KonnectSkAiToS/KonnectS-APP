@@ -2,13 +2,24 @@
 
 // Live keys move real money. Until KonnectS is ready to go live, only test keys are accepted.
 // Set the ALLOW_LIVE_PAYMENTS parameter to "true" on the day you switch to live keys.
+function configError(message) {
+  const err = new Error(message);
+  err.konnectsConfig = true;
+  return err;
+}
+
+// Keys pasted on Windows often carry a trailing newline or spaces, which Stripe then rejects.
+function cleanKey(key) {
+  return typeof key === 'string' ? key.trim() : '';
+}
+
 function assertKeyAllowed(key, allowLive) {
-  if (!key || typeof key !== 'string') throw new Error('STRIPE_SECRET_KEY is not set.');
+  if (!key || typeof key !== 'string') throw configError('STRIPE_SECRET_KEY is not set. Run: firebase functions:secrets:set STRIPE_SECRET_KEY');
   const isTest = /^(sk|rk)_test_/.test(key);
   const isLive = /^(sk|rk)_live_/.test(key);
-  if (!isTest && !isLive) throw new Error('STRIPE_SECRET_KEY does not look like a Stripe secret key.');
+  if (!isTest && !isLive) throw configError('STRIPE_SECRET_KEY is not a Stripe secret key (it should start with sk_test_). Save it again with: firebase functions:secrets:set STRIPE_SECRET_KEY');
   if (isLive && allowLive !== true) {
-    throw new Error('A live Stripe key is set but ALLOW_LIVE_PAYMENTS is not "true". Refusing to touch real money.');
+    throw configError('A live Stripe key is set but ALLOW_LIVE_PAYMENTS is not "true". Refusing to touch real money.');
   }
   return isLive ? 'live' : 'test';
 }
@@ -55,4 +66,24 @@ function priceToPence(price) {
   return p;
 }
 
-module.exports = { assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+// Turns an error the app would otherwise only see as "internal" into a code and a message it can show.
+// Stripe's messages describe account setup problems and never contain keys or card details.
+function explainError(err) {
+  if (!err) return null;
+  if (err.konnectsConfig) return { code: 'failed-precondition', message: err.message };
+  switch (err.type) {
+    case 'StripeAuthenticationError':
+      return { code: 'failed-precondition', message: 'Stripe rejected the secret key. Copy the sk_test_ key from your Stripe sandbox and save it again with: firebase functions:secrets:set STRIPE_SECRET_KEY' };
+    case 'StripePermissionError':
+    case 'StripeInvalidRequestError':
+      return { code: 'failed-precondition', message: `Stripe: ${err.message}` };
+    case 'StripeRateLimitError':
+    case 'StripeConnectionError':
+    case 'StripeAPIError':
+      return { code: 'unavailable', message: 'Stripe is not responding right now. Please try again in a minute.' };
+    default:
+      return null;
+  }
+}
+
+module.exports = { cleanKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
