@@ -1043,7 +1043,6 @@ Your transaction is secured with ISO-27001 standard.
         serviceType: booking.serviceType,
         description: `${booking.description} (Repeat Booking / Re-booked)`,
         price: booking.price || 40,
-        workerId: booking.workerId || "moderator",
         status: "pending",
         autoRenew: false,
         customerName: profile.username || "Resident Member",

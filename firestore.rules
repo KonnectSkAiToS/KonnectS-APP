@@ -616,6 +616,11 @@ service cloud.firestore {
                        !isDirectRequest(existing()) && !isDirectRequest(incoming()) &&
                        !isFinishing(existing()) && !isFinishing(incoming()) &&
                        changed().hasOnly(['status', 'description', 'updatedAt', 'suggestedPrice', 'autoRenew', 'createdAt'])) ||
+                      // Customer switches auto-renew (repeat booking) on any of their bookings,
+                      // finished ones included: it changes nothing else.
+                      (isOwner(existing().customerId) &&
+                       changed().hasOnly(['autoRenew', 'updatedAt']) &&
+                       incoming().autoRenew is bool) ||
                       // Customer cancels a direct request
                       (isOwner(existing().customerId) && isDirectRequest(existing()) &&
                        changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'cancelled') ||
