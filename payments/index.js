@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -90,38 +90,43 @@ exports.createPayoutOnboardingLink = callable('createPayoutOnboardingLink', asyn
   const s = stripe();
 
   // A transaction so a double tap cannot create two Stripe accounts for one worker.
-  const accountId = await db.runTransaction(async tx => {
+  const account = await db.runTransaction(async tx => {
     const snap = await tx.get(payoutDoc(uid));
-    if (snap.exists && snap.data().stripeAccountId) return snap.data().stripeAccountId;
-    const account = await s.accounts.create({
-      type: 'express',
-      country: 'GB',
-      email: req.auth.token.email || undefined,
-      business_type: 'individual',
-      capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-      business_profile: {
-        product_description: 'Local services and goods sold through KonnectS',
-        name: profile.fullName || profile.username || undefined,
-      },
-      metadata: { firebaseUid: uid },
-    }, { idempotencyKey: `konnects-connect-account-${uid}` });
+    if (snap.exists && snap.data().stripeAccountId) {
+      return { id: snap.data().stripeAccountId, api: snap.data().accountsApi || 'v1' };
+    }
+    // Stripe Accounts v2 (POST /v2/core/accounts): Stripe no longer lets new platforms create v1 accounts.
+    const account = await s.v2.core.accounts.create(
+      v2AccountParams({ uid, email: req.auth.token.email, name: profile.fullName || profile.username }),
+      { idempotencyKey: `konnects-connect-account-v2-${uid}` },
+    );
     tx.set(payoutDoc(uid), {
-      ...payoutStatusFromAccount(account),
+      stripeAccountId: account.id,
+      accountsApi: 'v2',
+      status: 'onboarding',
+      chargesEnabled: false,
+      transfersEnabled: false,
+      payoutsEnabled: false,
+      detailsSubmitted: false,
+      requirementsDue: 0,
       livemode: account.livemode === true,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    return account.id;
+    return { id: account.id, api: 'v2' };
   });
 
   const origins = allowedOrigins();
   const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
-  const link = await s.accountLinks.create({
-    account: accountId,
-    type: 'account_onboarding',
-    refresh_url: `${back}?payouts=refresh`,
-    return_url: `${back}?payouts=done`,
-  });
+  const refresh_url = `${back}?payouts=refresh`;
+  const return_url = `${back}?payouts=done`;
+  // Accounts made before the move to v2 keep using v1 links.
+  const link = account.api === 'v2'
+    ? await s.v2.core.accountLinks.create({
+      account: account.id,
+      use_case: { type: 'account_onboarding', account_onboarding: { refresh_url, return_url } },
+    })
+    : await s.accountLinks.create({ account: account.id, type: 'account_onboarding', refresh_url, return_url });
   return { url: link.url };
 });
 
@@ -165,7 +170,7 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (item.sellerId === req.auth.uid) throw new HttpsError('failed-precondition', 'You cannot buy your own item.');
   const sellerSnap = await payoutDoc(item.sellerId).get();
   const seller = sellerSnap.exists ? sellerSnap.data() : null;
-  if (!seller?.stripeAccountId || seller.chargesEnabled !== true) {
+  if (!sellerCanBePaid(seller)) {
     throw new HttpsError('failed-precondition', 'Seller has not set up payouts yet.');
   }
   let amount;
@@ -220,8 +225,13 @@ exports.stripeWebhook = onRequest(
       }
       if (event.type === 'account.updated') {
         const account = event.data.object;
-        const uid = account.metadata?.firebaseUid;
-        // Only update a doc that already points at this exact account.
+        // Only update a doc that already points at this exact account. Find it by metadata, or by
+        // account id in case Stripe leaves metadata out of the v1 view of a v2 account.
+        let uid = account.metadata?.firebaseUid;
+        if (!uid) {
+          const q = await db.collection('payout_accounts').where('stripeAccountId', '==', account.id).limit(1).get();
+          if (!q.empty) uid = q.docs[0].id;
+        }
         if (uid) {
           const snap = await payoutDoc(uid).get();
           if (snap.exists && snap.data().stripeAccountId === account.id) await saveStatus(uid, account);

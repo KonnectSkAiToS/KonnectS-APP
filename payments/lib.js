@@ -45,23 +45,54 @@ function assertKeyAllowed(key, allowLive) {
 }
 
 // What the app is allowed to know about a worker's Stripe account. Never bank details.
+// Works for both v1 Express accounts and v2 recipient accounts: Stripe returns a v2 account from
+// /v1/accounts in the v1 shape. A v2 recipient account never has charges_enabled (KonnectS, not the
+// worker, takes the card payment), so "can be paid" means the transfers capability is active.
 function payoutStatusFromAccount(account) {
   const req = account.requirements || {};
   const chargesEnabled = account.charges_enabled === true;
   const payoutsEnabled = account.payouts_enabled === true;
+  const transfersEnabled = account.capabilities?.transfers === 'active';
   const detailsSubmitted = account.details_submitted === true;
+  const canReceive = chargesEnabled || transfersEnabled;
   let status = 'onboarding';
-  if (chargesEnabled && payoutsEnabled) status = 'active';
+  if (canReceive && payoutsEnabled) status = 'active';
   else if (req.disabled_reason) status = 'restricted';
   else if (detailsSubmitted) status = 'pending_verification';
   return {
     stripeAccountId: account.id,
     status,
     chargesEnabled,
+    transfersEnabled,
     payoutsEnabled,
     detailsSubmitted,
     // Count only: the list itself names documents Stripe wants, and the worker sees it on Stripe's own page.
     requirementsDue: Array.isArray(req.currently_due) ? req.currently_due.length : 0,
+  };
+}
+
+// Whether checkout may send a buyer's money to this seller (destination charge).
+function sellerCanBePaid(payout) {
+  return !!payout?.stripeAccountId && (payout.transfersEnabled === true || payout.chargesEnabled === true);
+}
+
+// Stripe Accounts v2 request for a worker: a recipient that receives transfers from KonnectS's
+// destination charges, with the Express dashboard. KonnectS carries fees and losses, as Stripe
+// recommends for destination charges (same as the old v1 Express setup).
+function v2AccountParams({ uid, email, name }) {
+  return {
+    contact_email: email || undefined,
+    display_name: name || undefined,
+    dashboard: 'express',
+    identity: { country: 'gb', entity_type: 'individual' },
+    defaults: {
+      currency: 'gbp',
+      responsibilities: { fees_collector: 'application', losses_collector: 'application' },
+    },
+    configuration: {
+      recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+    },
+    metadata: { firebaseUid: uid },
   };
 }
 
@@ -110,4 +141,4 @@ function explainError(err) {
   }
 }
 
-module.exports = { cleanKey, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+module.exports = { sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

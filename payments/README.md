@@ -8,7 +8,7 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 
 | Function | Called by | What it does |
 | --- | --- | --- |
-| `createPayoutOnboardingLink` | the app (worker, "Set up payouts") | Creates the worker's Stripe Express account once, returns a link to Stripe's own sign-up page |
+| `createPayoutOnboardingLink` | the app (worker, "Set up payouts") | Creates the worker's Stripe account once (Accounts v2: recipient with Express dashboard), returns a link to Stripe's own sign-up page |
 | `refreshPayoutStatus` | the app, when the worker comes back | Reads the account from Stripe and updates `payout_accounts/{uid}` |
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
 | `createCheckoutSession` | the app (buyer, "Buy") | Stripe Checkout for an item; destination charge, 5% application fee to KonnectS |
@@ -16,6 +16,18 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 
 `payout_accounts/{uid}` holds only the Stripe account id and on/off flags, never bank or ID details.
 Firestore rules let a worker read their own doc and let nobody write it from the app.
+
+## Stripe Accounts v2
+
+New worker accounts are created with Stripe's Accounts v2 API (`POST /v2/core/accounts`), because Stripe
+no longer lets new platforms create v1 accounts. Each worker is a **recipient**: KonnectS takes the card
+payment and Stripe transfers the worker's share (destination charge), with the Express dashboard for payout
+history. KonnectS carries Stripe fees and negative balances, as Stripe recommends for destination charges.
+
+Everything else still uses the v1 endpoints, which Stripe supports for v2 accounts: status reads
+(`/v1/accounts/{id}`), the Express dashboard link and the `account.updated` webhook. So the webhook set up
+below does not change, and the **Accounts v1 support** switch in Stripe is not needed. Accounts created
+before this change keep working and keep using v1 onboarding links.
 
 ## Safety switch
 
