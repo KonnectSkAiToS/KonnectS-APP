@@ -23,6 +23,30 @@ jobs:
       - name: Build the Support Portal
         working-directory: support-portal
         run: npm ci && npx tsc --noEmit && npx vite build
+      # Each site has a limited number of preview channels. Free the ones left by closed
+      # PRs first, or a new PR's preview fails with "channel quota reached" (HTTP 429).
+      - name: Delete preview channels of closed PRs
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KONNECTS_2F4A5 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sa_file="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SA" > "$sa_file"
+          export GOOGLE_APPLICATION_CREDENTIALS="$sa_file"
+          open_prs=" $(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].number' | tr '\n' ' ') "
+          for site in konnects1 konnects-2f4a5; do
+            channels=$(npx -y firebase-tools@15 hosting:channel:list --site "$site" --project konnects-2f4a5 --json \
+              | jq -r '.result.channels[]?.name | split("/") | last')
+            for channel in $channels; do
+              if [[ "$channel" =~ ^pr([0-9]+)- ]] && [[ "$open_prs" != *" ${BASH_REMATCH[1]} "* ]]; then
+                echo "Deleting $site/$channel (PR #${BASH_REMATCH[1]} is closed)"
+                npx -y firebase-tools@15 hosting:channel:delete "$channel" --site "$site" --project konnects-2f4a5 --force || true
+              fi
+            done
+          done
+          rm -f "$sa_file"
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
