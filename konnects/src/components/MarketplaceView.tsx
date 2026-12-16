@@ -4,13 +4,22 @@ import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { motion, AnimatePresence } from 'framer-motion';
 import { collection, query, where, getDocs, orderBy, limit, onSnapshot, doc, updateDoc, addDoc, serverTimestamp, getDoc, arrayUnion, arrayRemove, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
 import { useAuth } from '../contexts/AuthContext';
 import { MarketplaceItem, ItemStatus, UserProfile, ItemCondition } from '../types';
 import { haptics } from '../utils/haptics';
 import { useVoiceAction } from '../voice/voiceActions';
 
 import { MarketplaceItemCard } from './MarketplaceItemCard';
+
+// Delivery as the payment server charges it (payments/lib.js DELIVERY_PENCE). Keep the two in step.
+const DELIVERY_GBP = { individual: 4.99, group: 3.5 } as const;
+const createCheckoutSession = httpsCallable<
+  { itemIds: string[]; shipping: 'individual' | 'group'; returnUrl: string },
+  { url: string }
+>(functions, 'createCheckoutSession');
+const PENDING_ORDER_KEY = 'konnects.pendingOrder';
 
 interface AccordionSectionProps {
   id: string;
@@ -140,6 +149,25 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
   const [addedNeighborsCount, setAddedNeighborsCount] = useState<number>(2); // slider simulation
   const [checkoutSuccess, setCheckoutSuccess] = useState<boolean>(false);
   const [lastOrderDetails, setLastOrderDetails] = useState<any>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+
+  // Coming back from Stripe Checkout: ?checkout=done after payment, ?checkout=cancelled if the buyer backed out.
+  // The order itself is recorded by the payment server when Stripe confirms the payment.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('checkout');
+    if (!result) return;
+    url.searchParams.delete('checkout');
+    window.history.replaceState(null, '', url.toString());
+    const saved = sessionStorage.getItem(PENDING_ORDER_KEY);
+    sessionStorage.removeItem(PENDING_ORDER_KEY);
+    if (result === 'done' && saved) {
+      try { setLastOrderDetails(JSON.parse(saved)); setCheckoutSuccess(true); } catch { /* ignore */ }
+    } else if (result === 'cancelled') {
+      setCheckoutError('Payment cancelled. Nothing was charged.');
+    }
+  }, []);
 
   // Hands-free voice search states
   const [isListeningVoice, setIsListeningVoice] = useState(false);
@@ -1659,7 +1687,7 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
                             <div className="text-sm">🌿</div>
                             <div>
                               <p className="text-[10px] font-extrabold uppercase tracking-wide">
-                                {addedNeighborsCount >= 3 ? 'FREE Group Shipping Unlocked!' : `${3 - addedNeighborsCount} more neighbors for FREE delivery!`}
+                                Group delivery: £{DELIVERY_GBP.group.toFixed(2)} instead of £{DELIVERY_GBP.individual.toFixed(2)}
                               </p>
                               <p className="text-[9.5px] font-bold text-emerald-600/90 leading-tight">
                                 Consolidated shipping prevents extra carbon footprint by packing neighbor packages in 1 delivery run!
@@ -1687,7 +1715,7 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
                       {shippingMethod === 'group' && (
                         <div className="flex justify-between text-emerald-400">
                           <span className="font-sans">Group Shipping Discount</span>
-                          <span>-£{(4.99 - (addedNeighborsCount >= 3 ? 0 : addedNeighborsCount === 2 ? 1.50 : addedNeighborsCount === 1 ? 2.50 : 3.50)).toFixed(2)}</span>
+                          <span>-£{(4.99 - DELIVERY_GBP.group).toFixed(2)}</span>
                         </div>
                       )}
                       <div className="pt-3 border-t border-white/10 flex justify-between items-center">
@@ -1696,34 +1724,51 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
                           £{(
                             cart.reduce((sum, item) => sum + item.price, 0) + 
                             (shippingMethod === 'individual' 
-                              ? 4.99 
-                              : (addedNeighborsCount >= 3 ? 0 : addedNeighborsCount === 2 ? 1.50 : addedNeighborsCount === 1 ? 2.50 : 3.50))
+                              ? DELIVERY_GBP.individual
+                              : DELIVERY_GBP.group)
                           ).toFixed(2)}
                         </span>
                       </div>
                     </div>
 
+                    {checkoutError && (
+                      <p className="text-[11px] font-bold text-rose-300 leading-snug">{checkoutError}</p>
+                    )}
                     <button
-                      onClick={() => {
+                      disabled={isPaying || cart.length === 0}
+                      onClick={async () => {
                         if (!requireUserMode('buy')) return;
                         haptics.heavy();
+                        setCheckoutError('');
+                        setIsPaying(true);
                         const subtotal = cart.reduce((sum, item) => sum + item.price, 0);
-                        const shippingCostVal = shippingMethod === 'individual' 
-                          ? 4.99 
-                          : (addedNeighborsCount >= 3 ? 0 : addedNeighborsCount === 2 ? 1.50 : addedNeighborsCount === 1 ? 2.50 : 3.50);
-                        setLastOrderDetails({
-                          itemsCount: cart.length,
-                          total: subtotal + shippingCostVal,
-                          method: shippingMethod,
-                          savedCo2: shippingMethod === 'group' ? 2.8 : 0,
-                          earnedPoints: shippingMethod === 'group' ? 35 : 10
-                        });
-                        setCheckoutSuccess(true);
-                        setCart([]); // Clear cart
+                        const delivery = DELIVERY_GBP[shippingMethod];
+                        try {
+                          // Remember the bag so the confirmation can show it when Stripe sends the buyer back.
+                          sessionStorage.setItem(PENDING_ORDER_KEY, JSON.stringify({
+                            itemsCount: cart.length, total: subtotal + delivery, method: shippingMethod,
+                            savedCo2: shippingMethod === 'group' ? 2.8 : 0, earnedPoints: shippingMethod === 'group' ? 35 : 10,
+                          }));
+                          const { data } = await createCheckoutSession({
+                            itemIds: cart.map(item => item.id),
+                            shipping: shippingMethod,
+                            returnUrl: window.location.origin + window.location.pathname,
+                          });
+                          window.location.assign(data.url); // Stripe's secure card page
+                        } catch (err) {
+                          sessionStorage.removeItem(PENDING_ORDER_KEY);
+                          const code = (err as { code?: string })?.code || '';
+                          const msg = (err as { message?: string })?.message || '';
+                          setCheckoutError(code.endsWith('not-found') && !msg.includes('item')
+                            ? 'Card payments are not switched on yet. Please try again later.'
+                            : (!msg || msg === 'internal') ? 'Something went wrong starting the payment. Please try again.' : msg);
+                          setIsPaying(false);
+                        }
                       }}
-                      className="w-full py-5 bg-brand text-white text-[11px] font-black uppercase tracking-widest rounded-[24px] shadow-lg shadow-brand/20 active:scale-95 transition-all border-none cursor-pointer"
+                      className="w-full py-5 bg-brand text-white text-[11px] font-black uppercase tracking-widest rounded-[24px] shadow-lg shadow-brand/20 active:scale-95 transition-all border-none cursor-pointer disabled:opacity-50"
                     >
-                      Place {shippingMethod === 'group' ? 'Combined Group Order' : 'Standard Solo Order'}
+                      {isPaying ? 'Opening secure payment…' : <>Pay £{(cart.reduce((sum, item) => sum + item.price, 0) + DELIVERY_GBP[shippingMethod]).toFixed(2)} · </>}
+                      {!isPaying && <>{shippingMethod === 'group' ? 'Combined Group Order' : 'Standard Solo Order'}</>}
                     </button>
                   </div>
                 </div>

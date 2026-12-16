@@ -54,18 +54,18 @@ test('errors the app would only see as "internal" get a reason', () => {
   assert.strictEqual(explainError(new Error('boom')), null);
 });
 
-const { extractSecretKey, extractWebhookSecret } = require('./lib');
+const { extractSecretKey, extractWebhookSecrets } = require('./lib');
 test('the key is picked out of a messy file', () => {
   assert.strictEqual(extractSecretKey('﻿sk_test_Abc123\r\n'), 'sk_test_Abc123');
   // both keys saved in one file
   assert.strictEqual(extractSecretKey('sk_test_Abc123\r\nwhsec_Xyz/9=\r\n'), 'sk_test_Abc123');
-  assert.strictEqual(extractWebhookSecret('sk_test_Abc123\r\nwhsec_Xyz/9=\r\n'), 'whsec_Xyz/9=');
+  assert.deepStrictEqual(extractWebhookSecrets('sk_test_Abc123\r\nwhsec_Xyz/9=\r\n'), ['whsec_Xyz/9=']);
   // same key pasted twice
   assert.strictEqual(extractSecretKey('sk_test_Abc123 sk_test_Abc123'), 'sk_test_Abc123');
   assert.strictEqual(extractSecretKey('Secret key: sk_test_Abc123'), 'sk_test_Abc123');
   // pasted twice with nothing in between
   assert.strictEqual(extractSecretKey('sk_test_Abc123sk_test_Abc123'), 'sk_test_Abc123');
-  assert.strictEqual(extractWebhookSecret('whsec_Xyz9whsec_Xyz9'), 'whsec_Xyz9');
+  assert.deepStrictEqual(extractWebhookSecrets('whsec_Xyz9whsec_Xyz9'), ['whsec_Xyz9']);
 });
 test('two different keys are refused with a clear reason', () => {
   assert.throws(() => extractSecretKey('sk_test_aaa\nsk_test_bbb'), /2 different keys/);
@@ -95,4 +95,28 @@ test('v2 account request: UK recipient, Express dashboard, platform carries fees
   assert.deepStrictEqual(p.defaults.responsibilities, { fees_collector: 'application', losses_collector: 'application' });
   assert.strictEqual(p.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
   assert.strictEqual(p.metadata.firebaseUid, 'u1');
+});
+
+const { bagCheckout } = require('./lib');
+const item = (o) => ({ id: 'i1', title: 'Chair', price: 20, sellerId: 'sel', status: 'available', ...o });
+test('two webhook secrets (one per Stripe destination) are both kept', () => {
+  assert.deepStrictEqual(extractWebhookSecrets('whsec_aaa\r\nwhsec_bbb\r\n'), ['whsec_aaa', 'whsec_bbb']);
+});
+test('a bag from one seller: server prices, delivery and 5% commission on items only', () => {
+  const b = bagCheckout({ items: [item(), item({ id: 'i2', price: 12.5 })], buyerId: 'buyer', shipping: 'individual' });
+  assert.strictEqual(b.itemsPence, 3250);
+  assert.strictEqual(b.deliveryPence, 499);
+  assert.strictEqual(b.totalPence, 3749);
+  assert.strictEqual(b.commissionPence, 163);
+  assert.strictEqual(b.lines.length, 3);
+  assert.strictEqual(b.sellerId, 'sel');
+  assert.strictEqual(bagCheckout({ items: [item()], buyerId: 'b', shipping: 'group' }).deliveryPence, 350);
+  assert.strictEqual(bagCheckout({ items: [item()], buyerId: 'b', shipping: 'anything' }).deliveryPence, 499);
+});
+test('a bag is refused when it cannot be one Stripe payment', () => {
+  assert.throws(() => bagCheckout({ items: [item(), item({ id: 'i2', sellerId: 'other' })], buyerId: 'b' }), /different sellers/);
+  assert.throws(() => bagCheckout({ items: [item({ status: 'sold' })], buyerId: 'b' }), /no longer available/);
+  assert.throws(() => bagCheckout({ items: [item()], buyerId: 'sel' }), /your own item/);
+  assert.throws(() => bagCheckout({ items: [item({ price: 0 })], buyerId: 'b' }), /free or under 30p/);
+  assert.throws(() => bagCheckout({ items: [], buyerId: 'b' }), /empty/);
 });

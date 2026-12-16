@@ -28,9 +28,54 @@ function extractSecretKey(raw) {
     'firebase functions:secrets:set STRIPE_SECRET_KEY --data-file key.txt');
 }
 
-function extractWebhookSecret(raw) {
-  return extractOne(raw, /whsec_(?:(?!whsec_)[A-Za-z0-9+/=])+/g, 'STRIPE_WEBHOOK_SECRET',
-    'firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --data-file whsec.txt');
+// Stripe gives each webhook destination its own signing secret, and KonnectS needs two destinations
+// (connected-account events and its own checkout events). So the saved value may hold several
+// whsec_ secrets, one per line; an event is accepted if it matches any of them.
+function extractWebhookSecrets(raw) {
+  const found = [...new Set(cleanKey(raw).match(/whsec_(?:(?!whsec_)[A-Za-z0-9+/=])+/g) || [])];
+  return found.length ? found : [cleanKey(raw)];
+}
+
+// Delivery is priced by the server, never taken from the app. Group delivery is the price with no
+// confirmed neighbours yet, because the app cannot prove who joined.
+const DELIVERY_PENCE = { individual: 499, group: 350 };
+const MAX_BAG_ITEMS = 20;
+
+// Builds the Stripe Checkout lines for a bag. All items must come from one seller, because one
+// destination charge pays one connected account. Commission is on the items, not on delivery.
+function bagCheckout({ items, buyerId, shipping }) {
+  if (!Array.isArray(items) || items.length === 0) throw bagError('invalid-argument', 'Your bag is empty.');
+  if (items.length > MAX_BAG_ITEMS) throw bagError('invalid-argument', `Pay for up to ${MAX_BAG_ITEMS} items at a time.`);
+  const sellers = [...new Set(items.map(i => i.sellerId))];
+  if (sellers.length > 1) {
+    throw bagError('failed-precondition', 'Your bag has items from different sellers. Pay for one seller at a time: remove the other items, pay, then add them back.');
+  }
+  for (const i of items) {
+    if (i.status !== 'available') throw bagError('failed-precondition', `"${i.title || 'An item'}" is no longer available.`);
+    if (i.sellerId === buyerId) throw bagError('failed-precondition', 'You cannot buy your own item.');
+  }
+  const lines = items.map(i => {
+    let pence;
+    try { pence = priceToPence(i.price); } catch {
+      throw bagError('failed-precondition', `"${i.title || 'An item'}" is free or under 30p, so it can't be paid by card. Arrange it with the seller in chat.`);
+    }
+    return { quantity: 1, price_data: { currency: 'gbp', unit_amount: pence, product_data: { name: String(i.title || 'KonnectS item').slice(0, 200) } } };
+  });
+  const itemsPence = lines.reduce((sum, l) => sum + l.price_data.unit_amount, 0);
+  const method = shipping === 'group' ? 'group' : 'individual';
+  const deliveryPence = DELIVERY_PENCE[method];
+  lines.push({ quantity: 1, price_data: { currency: 'gbp', unit_amount: deliveryPence, product_data: { name: method === 'group' ? 'Group delivery' : 'Standard delivery' } } });
+  return {
+    sellerId: sellers[0], lines, itemsPence, deliveryPence, method,
+    totalPence: itemsPence + deliveryPence,
+    commissionPence: commissionPence(itemsPence),
+  };
+}
+
+function bagError(code, message) {
+  const err = new Error(message);
+  err.bagCode = code;
+  return err;
 }
 
 function assertKeyAllowed(key, allowLive) {
@@ -141,4 +186,4 @@ function explainError(err) {
   }
 }
 
-module.exports = { sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+module.exports = { extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
