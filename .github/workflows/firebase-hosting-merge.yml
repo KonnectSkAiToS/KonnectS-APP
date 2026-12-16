@@ -17,6 +17,8 @@ jobs:
         working-directory: konnects
         env:
           GOOGLE_MAPS_PLATFORM_KEY: ${{ secrets.GOOGLE_MAPS_PLATFORM_KEY }}
+          # AWS storage signer URL (aws/storage/README.md). Empty = files keep going to Firebase Storage.
+          VITE_AWS_STORAGE_URL: ${{ vars.AWS_STORAGE_URL }}
         run: npm ci && npx vite build
       - name: Build the Support Portal
         working-directory: support-portal
