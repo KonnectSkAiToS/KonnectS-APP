@@ -10,7 +10,7 @@ interface QuickSOSProps {
 }
 
 export function QuickSOS({ compact = false }: QuickSOSProps) {
-  const { user, profile, requireAccount } = useAuth();
+  const { user, profile, requireAccount, isGuest } = useAuth();
   const [sosName, setSosName] = useState(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem('konnects_sos_name') || '';
@@ -168,6 +168,9 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
     setEmergencyTriggered(false);
     setSmsDispatched(false);
   };
+
+  // Emergency alerts need an account (the rules reject guests), so guests do not see SOS at all.
+  if (isGuest) return null;
 
   if (compact) {
     return (

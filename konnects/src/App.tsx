@@ -52,6 +52,8 @@ import {
   useAdminStatus,
 } from "./features/admin";
 import { EmailVerificationGate } from "./features/auth/EmailVerificationGate";
+import { useResumeIntent } from "./features/auth/useResumeIntent";
+import { payloadString } from "./features/auth/pendingIntent";
 
 type Tab =
   | "home"
@@ -63,18 +65,22 @@ type Tab =
   | "workspace";
 
 function AppContent() {
-  const { user, profile, loading, isGuest, requireAccount, modePrompt, dismissModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
+  const { user, profile, loading, isGuest, requireAccount, pendingIntent, modePrompt, dismissModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
 
   // Guests browse freely; opening a chat is an action and needs an account.
   const openChat = (id: string, name: string) => {
     if (id && user?.uid && id === user.uid) return; // no self-chat
-    if (requireAccount()) setChattingWith({ id, name });
+    if (requireAccount({ kind: "chat", tab: activeTab, payload: { recipientId: id, recipientName: name } })) {
+      setChattingWith({ id, name });
+    }
   };
   // Inbox + community must be reachable for every role (Driver, Cleaner,
   // Seller, Buyer): ChatView with no recipient opens the inbox list, from
   // which direct conversations, people directory and community rooms open.
   const openInbox = () => {
-    if (requireAccount()) setChattingWith({ id: null, name: "Inbox" });
+    if (requireAccount({ kind: "chat", tab: activeTab, payload: { recipientId: null, recipientName: "Inbox" } })) {
+      setChattingWith({ id: null, name: "Inbox" });
+    }
   };
   const [previewOnboarding, setPreviewOnboarding] = useState(
     () => new URLSearchParams(window.location.search).get("onboarding") === "1",
@@ -167,6 +173,23 @@ function AppContent() {
     id: string | null;
     name: string;
   } | null>(null);
+  // A guest who tapped "Chat" and then signed in lands in that conversation. Held back until
+  // the email check and onboarding are finished so the chat opens on the real app screen.
+  const emailGateActive =
+    !!user &&
+    !user.isAnonymous &&
+    !user.emailVerified &&
+    user.providerData.some((provider) => provider.providerId === "password");
+  useResumeIntent(
+    "chat",
+    (p) => {
+      if (showOnboarding || emailGateActive) return false;
+      const recipientId = payloadString(p, "recipientId") || null;
+      if (recipientId && recipientId === user?.uid) return;
+      setChattingWith({ id: recipientId, name: payloadString(p, "recipientName") || "Inbox" });
+    },
+    [showOnboarding, emailGateActive],
+  );
   const [toastNotification, setToastNotification] =
     useState<NotificationItem | null>(null);
   const [showGuidedTour, setShowGuidedTour] = useState(false);
@@ -466,6 +489,8 @@ function AppContent() {
     return <SplashScreen showBypass={showBypass} onEnter={() => setForceLoaded(true)} />;
   }
 
+  // Visitors normally get a silent guest session (see AuthContext) and never reach this.
+  // It is the fallback for when guest browsing cannot start (anonymous sign-in off, or offline).
   if (!user) {
     return <LoginView />;
   }
@@ -478,11 +503,7 @@ function AppContent() {
     );
   }
 
-  if (
-    !user.isAnonymous &&
-    !user.emailVerified &&
-    user.providerData.some((provider) => provider.providerId === "password")
-  ) {
+  if (emailGateActive) {
     return <EmailVerificationGate user={user} />;
   }
 
@@ -515,7 +536,8 @@ function AppContent() {
           url.searchParams.delete("onboarding");
           window.history.replaceState(window.history.state, "", url);
 
-          setActiveTab("profile");
+          // Back to what they were doing before signing up; new accounts otherwise start on Profile.
+          setActiveTab(pendingIntent?.tab ?? "profile");
           setPreviewOnboarding(false);
         }}
       />
@@ -626,19 +648,6 @@ function AppContent() {
 
   return (
     <div className="min-h-screen bg-bg selection:bg-brand/10 pt-14">
-      {isGuest && (
-        <div className="sticky top-14 z-50 flex items-center justify-between gap-3 bg-emerald-700 px-4 py-2 text-white shadow-md">
-          <p className="text-[11px] font-bold leading-tight">
-            You're browsing as a guest — sign in to buy, book, chat and more.
-          </p>
-          <button
-            onClick={() => openAuth("signup")}
-            className="shrink-0 rounded-lg bg-white px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
-          >
-            Sign in
-          </button>
-        </div>
-      )}
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab + (profile?.isWorkerMode ? "-worker" : "-customer")}
@@ -647,7 +656,6 @@ function AppContent() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -10 }}
           transition={{ duration: 0.2 }}
-          className={isGuest ? "pt-4 lg:pt-5" : undefined}
         >
           {renderView()}
         </motion.div>

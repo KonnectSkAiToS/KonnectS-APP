@@ -21,7 +21,7 @@ interface NavigationProps {
 
 export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { t } = useLanguage();
-  const { profile, requireAccount } = useAuth();
+  const { profile, requireAccount, isGuest, openAuth } = useAuth();
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
   
   // Real-time Cloud Sync & SOS long press states
@@ -172,7 +172,18 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
             />
             <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
-          <div className="shrink-0">{sosButton}</div>
+          <div className="flex shrink-0 items-center gap-2">
+            {isGuest && (
+              <button
+                type="button"
+                onClick={() => { haptics.light(); openAuth('login'); }}
+                className="cursor-pointer rounded-lg border-none bg-brand px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-sm transition-all active:scale-95"
+              >
+                Sign in
+              </button>
+            )}
+            {!isGuest && sosButton}
+          </div>
         </div>
       </header>
 

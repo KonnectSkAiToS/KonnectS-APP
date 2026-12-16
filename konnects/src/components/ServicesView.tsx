@@ -15,6 +15,8 @@ import { LazyImage } from './LazyImage';
 import { collection, addDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { useResumeIntent } from '../features/auth/useResumeIntent';
+import { IntentInput, payloadNumber, payloadString } from '../features/auth/pendingIntent';
 import { APIProvider, Map, Marker } from '@vis.gl/react-google-maps';
 import { Testimonials } from './Testimonials';
 import { SpatialARScannerModal } from './SpatialARScannerModal';
@@ -90,6 +92,24 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const { user, profile, requireUserMode } = useAuth();
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'booking' | 'success'>('idle');
   const [selectedService, setSelectedService] = useState<{name: string, price: number, proName?: string, proId?: string} | null>(null);
+  // If a guest has to sign in to book, bring them back to this booking afterwards.
+  const bookingIntent = (svc: { name: string; price: number; proName?: string; proId?: string }): IntentInput => ({
+    kind: 'book-service',
+    tab: 'services',
+    payload: { name: svc.name, price: svc.price, proName: svc.proName ?? '', proId: svc.proId ?? '' },
+  });
+  useResumeIntent('book-service', (p) => {
+    const name = payloadString(p, 'name');
+    if (!name) return;
+    if (requireUserMode('book')) {
+      setSelectedService({
+        name,
+        price: payloadNumber(p, 'price'),
+        proName: payloadString(p, 'proName') || undefined,
+        proId: payloadString(p, 'proId') || undefined,
+      });
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [showARScanModal, setShowARScanModal] = useState(false);
   const [roomScanData, setRoomScanData] = useState<any | null>(null);
@@ -632,8 +652,9 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isMapPicking, setIsMapPicking] = useState<'pickup' | 'dropoff' | null>(null);
 
   const handleBookNow = async () => {
-    if (!requireUserMode('book')) return;
-    if (!user?.uid || !selectedService) return;
+    if (!selectedService) return;
+    if (!requireUserMode('book', bookingIntent(selectedService))) return;
+    if (!user?.uid) return;
     setBookingStatus('booking');
     
     const description = `Priority job request for ${selectedService.name} (Matched Pro: ${selectedService.proName || 'Local Specialist'})`;
@@ -1529,7 +1550,10 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
 
                   <div className="flex space-x-2">
                     <button 
-                      onClick={() => { if (requireUserMode('book')) setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id }); }}
+                      onClick={() => {
+                        const svc = { name: pro.role, price: pro.price, proName: pro.name, proId: pro.id };
+                        if (requireUserMode('book', bookingIntent(svc))) setSelectedService(svc);
+                      }}
                       disabled={bookingStatus !== 'idle'}
                       className="flex-1 py-3 bg-slate-900 border border-transparent hover:bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all flex items-center justify-center space-x-1.5 shadow-sm"
                     >

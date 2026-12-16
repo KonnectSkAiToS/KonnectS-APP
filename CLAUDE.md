@@ -1,3 +1,68 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Repo layout: several separate npm projects
+
+KonnectS is a UK "super app" (marketplace, local services, rides, worker verification, chat, Gemini assistant) on Firebase. Each folder below has its **own `package.json` and lockfile**: run `npm ci` and its commands from inside that folder.
+
+| Folder | What it is | Deployed as |
+|---|---|---|
+| `konnects/` | **The app** (React 19 + Vite + Tailwind 4, Express API in `server.ts`) | Hosting site `konnects1` (target `app`), on merge to `main` |
+| `support-portal/` | Support-staff portal (React + Vite), plus `functions/` (Cloud Functions, codebase `support`) | Hosting site `konnects-2f4a5` (target `portal`) |
+| `payments/` | Stripe Connect payout server (Cloud Functions, codebase `payments`, `europe-west2`) | `firebase deploy --only functions:payments` |
+| repo root | Only `firestore.rules`, `storage.rules`, `firebase.json`, indexes, `tests/rules/`, and lint/rules-test tooling | `firebase deploy --only firestore:rules` (manual) |
+| `bin/` | Dead code kept for reference. Never built, type-checked or imported. See `bin/README.md` | — |
+
+**Edit only `konnects/` for app changes.** The old repo-root copy of the app now lives in `bin/root-app/`. `scripts/check-repo-layout.sh` (CI) fails if `src/`, `server.ts`, `index.html`, `vite.config.*` or `public/` appear at the root, or if another `*/src/App.tsx` is added. It also fails on any file named `init`, any `node init` in a package.json script, a `*codebase*.pdf`, and on code near `login_index` that mentions email/mobile. These rules exist because malware was hidden in `init` hooks and `eslint.config.js` files. The "Guard against hidden code" workflow fails on any line with 40+ spaces between non-space characters (except in `.md`, lock and svg files), so don't align code with long runs of spaces.
+
+## Commands
+
+```bash
+# App (konnects/)
+cd konnects && npm ci
+npm run dev                  # tsx server.ts: Express + Vite middleware on http://127.0.0.1:3000
+npm run lint                 # tsc --noEmit && eslint .
+npm test                     # vitest run (unit tests, *.test.ts next to the code)
+npx vitest run src/services/chatService.test.ts      # one file
+npx vitest run -t "unread"                           # tests matching a name
+npm run build                # vite build + esbuild server.ts -> dist/server.cjs
+
+# Repo root
+npm ci
+npm run lint                 # eslint on firestore.rules + support-portal/src (konnects/ has its own config)
+npm run test:rules           # Firestore rules tests in the emulator (needs Java 21 + internet the first time)
+npx -y firebase-tools@15 emulators:exec --only firestore --project demo-konnects \
+  "vitest run --config vitest.rules.config.ts tests/rules/chat-four-accounts.rulestest.ts"   # one rules file
+npm run emulators:start      # auth 9099, firestore 8085, storage 9199 (project demo-konnects)
+
+# Support portal / payments
+cd support-portal && npm run dev    # http://localhost:3100; build = tsc --noEmit && vite build
+cd payments && npm test             # node --test (lib.test.js)
+```
+
+Run the app against local emulators with `VITE_USE_FIREBASE_EMULATORS=true npm run dev` (dev builds only; see `konnects/src/lib/firebase.ts`). `docs/CHAT_TESTING.md` explains how to seed test accounts (`npm run seed:chat-test`, emulator only, needs `CHAT_TEST_EMULATOR=1`).
+
+CI (`.github/workflows/repo-guards.yml`) runs on every PR: the layout check, `tsc` + `vitest` + `npm audit --audit-level=high` in `konnects/` and `support-portal/`, root lint + rules tests, and payments tests. The `.githooks/pre-commit` hook also blocks commits while `npm audit` reports high or critical findings. Deploy workflows build with `npx vite build` directly, so they don't run package.json build scripts.
+
+## Architecture
+
+**Firestore rules are the real access control.** The Firebase web config (`firebase-applet-config.json`) is public by design. It exists twice with identical content: the root copy is imported by `support-portal/src/lib.ts`, and `konnects/firebase-applet-config.json` is imported by the app and read by the API gateway. The database is a **named** Firestore database (`firestoreDatabaseId` in that config, `database` in `firebase.json`), not `(default)`. Under emulators the app uses the default database of `demo-konnects`. Any change to how data is written usually needs a matching change in `firestore.rules` and a test in `tests/rules/`.
+
+Key rules concepts (all in `firestore.rules`):
+- **Guests are Firebase anonymous users.** `isSignedIn()` reads include them, but writes need `isRealUser()`.
+- **Admin** = `admin: true` custom claim **or** a doc at `admins/{uid}`, created by hand in the Console only. **Support agents** = a doc at `support_agents/{uid}`. The support-portal rules are at the bottom of the same file and add narrower `match` blocks for collections declared earlier. Rules are OR'd, so a duplicate match is intentional (lint only warns about it).
+- `users/{uid}` can be read only by its owner and admins. Everyone else reads `public_profiles/{uid}`, a mirror with safe fields only, which the client publishes. Trust fields (`rating`, `reviewCount`, `verificationStatus: verified`, `isPremiumWorker`, `featured`) cannot be set by the client and must match the owner's `users` doc.
+- `login_index/{key}` holds only `{ uid, username }`, never email or phone (CI enforces this). `konnects/src/lib/loginIndex.ts` owns `normalizeUsername` / `usernameKey`.
+- One account is both customer and worker: `users.isWorker` says whether it can work, and `users.isWorkerMode` is the hat it wears now. Worker mode can sell, post and take jobs but cannot make offers or book. Chat is never restricted by mode or role (see `docs/CHAT_TESTING.md` for the required pairings).
+- `mobileNumber` may only be written when it equals the SMS-verified `phone_number` token claim.
+
+**App (`konnects/src/`).** No router: `App.tsx` switches views on an `activeTab` state, inside `AuthProvider` (`contexts/AuthContext.tsx` handles sign-in, profile auto-create and demo personas) and `LanguageProvider`. Older screens are in `components/`, newer ones in `features/` (`admin/`, `auth/`, `profile/`), with pure logic split out into testable files (`adminLogic.ts`, `validation.ts`). Firebase access goes through `lib/firebase.ts` (`db`, `auth`, `storage`, and `functions` in `europe-west2`). Chat messages are documents in the top-level `chats` collection (`services/chatService.ts`; `sendMessageSafely` uses a client message ID so a retry is idempotent). Demo personas and simulated sign-in only work in dev builds unless `VITE_ENABLE_DEMO_ACCOUNTS=true`.
+
+**AI API (`konnects/server.ts` + `konnects/gateway/`).** `server.ts` is an Express app whose `/api/gemini/*` routes call Gemini (`GEMINI_API_KEY`). Routes return canned fallback data when no key is set. Firebase Hosting only serves static files, so in production `/api/*` falls through to `index.html` and the app relies on those client fallbacks. The optional Cloud Run deploy (`konnects/Dockerfile`, `konnects/DEPLOY.md`) runs `gateway/index.ts` on `:8080`. The gateway verifies the Firebase ID token, applies rate limits and a body cap, then proxies to `server.ts` on loopback `:3000`, passing the UID in `x-verified-uid`. `server.ts` itself does no auth: `npm run dev` runs it without the gateway, so routes that need `x-verified-uid` return 401 locally. On the client, `lib/apiAuth.ts` (installed in `main.tsx`) wraps `window.fetch` so it adds the ID token to same-origin `/api/` calls. Don't add tokens at each call site.
+
+**Payments (`payments/`).** Stripe Connect Express onboarding and payout status only. `payout_accounts/{uid}` is written only by the server. Only test keys are accepted unless `ALLOW_LIVE_PAYMENTS=true`.
+
 <!-- BEGIN AWS Agent Toolkit rules -->
 # AWS Guidance for the new AWS experience
 
