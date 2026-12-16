@@ -53,3 +53,24 @@ test('errors the app would only see as "internal" get a reason', () => {
   assert.match(explainError(cfg).message, /should start with sk_test_/);
   assert.strictEqual(explainError(new Error('boom')), null);
 });
+
+const { extractSecretKey, extractWebhookSecret } = require('./lib');
+test('the key is picked out of a messy file', () => {
+  assert.strictEqual(extractSecretKey('﻿sk_test_Abc123\r\n'), 'sk_test_Abc123');
+  // both keys saved in one file
+  assert.strictEqual(extractSecretKey('sk_test_Abc123\r\nwhsec_Xyz/9=\r\n'), 'sk_test_Abc123');
+  assert.strictEqual(extractWebhookSecret('sk_test_Abc123\r\nwhsec_Xyz/9=\r\n'), 'whsec_Xyz/9=');
+  // same key pasted twice
+  assert.strictEqual(extractSecretKey('sk_test_Abc123 sk_test_Abc123'), 'sk_test_Abc123');
+  assert.strictEqual(extractSecretKey('Secret key: sk_test_Abc123'), 'sk_test_Abc123');
+  // pasted twice with nothing in between
+  assert.strictEqual(extractSecretKey('sk_test_Abc123sk_test_Abc123'), 'sk_test_Abc123');
+  assert.strictEqual(extractWebhookSecret('whsec_Xyz9whsec_Xyz9'), 'whsec_Xyz9');
+});
+test('two different keys are refused with a clear reason', () => {
+  assert.throws(() => extractSecretKey('sk_test_aaa\nsk_test_bbb'), /2 different keys/);
+});
+test('a bad header character is explained as a key problem, not an outage', () => {
+  const r = explainError({ type: 'StripeConnectionError', message: 'Invalid character in header content ["Authorization"]' });
+  assert.strictEqual(r.code, 'failed-precondition');
+});

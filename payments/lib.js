@@ -8,9 +8,29 @@ function configError(message) {
   return err;
 }
 
-// Keys pasted on Windows often carry a trailing newline or spaces, which Stripe then rejects.
+// Keys pasted on Windows often carry a trailing newline, spaces, a byte-order mark, or end up twice in a
+// file. Keep only the key itself: anything else in an HTTP header makes Stripe refuse the request.
 function cleanKey(key) {
-  return typeof key === 'string' ? key.trim() : '';
+  return typeof key === 'string' ? key.replace(/^\uFEFF/, '').trim() : '';
+}
+
+function extractOne(raw, pattern, what, command) {
+  const found = [...new Set(cleanKey(raw).match(pattern) || [])];
+  if (found.length === 0) return cleanKey(raw); // let assertKeyAllowed / Stripe explain what is wrong
+  if (found.length > 1) {
+    throw configError(`The saved ${what} contains ${found.length} different keys. Save only one with: ${command}`);
+  }
+  return found[0];
+}
+
+function extractSecretKey(raw) {
+  return extractOne(raw, /(?:sk|rk)_(?:test|live)_(?:(?!(?:sk|rk)_(?:test|live)_)[A-Za-z0-9])+/g, 'STRIPE_SECRET_KEY',
+    'firebase functions:secrets:set STRIPE_SECRET_KEY --data-file key.txt');
+}
+
+function extractWebhookSecret(raw) {
+  return extractOne(raw, /whsec_(?:(?!whsec_)[A-Za-z0-9+/=])+/g, 'STRIPE_WEBHOOK_SECRET',
+    'firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --data-file whsec.txt');
 }
 
 function assertKeyAllowed(key, allowLive) {
@@ -77,8 +97,12 @@ function explainError(err) {
     case 'StripePermissionError':
     case 'StripeInvalidRequestError':
       return { code: 'failed-precondition', message: `Stripe: ${err.message}` };
-    case 'StripeRateLimitError':
     case 'StripeConnectionError':
+      if (/Invalid character in header/i.test(err.message || '') || err.code === 'ERR_INVALID_CHAR') {
+        return { code: 'failed-precondition', message: 'The saved Stripe key contains extra characters. Save only the sk_test_ key, alone in its file, with: firebase functions:secrets:set STRIPE_SECRET_KEY --data-file key.txt' };
+      }
+      return { code: 'unavailable', message: 'Stripe is not responding right now. Please try again in a minute.' };
+    case 'StripeRateLimitError':
     case 'StripeAPIError':
       return { code: 'unavailable', message: 'Stripe is not responding right now. Please try again in a minute.' };
     default:
@@ -86,4 +110,4 @@ function explainError(err) {
   }
 }
 
-module.exports = { cleanKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+module.exports = { cleanKey, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
