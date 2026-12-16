@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -153,45 +153,49 @@ exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async 
 });
 
 
-// Buyer pays for a marketplace item. Destination charge: Stripe holds the money,
-// sends the seller their share to their Express account and keeps KonnectS 5% commission.
-// The buyer never pays KonnectS bank directly and KonnectS never holds seller money.
+// Buyer pays for a marketplace bag (or one item). Destination charge: Stripe takes the card payment,
+// sends the seller their share to their connected account and keeps KonnectS 5% commission on the
+// items. Prices and delivery come from Firestore and the server, never from the app.
 exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
     throw new HttpsError('permission-denied', 'Create an account to buy.');
   }
-  const itemId = req.data?.itemId;
-  if (!itemId || typeof itemId !== 'string') throw new HttpsError('invalid-argument', 'Missing item.');
-  const itemSnap = await db.doc(`items/${itemId}`).get();
-  if (!itemSnap.exists) throw new HttpsError('not-found', 'Item not found.');
-  const item = itemSnap.data();
-  if (item.status !== 'available') throw new HttpsError('failed-precondition', 'Item is not available.');
-  if (item.sellerId === req.auth.uid) throw new HttpsError('failed-precondition', 'You cannot buy your own item.');
-  const sellerSnap = await payoutDoc(item.sellerId).get();
-  const seller = sellerSnap.exists ? sellerSnap.data() : null;
-  if (!sellerCanBePaid(seller)) {
-    throw new HttpsError('failed-precondition', 'Seller has not set up payouts yet.');
+  const raw = Array.isArray(req.data?.itemIds) ? req.data.itemIds : (req.data?.itemId ? [req.data.itemId] : []);
+  const itemIds = [...new Set(raw.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)))].sort();
+  if (itemIds.length === 0 || itemIds.length !== raw.length) throw new HttpsError('invalid-argument', 'Missing or invalid items.');
+  const snaps = await db.getAll(...itemIds.map(id => db.doc(`items/${id}`)));
+  const missing = snaps.find(snap => !snap.exists);
+  if (missing) throw new HttpsError('not-found', 'An item in your bag no longer exists.');
+  const items = snaps.map(snap => ({ id: snap.id, ...snap.data() }));
+
+  let bag;
+  try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping }); }
+  catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
+
+  const sellerSnap = await payoutDoc(bag.sellerId).get();
+  if (!sellerCanBePaid(sellerSnap.exists ? sellerSnap.data() : null)) {
+    throw new HttpsError('failed-precondition', 'This seller has not set up payouts yet, so they cannot take card payments.');
   }
-  let amount;
-  try { amount = priceToPence(item.price); } catch { throw new HttpsError('failed-precondition', 'Item price is not payable.'); }
   const origins = allowedOrigins();
   const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
+  const meta = {
+    itemIds: itemIds.join(','), buyerId: req.auth.uid, sellerId: bag.sellerId,
+    itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
+    commissionPence: String(bag.commissionPence), delivery: bag.method,
+  };
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
-    line_items: [{ quantity: 1, price_data: {
-      currency: 'gbp', unit_amount: amount,
-      product_data: { name: String(item.title || 'KonnectS item').slice(0, 200) },
-    } }],
+    line_items: bag.lines,
     payment_intent_data: {
-      application_fee_amount: commissionPence(amount),
-      transfer_data: { destination: seller.stripeAccountId },
-      metadata: { itemId, buyerId: req.auth.uid, sellerId: item.sellerId },
+      application_fee_amount: bag.commissionPence,
+      transfer_data: { destination: sellerSnap.data().stripeAccountId },
+      metadata: meta,
     },
-    metadata: { itemId, buyerId: req.auth.uid, sellerId: item.sellerId },
+    metadata: meta,
     success_url: `${back}?checkout=done`,
     cancel_url: `${back}?checkout=cancelled`,
-  }, { idempotencyKey: `konnects-checkout-${itemId}-${req.auth.uid}-${amount}` });
+  }, { idempotencyKey: `konnects-bag-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
   return { url: session.url };
 });
 
@@ -203,7 +207,13 @@ exports.stripeWebhook = onRequest(
     if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
     let event;
     try {
-      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], extractWebhookSecret(STRIPE_WEBHOOK_SECRET.value()));
+      // One secret per Stripe webhook destination; accept the event if any of them signed it.
+      let lastErr;
+      for (const secret of extractWebhookSecrets(STRIPE_WEBHOOK_SECRET.value())) {
+        try { event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], secret); break; }
+        catch (err) { lastErr = err; }
+      }
+      if (!event) throw lastErr;
     } catch (err) {
       logger.warn('Rejected Stripe webhook', { reason: err.message });
       res.status(400).send('Bad signature');
@@ -213,14 +223,24 @@ exports.stripeWebhook = onRequest(
       if (event.type === 'checkout.session.completed') {
         const s = event.data.object;
         const m = s.metadata || {};
-        if (s.payment_status === 'paid' && m.itemId && m.buyerId && m.sellerId) {
-          await db.doc(`orders/${s.id}`).set({
-            itemId: m.itemId, buyerId: m.buyerId, sellerId: m.sellerId,
-            amountPence: s.amount_total, commissionPence: commissionPence(s.amount_total),
+        // Bags carry itemIds; sessions made before bags carry a single itemId.
+        const itemIds = (m.itemIds || m.itemId || '').split(',').filter(Boolean);
+        if (s.payment_status === 'paid' && itemIds.length && m.buyerId && m.sellerId) {
+          const batch = db.batch();
+          batch.set(db.doc(`orders/${s.id}`), {
+            itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
+            amountPence: s.amount_total,
+            itemsPence: Number(m.itemsPence) || s.amount_total,
+            deliveryPence: Number(m.deliveryPence) || 0,
+            delivery: m.delivery || null,
+            commissionPence: Number(m.commissionPence) || commissionPence(s.amount_total),
             status: 'paid', livemode: s.livemode === true,
             createdAt: FieldValue.serverTimestamp(),
           }, { merge: true });
-          await db.doc(`items/${m.itemId}`).set({ status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          for (const id of itemIds) {
+            batch.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          }
+          await batch.commit();
         }
       }
       if (event.type === 'account.updated') {

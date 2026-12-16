@@ -11,7 +11,7 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 | `createPayoutOnboardingLink` | the app (worker, "Set up payouts") | Creates the worker's Stripe account once (Accounts v2: recipient with Express dashboard), returns a link to Stripe's own sign-up page |
 | `refreshPayoutStatus` | the app, when the worker comes back | Reads the account from Stripe and updates `payout_accounts/{uid}` |
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
-| `createCheckoutSession` | the app (buyer, "Buy") | Stripe Checkout for an item; destination charge, 5% application fee to KonnectS |
+| `createCheckoutSession` | the app (buyer, shopping bag "Pay") | Stripe Checkout for a bag from one seller: item prices from Firestore, delivery set by the server (£4.99 standard, £3.50 group), destination charge to the seller, 5% commission on the items |
 | `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` writes `orders/{sessionId}` paid and marks item sold |
 
 `payout_accounts/{uid}` holds only the Stripe account id and on/off flags, never bank or ID details.
@@ -48,15 +48,17 @@ the `ALLOW_LIVE_PAYMENTS` parameter to `true`. That way a live key pasted by mis
    firebase deploy --only functions:payments
    ```
    The first deploy may ask for `STRIPE_WEBHOOK_SECRET`; enter `whsec_placeholder` and replace it in step 5.
-4. In Stripe, **Developers → Webhooks → Add endpoint**:
-   - URL: `https://europe-west2-konnects-2f4a5.cloudfunctions.net/stripeWebhook`
-   - Listen to: **Events on Connected accounts**
-   - Events: `account.updated` (connected accounts) and `checkout.session.completed` (your account)
-5. Copy the endpoint's signing secret (starts `whsec_`), then:
+4. In Stripe, **Developers → Webhooks**, add **two** event destinations, both pointing at
+   `https://europe-west2-konnects-2f4a5.cloudfunctions.net/stripeWebhook`
+   (Stripe sends each kind of event from a different place, and each destination has its own secret):
+   - **Events from: Connected accounts**, event `account.updated` (workers' payout status)
+   - **Events from: Your account**, event `checkout.session.completed` (a buyer paid: marks the order paid and the items sold)
+5. Copy **both** signing secrets (each starts `whsec_`) into `whsec.txt`, one per line, then:
    ```
-   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET
+   firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --data-file whsec.txt
    firebase deploy --only functions:payments
    ```
+   The server accepts an event signed with either secret.
 6. Deploy the Firestore rules (`firebase deploy --only firestore:rules`) and the app as usual.
 
 ## Try it
