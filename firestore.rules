@@ -1070,6 +1070,55 @@ service cloud.firestore {
     // ---------- Payouts (Stripe Connect) ----------
     // Written only by the payment server (payments/index.js) with the Admin SDK. A worker may read
     // their own payout status; nobody can write it from the app, so "payouts enabled" cannot be faked.
+    // ---------- Ride requests (real dispatch) ----------
+    // Rider creates a searching request; a worker-mode driver claims it and
+    // progresses it. Nobody can fake another rider/driver or delete history.
+    match /ride_requests/{rideId} {
+      function isValidRideCreate(data) {
+        return data.keys().hasOnly(['riderId', 'riderName', 'pickup', 'destination',
+                 'pickupLat', 'pickupLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt']) &&
+               data.riderId == request.auth.uid &&
+               data.pickup is string && data.pickup.size() > 0 && data.pickup.size() <= 300 &&
+               data.destination is string && data.destination.size() > 0 && data.destination.size() <= 300 &&
+               data.vehicleClass in ['standard', 'xl'] &&
+               data.fareEstimatePence is int && data.fareEstimatePence > 0 && data.fareEstimatePence <= 100000 &&
+               data.status == 'searching' &&
+               data.createdAt == request.time &&
+               (!('pickupLat' in data) || (data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90)) &&
+               (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180)) &&
+               (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100));
+      }
+      allow read: if isSignedIn() && (
+        resource.data.riderId == request.auth.uid ||
+        resource.data.get('driverId', '') == request.auth.uid ||
+        (resource.data.status == 'searching' && (isWorkerUser() || inWorkerMode()))
+      );
+      allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
+      allow update: if isRealUser() && (
+        // Rider cancels own ride while searching/accepted, nothing else.
+        (isOwner(existing().riderId) &&
+         existing().status in ['searching', 'accepted'] &&
+         changed().hasOnly(['status', 'updatedAt']) &&
+         incoming().status == 'cancelled') ||
+        // Driver claims an unassigned searching ride (not their own request).
+        ((isWorkerUser() || inWorkerMode()) &&
+         existing().status == 'searching' &&
+         !('driverId' in existing()) &&
+         existing().riderId != request.auth.uid &&
+         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         incoming().driverId == request.auth.uid &&
+         incoming().driverName is string && incoming().driverName.size() <= 100 &&
+         incoming().status == 'accepted') ||
+        // Assigned driver progresses own ride one step at a time.
+        (isOwner(existing().get('driverId', '')) &&
+         changed().hasOnly(['status', 'updatedAt']) &&
+         ((existing().status == 'accepted' && incoming().status == 'driver_arriving') ||
+          (existing().status == 'driver_arriving' && incoming().status == 'in_progress') ||
+          (existing().status == 'in_progress' && incoming().status == 'completed')))
+      );
+      allow delete: if false;
+    }
+
     match /payout_accounts/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow write: if false;
