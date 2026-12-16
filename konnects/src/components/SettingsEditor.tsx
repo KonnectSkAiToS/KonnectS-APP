@@ -8,6 +8,8 @@ import {
   Upload, Image, Camera, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useLocation, useNavigate } from 'react-router';
+import { parseProfilePath, profilePath, type SettingsSection } from '../routes';
 import { haptics } from '../utils/haptics';
 import { resetTourLocally } from '../utils/tourState';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,7 +24,11 @@ import { isUsernameTaken } from '../utils/usernameUtils';
 export function SettingsEditor() {
   const { profile, updateProfile } = useAuth();
   const { language, setLanguage, t } = useLanguage();
-  const [activeTab, setActiveTab ] = useState<string>('profile');
+  // The open settings section lives in the URL (/profile/settings/security).
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const activeTab: string = parseProfilePath(pathname).section;
+  const setActiveTab = (section: string) => navigate(profilePath('settings', section as SettingsSection));
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
 
   // --- REAL-TIME BATTERY, DIAGNOSTIC, RETRIEVAL PING & SCHEMA SANITY STATES ---
@@ -2342,11 +2348,11 @@ export function SettingsEditor() {
 
                 <div className="p-4 bg-slate-50 dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded-2xl space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Worker Experience Reels & Camera</span>
-                    <span className="text-[10px] font-mono text-emerald-500 font-bold">4 files • 2,180 lines</span>
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Showcase portfolios</span>
+                    <span className="text-[10px] font-mono text-emerald-500 font-bold">23 files • 2,489 lines</span>
                   </div>
                   <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    WorkerReelsModule.tsx, ReelViewerModal.tsx, ReportIssueModal.tsx (device camera evidence capture), reels.ts, reelsData.ts.
+                    features/showcase/ (portfolio grid, photo upload, saved workers), ReportIssueModal.tsx (device camera evidence capture).
                   </p>
                 </div>
 

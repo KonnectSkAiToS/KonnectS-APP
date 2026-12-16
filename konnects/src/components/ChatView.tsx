@@ -7,6 +7,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { collection, query, where, orderBy, onSnapshot, limit, doc, getDoc, getDocs, setDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { publishPublicProfile } from '../features/profile/publicProfile';
 import { ChatMessage } from '../types';
 import { sendMessageSafely, containsContactDetails, CONTACT_POLICY_MESSAGE, MAX_CHAT_MESSAGE_LENGTH, isUnreadFor, chatRoleLabel, chatModeLabel, chatDisplayName, chatTickState, chatTickLabel, formatUnreadBadge, setTyping, clearTyping, isTypingActive, presenceState, presenceLabel, blockUser, unblockUser, reportUser, setChatMuted, unreadTotalExcludingMuted, typingDocId, directRoomId, TYPING_WRITE_THROTTLE_MS, REPORT_REASONS, type ReportReason } from '../services/chatService';
 import { getQuickReplies } from '../services/geminiService';
@@ -230,21 +231,7 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
     (async () => {
       if (profile?.username) {
         try {
-          await setDoc(doc(db, 'public_profiles', user.uid), {
-            uid: user.uid,
-            username: profile.username,
-            fullName: profile.fullName || profile.username,
-            isWorker: Boolean(profile.isWorker),
-            isWorkerMode: Boolean(profile.isWorkerMode),
-            ...(profile.workerType ? { workerType: profile.workerType } : {}),
-            rating: profile.rating || 0,
-            reviewCount: profile.reviewCount || 0,
-            verificationStatus: profile.verificationStatus || '',
-            isPremiumWorker: Boolean(profile.isPremiumWorker),
-            featured: Boolean(profile.featured),
-            ...((profile.avatarUrl || profile.photoURL) ? { avatarUrl: profile.avatarUrl || profile.photoURL } : {}),
-            updatedAt: serverTimestamp(),
-          }, { merge: true });
+          await publishPublicProfile(user.uid, profile);
         } catch (error) {
           console.warn('Public profile mirror failed (directory still loads)', error);
         }

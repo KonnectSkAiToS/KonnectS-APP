@@ -54,7 +54,7 @@ export function PayoutSetupCard() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('payouts')) {
       url.searchParams.delete('payouts');
-      window.history.replaceState(null, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
     }
   }, [loaded, account]);
 

@@ -4,6 +4,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -11,6 +12,7 @@ import { UserProfile } from '../types';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
 import { ensureLoginIndex } from '../lib/loginIndex';
 import { IntentInput, PendingIntent, createIntent, loadIntent, saveIntent } from '../features/auth/pendingIntent';
+import { authPath, parseAuthPath } from '../routes';
 
 // Firestore rejects `undefined` field values, so drop them before writing.
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
@@ -193,7 +195,7 @@ interface AuthContextType {
   clearPendingIntent: () => void;
   // Signed-in accounts are in one of two modes (users/{uid}.isWorkerMode).
   // A normal user (worker mode off) can view, buy and book. A worker (worker
-  // mode on) can sell, post reels/pics/posts and offer services or rides, but
+  // mode on) can sell, post portfolio work and offer services or rides, but
   // cannot buy or book. Call requireWorkerMode() before a sell/post/offer
   // action and requireUserMode() before a buy/book action: each returns true
   // when the account is in the right mode, otherwise it opens the "switch
@@ -227,7 +229,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
   const [modePrompt, setModePrompt] = useState<ModePrompt | null>(null);
-  const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
+  // The sign-in overlay is a URL (/login, /signup), so it can be linked to and the Back button closes it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const authEntryMode = parseAuthPath(location.pathname);
+  const routerRef = useRef({ navigate, location });
+  useEffect(() => {
+    routerRef.current = { navigate, location };
+  });
+  const leaveAuthRoute = () => {
+    const { navigate: go, location: here } = routerRef.current;
+    if (!parseAuthPath(here.pathname)) return;
+    // Opened from inside the app: step back to where the person was. Opened by typing the address: go Home.
+    if (here.key !== 'default') go(-1);
+    else go('/', { replace: true });
+  };
   const [pendingIntent, setPendingIntent] = useState<PendingIntent | null>(() => loadIntent(sessionStorage));
   // Set once Firebase refuses anonymous sign-in (not enabled in the Console): stop retrying.
   const guestUnavailableRef = useRef(false);
@@ -250,7 +266,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signInAnonymously(auth);
       // If the sign-in overlay is open (guest tapped Log in, then chose
       // guest browsing again), close it and return to the app.
-      setAuthEntryMode(null);
+      leaveAuthRoute();
     } catch (err: any) {
       if (err?.code === 'auth/operation-not-allowed') {
         throw new Error('Guest browsing is not switched on yet. Please create an account or log in.');
@@ -298,14 +314,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const openAuth = (mode: 'signup' | 'login') => {
     setSignInPromptOpen(false);
-    setAuthEntryMode(mode);
+    if (parseAuthPath(location.pathname) === mode) return;
+    navigate(authPath(mode), { replace: parseAuthPath(location.pathname) !== null });
   };
 
   // Closing the sign-in overlay without signing in abandons the action.
   const closeAuth = () => {
-    setAuthEntryMode(null);
+    leaveAuthRoute();
     clearPendingIntent();
   };
+
+  // A signed-in person has no use for /login or /signup (they opened it by hand, or just signed in).
+  useEffect(() => {
+    if (authEntryMode && user && !user.isAnonymous) leaveAuthRoute();
+  }, [authEntryMode, user]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | undefined;
@@ -318,7 +340,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setUser(user);
       if (user && !user.isAnonymous) {
-        setAuthEntryMode(null);
         setSignInPromptOpen(false);
       }
 
@@ -813,7 +834,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     emailLinkUrlRef.current = window.location.href;
     // Take the one-time code out of the address bar/history straight away;
     // the captured link above is what a retry uses.
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
     let stored: string | null = null;
     try { stored = localStorage.getItem(EMAIL_LINK_STORAGE_KEY); } catch { /* storage unavailable */ }
     if (stored) {

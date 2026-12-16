@@ -127,17 +127,17 @@ export function CommunitySafety() {
     <div className="p-6 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[36px] space-y-4 text-left">
       <div className="flex justify-between items-center px-1 flex-row">
         <div>
-          <h4 className="font-extrabold text-sm text-slate-900 dark:text-white tracking-tight flex items-center gap-1.5">
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white tracking-tight flex items-center gap-1.5">
             <span className="text-rose-500 animate-pulse">📢</span>
             <span>Community Safety Broadcast</span>
           </h4>
-          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-widest mt-0.5">
+          <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold mt-0.5">
             Broadcast urgent, high-radar events within a 1-mile grid
           </p>
         </div>
         <button
           onClick={() => { haptics.light(); setShowBroadcastModal(true); }}
-          className="bg-slate-900 hover:bg-slate-800 text-white dark:bg-indigo-650 dark:hover:bg-indigo-600 px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer border-none shadow-xs"
+          className="bg-slate-900 hover:bg-slate-800 text-white dark:bg-indigo-650 dark:hover:bg-indigo-600 px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer border-none shadow-xs"
         >
           <Plus size={12} />
           <span>Broadcast</span>
@@ -148,7 +148,7 @@ export function CommunitySafety() {
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="p-3.5 bg-emerald-50 border border-emerald-100 text-emerald-800 rounded-2xl flex items-center space-x-2 text-[11px] font-bold"
+          className="p-3.5 bg-emerald-50 border border-emerald-100 text-emerald-800 rounded-2xl flex items-center space-x-2 text-xs font-bold"
         >
           <CheckCircle2 size={14} className="text-emerald-500" />
           <span>{successMsg}</span>
@@ -160,7 +160,7 @@ export function CommunitySafety() {
         {alerts.length === 0 ? (
           <div className="p-8 text-center text-slate-400 border border-dashed border-slate-200 rounded-2xl">
             <ShieldOff size={24} className="mx-auto mb-2 text-slate-300" />
-            <p className="text-[10.5px] font-semibold">No active safety broadcasts reported in your 1-mile radius</p>
+            <p className="text-xs font-semibold">No active safety broadcasts reported in your 1-mile radius</p>
           </div>
         ) : (
           alerts.map((al) => {
@@ -179,7 +179,7 @@ export function CommunitySafety() {
                 {/* Active blinker */}
                 <div className="absolute top-3.5 right-3.5 flex items-center space-x-1 flex-row">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-                  <span className="text-[8px] font-black uppercase tracking-wider text-rose-550">Active Broadcast</span>
+                  <span className="text-xs font-semibold text-rose-550">Active Broadcast</span>
                 </div>
 
                 <div className={`p-3 rounded-xl shrink-0 ${theme.bg} border ${theme.border}`}>
@@ -188,18 +188,18 @@ export function CommunitySafety() {
 
                 <div className="space-y-1 pr-14 select-none">
                   <div className="flex items-center space-x-1 flex-wrap">
-                    <span className="text-[8.5px] font-black text-rose-650 dark:text-rose-450 uppercase tracking-widest">{al.category}</span>
+                    <span className="text-xs font-semibold text-rose-650 dark:text-rose-450">{al.category}</span>
                     <span className="text-slate-300">•</span>
-                    <span className="text-[9px] font-bold text-slate-400 font-mono flex items-center gap-0.5">
+                    <span className="text-xs font-bold text-slate-400 font-mono flex items-center gap-0.5">
                       <Clock size={8.5} />
                       {relativeTimeStr}
                     </span>
                   </div>
 
-                  <h5 className="font-extrabold text-xs text-slate-900 dark:text-white leading-tight capitalize">{al.title}</h5>
-                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-normal font-semibold">{al.description}</p>
+                  <h5 className="font-semibold text-xs text-slate-900 dark:text-white leading-tight capitalize">{al.title}</h5>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-normal font-semibold">{al.description}</p>
 
-                  <div className="flex items-center space-x-3 pt-1 text-[9px] font-bold text-slate-400">
+                  <div className="flex items-center space-x-3 pt-1 text-xs font-bold text-slate-400">
                     <span className="flex items-center gap-0.5">
                       <MapPin size={9.5} className="text-emerald-500" />
                       {al.locationName}
@@ -242,13 +242,13 @@ export function CommunitySafety() {
                 <div className="w-12 h-12 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto mb-2.5 border border-rose-100">
                   <ShieldAlert size={24} className="animate-bounce" />
                 </div>
-                <h3 className="text-base font-black tracking-tight text-slate-900 dark:text-white">Broadcast Safety Incident</h3>
-                <p className="text-[11px] text-slate-400 dark:text-slate-500 font-semibold mt-0.5">Send a high-priority push alert to nearby neighbors within 1 mile.</p>
+                <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">Broadcast Safety Incident</h3>
+                <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold mt-0.5">Send a high-priority push alert to nearby neighbors within 1 mile.</p>
               </div>
 
               <form onSubmit={handleBroadcastSubmit} className="space-y-3.5">
                 <div>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Alert Category</label>
+                  <label className="text-xs font-semibold text-slate-400 block mb-1">Alert Category</label>
                   <div className="grid grid-cols-3 gap-2">
                     {[
                       { label: '⚠️ Hazard', value: 'hazard' },
@@ -259,7 +259,7 @@ export function CommunitySafety() {
                         key={catOpt.value}
                         type="button"
                         onClick={() => { haptics.light(); setCategory(catOpt.value as any); }}
-                        className={`py-2 px-1 rounded-xl text-[10px] font-black uppercase tracking-wider text-center border cursor-pointer transition-all ${
+                        className={`py-2 px-1 rounded-xl text-xs font-semibold text-center border cursor-pointer transition-all ${
                           category === catOpt.value
                             ? 'bg-rose-500 border-rose-500 text-white shadow-xs'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-150'
@@ -272,7 +272,7 @@ export function CommunitySafety() {
                 </div>
 
                 <div>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Alert Brief Title</label>
+                  <label className="text-xs font-semibold text-slate-400 block mb-1">Alert Brief Title</label>
                   <input
                     type="text"
                     required
@@ -284,7 +284,7 @@ export function CommunitySafety() {
                 </div>
 
                 <div>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Details & Core Directions</label>
+                  <label className="text-xs font-semibold text-slate-400 block mb-1">Details & Core Directions</label>
                   <textarea
                     required
                     rows={2.5}
@@ -297,7 +297,7 @@ export function CommunitySafety() {
 
                 <div className="grid grid-cols-2 gap-3.5">
                   <div>
-                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Grid Radius (Miles)</label>
+                    <label className="text-xs font-semibold text-slate-400 block mb-1">Grid Radius (Miles)</label>
                     <select
                       value={radiusMiles}
                       onChange={(e) => setRadiusMiles(parseFloat(e.target.value))}
@@ -309,7 +309,7 @@ export function CommunitySafety() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Alert Lifespan</label>
+                    <label className="text-xs font-semibold text-slate-400 block mb-1">Alert Lifespan</label>
                     <select
                       value={durationMinutes}
                       onChange={(e) => setDurationMinutes(parseInt(e.target.value))}
@@ -324,7 +324,7 @@ export function CommunitySafety() {
                 </div>
 
                 <div>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">Location Coordinates Context</label>
+                  <label className="text-xs font-semibold text-slate-400 block mb-1">Location Coordinates Context</label>
                   <input
                     type="text"
                     required
@@ -337,7 +337,7 @@ export function CommunitySafety() {
                 <button
                   type="submit"
                   disabled={broadcasting}
-                  className="w-full py-4 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer border-none shadow-md shadow-rose-100"
+                  className="w-full py-4 bg-rose-500 hover:bg-rose-600 text-white rounded-2xl text-xs font-semibold transition-all cursor-pointer border-none shadow-md shadow-rose-100"
                 >
                   {broadcasting ? 'Broadcasting via Satellites...' : 'Trigger Community Alert Broadcast 🚨'}
                 </button>

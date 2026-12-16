@@ -14,7 +14,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Clock, MapPin, PoundSterling, Bell, MessageSquare, ToggleLeft, ToggleRight, Search, Settings, AlertCircle, User, Shield, Wrench, CreditCard, Users, ShieldCheck, TrendingUp, CheckCircle2, Star, Zap, Package, ArrowRight, Briefcase, ScanFace, FileText, Award, DollarSign, Calendar, Sparkles, Plus, Image } from 'lucide-react';
 import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
-import { WorkerReelsModule } from './WorkerReelsModule';
+import { ManagePortfolio } from '../features/showcase';
 import { PayoutSetupCard } from './PayoutSetupCard';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
@@ -89,7 +89,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
 
   // Subtabbing and Pro Toolkit states
-  const [subTab, setSubTab] = useState<'requests' | 'history' | 'reels' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'history' | 'portfolio' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax'>('requests');
   const [quoteDistance, setQuoteDistance] = useState<number>(5);
   const [quoteHours, setQuoteHours] = useState<number>(2);
   const [quoteIsFreeNear, setQuoteIsFreeNear] = useState<boolean>(false);
@@ -1495,7 +1495,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         {[
           { id: 'requests', label: 'Orders' },
           { id: 'history', label: 'Work' },
-          { id: 'reels', label: 'Reels 🎬' },
+          { id: 'portfolio', label: 'Portfolio' },
           { id: 'bills', label: 'Bills' },
           { id: 'crm', label: 'CRM' },
           { id: 'earnings_tax', label: 'HMRC & Tax' },
@@ -1648,26 +1648,13 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         </section>
       )}
 
-      {subTab === 'reels' && (
-        <section className="mb-10 space-y-4">
-          <div className="p-4 bg-gradient-to-r from-indigo-900 to-slate-900 rounded-3xl text-white flex items-center justify-between shadow-md">
-            <div>
-              <span className="text-[9px] uppercase font-black tracking-widest text-indigo-300 block">Dedicated Separate Space</span>
-              <h4 className="text-xs font-black text-white mt-0.5">Showcase Space: Reels, Work Pics & Post Area</h4>
-              <p className="text-[10px] text-slate-350 mt-0.5">Explore the dedicated public space accessible from bottom navigation and header.</p>
-            </div>
-            <button
-              onClick={() => {
-                if ((window as any).__navigateTab) {
-                  (window as any).__navigateTab('showcase');
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-white text-slate-900 font-black text-[10px] uppercase tracking-wider shrink-0 active:scale-95 transition-all cursor-pointer border-none"
-            >
-              Open Full Space &rarr;
-            </button>
+      {subTab === 'portfolio' && (
+        <section className="mb-10 space-y-3">
+          <div>
+            <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">Your portfolio</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Photos of your finished jobs. Customers nearby see them in Showcase.</p>
           </div>
-          <WorkerReelsModule />
+          <ManagePortfolio />
         </section>
       )}
 

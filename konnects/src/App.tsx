@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { Navigate, useLocation, useNavigate, type NavigateOptions } from "react-router";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { LanguageProvider } from "./contexts/LanguageContext";
 import { Navigation } from "./components/Navigation";
@@ -43,7 +44,7 @@ import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, where } 
 import { isUnreadFor, formatUnreadBadge, heartbeatPresence, unreadTotalExcludingMuted, PRESENCE_HEARTBEAT_MS } from "./services/chatService";
 import { db } from "./lib/firebase";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { ShowcaseSpaceView } from "./components/ShowcaseSpaceView";
+import { ShowcaseView } from "./features/showcase";
 import { OnboardingFlow } from "./features/auth/OnboardingFlow";
 import {
   AccountBlockedScreen,
@@ -54,24 +55,60 @@ import {
 import { EmailVerificationGate } from "./features/auth/EmailVerificationGate";
 import { useResumeIntent } from "./features/auth/useResumeIntent";
 import { payloadString } from "./features/auth/pendingIntent";
+import {
+  chatPath,
+  isKnownPath,
+  parseChatPath,
+  pathForTab,
+  servicesModeForPath,
+  servicesPath,
+  tabForPath,
+  APP_TABS,
+  type AppTab,
+} from "./routes";
 
-type Tab =
-  | "home"
-  | "showcase"
-  | "marketplace"
-  | "services"
-  | "rides"
-  | "profile"
-  | "workspace";
+type Tab = AppTab;
 
 function AppContent() {
   const { user, profile, loading, isGuest, requireAccount, pendingIntent, modePrompt, dismissModePrompt, toggleWorkerMode, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth } = useAuth();
+
+  // The address bar decides what is on screen (see routes.ts). `navigateRef` lets the
+  // window helpers below (voice, tour, search) navigate without going stale.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const navigateRef = useRef(navigate);
+  useEffect(() => {
+    navigateRef.current = navigate;
+  });
+  const goTo = (path: string, options?: NavigateOptions) => {
+    if (!options && window.location.pathname === path) return;
+    navigateRef.current(path, options);
+  };
+
+  // Chat, the admin panel and the sign-in screen are overlays: the page behind keeps its tab.
+  const routeTab = tabForPath(location.pathname);
+  const [backgroundTab, setBackgroundTab] = useState<Tab>("home");
+  if (routeTab && routeTab !== backgroundTab) setBackgroundTab(routeTab);
+  const activeTab: Tab = routeTab ?? backgroundTab;
+
+  // Chat lives at /chat (inbox) and /chat/<uid>. The name is only a display hint passed along
+  // when the chat is opened from inside the app; a typed address shows the person's profile name.
+  const chatRoute = parseChatPath(location.pathname);
+  const chatNameHint = (location.state as { name?: string } | null)?.name;
+  const chattingWith = chatRoute
+    ? { id: chatRoute.recipientId, name: chatNameHint ?? (chatRoute.recipientId ? "Chat" : "Inbox") }
+    : null;
+  const closeChat = () => {
+    // Opened from inside the app: step back to the page behind. Opened by typing the address: go to that page.
+    if (location.key !== "default") navigate(-1);
+    else navigate(pathForTab(activeTab), { replace: true });
+  };
 
   // Guests browse freely; opening a chat is an action and needs an account.
   const openChat = (id: string, name: string) => {
     if (id && user?.uid && id === user.uid) return; // no self-chat
     if (requireAccount({ kind: "chat", tab: activeTab, payload: { recipientId: id, recipientName: name } })) {
-      setChattingWith({ id, name });
+      goTo(chatPath(id), { state: { name } });
     }
   };
   // Inbox + community must be reachable for every role (Driver, Cleaner,
@@ -79,7 +116,7 @@ function AppContent() {
   // which direct conversations, people directory and community rooms open.
   const openInbox = () => {
     if (requireAccount({ kind: "chat", tab: activeTab, payload: { recipientId: null, recipientName: "Inbox" } })) {
-      setChattingWith({ id: null, name: "Inbox" });
+      goTo(chatPath(null), { state: { name: "Inbox" } });
     }
   };
   const [previewOnboarding, setPreviewOnboarding] = useState(
@@ -125,54 +162,37 @@ function AppContent() {
 
   useProfileSelfHealing();
   const { isAdmin: isAdminUser } = useAdminStatus();
-  const [activeTab, setActiveTabState] = useState<Tab>(() => {
+  // Opening the app at a bare "/" goes to the tab chosen in Settings > Appearance > Home tab.
+  // Any other address (a link, a refresh) is respected as typed.
+  useEffect(() => {
+    if (location.pathname !== "/" || location.search || location.hash) return;
     try {
       const saved =
         localStorage.getItem("user_default_home_tab") ||
         localStorage.getItem("urbanNet_default_tab");
-      if (
-        saved &&
-        [
-          "home",
-          "showcase",
-          "marketplace",
-          "services",
-          "rides",
-          "profile",
-          "workspace",
-        ].includes(saved)
-      ) {
-        return saved as Tab;
+      if (saved && saved !== "home" && (APP_TABS as readonly string[]).includes(saved)) {
+        navigateRef.current(pathForTab(saved as Tab), { replace: true });
       }
     } catch (e) {
       console.warn(e);
     }
-    return "home";
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Workers can book pros like everyone else; their portfolio editor is
   // one tap away instead of replacing the Services directory.
-  const [servicesMode, setServicesMode] = useState<"book" | "portfolio">("portfolio");
+  // /services shows the portfolio to workers, /services/browse the directory.
+  const servicesMode = servicesModeForPath(location.pathname);
+  const setServicesMode = (mode: "book" | "portfolio") => goTo(servicesPath(mode));
   // "KonnectS, offer my gardening services": open the worker's portfolio.
   useVoiceAction((action) => {
     if (action.type !== "portfolio") return false;
-    setServicesMode("portfolio");
+    goTo(servicesPath("portfolio"));
     return true;
   });
 
-  const setActiveTab = (tab: Tab) => {
-    setActiveTabState(tab);
-    try {
-      localStorage.setItem("user_default_home_tab", tab);
-    } catch (e) {
-      console.warn(e);
-    }
-  };
+  const setActiveTab = (tab: Tab) => goTo(pathForTab(tab));
 
-  const [chattingWith, setChattingWith] = useState<{
-    id: string | null;
-    name: string;
-  } | null>(null);
   // A guest who tapped "Chat" and then signed in lands in that conversation. Held back until
   // the email check and onboarding are finished so the chat opens on the real app screen.
   const emailGateActive =
@@ -183,12 +203,13 @@ function AppContent() {
   useResumeIntent(
     "chat",
     (p) => {
-      if (showOnboarding || emailGateActive) return false;
+      // Wait until the sign-in screen has closed, or going "back" would undo the chat.
+      if (showOnboarding || emailGateActive || authEntryMode) return false;
       const recipientId = payloadString(p, "recipientId") || null;
       if (recipientId && recipientId === user?.uid) return;
-      setChattingWith({ id: recipientId, name: payloadString(p, "recipientName") || "Inbox" });
+      goTo(chatPath(recipientId), { state: { name: payloadString(p, "recipientName") || "Inbox" } });
     },
-    [showOnboarding, emailGateActive],
+    [showOnboarding, emailGateActive, authEntryMode],
   );
   const [toastNotification, setToastNotification] =
     useState<NotificationItem | null>(null);
@@ -257,6 +278,11 @@ function AppContent() {
       setActiveTab(tab);
     };
     (window as any).__setDefaultHomeTab = (tab: Tab) => {
+      try {
+        localStorage.setItem("user_default_home_tab", tab);
+      } catch (e) {
+        console.warn(e);
+      }
       setActiveTab(tab);
     };
   }, [activeTab]);
@@ -474,9 +500,26 @@ function AppContent() {
       );
     };
     (window as any).__openSupportChat = () => {
-      setChattingWith({ id: "support_moderator_1", name: "Support Moderator" });
+      goTo(chatPath("support_moderator_1"), { state: { name: "Support Moderator" } });
     };
   }, []);
+
+  // Typing /chat/<uid> as a guest (or your own id) cannot open a chat: ask them to sign in, and stay on the page behind.
+  const chatRouteId = chatRoute ? chatRoute.recipientId ?? "" : null;
+  useEffect(() => {
+    if (chatRouteId === null || loading || !user) return;
+    if (user.isAnonymous) {
+      requireAccount({
+        kind: "chat",
+        tab: activeTab,
+        payload: { recipientId: chatRouteId || null, recipientName: chatNameHint ?? (chatRouteId ? "Chat" : "Inbox") },
+      });
+      navigateRef.current(pathForTab(activeTab), { replace: true });
+    } else if (chatRouteId && chatRouteId === user.uid) {
+      navigateRef.current(chatPath(null), { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatRouteId, loading, user?.uid, user?.isAnonymous]);
 
   // Brand splash: show for at least ~1.2s on first load, then hand over.
   const [splashDone, setSplashDone] = useState(false);
@@ -487,6 +530,11 @@ function AppContent() {
 
   if ((loading || !splashDone) && !forceLoaded) {
     return <SplashScreen showBypass={showBypass} onEnter={() => setForceLoaded(true)} />;
+  }
+
+  // An address the app does not know goes Home.
+  if (!isKnownPath(location.pathname)) {
+    return <Navigate to="/" replace />;
   }
 
   // Visitors normally get a silent guest session (see AuthContext) and never reach this.
@@ -583,9 +631,7 @@ function AppContent() {
         return <HomeView onNavigateReferral={() => setActiveTab("profile")} />;
       case "showcase":
         return (
-          <ShowcaseSpaceView
-            onChat={openChat}
-          />
+          <ShowcaseView onChat={openChat} />
         );
       case "marketplace":
         return <MarketplaceView onChat={openChat} />;
@@ -647,7 +693,7 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-bg selection:bg-brand/10 pt-14">
+    <div className="min-h-screen bg-bg selection:bg-brand/10 pt-16">
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab + (profile?.isWorkerMode ? "-worker" : "-customer")}
@@ -847,9 +893,10 @@ function AppContent() {
       <AnimatePresence>
         {chattingWith && (
           <ChatView
+            key={chattingWith.id ?? "inbox"}
             recipientId={chattingWith.id}
             recipientName={chattingWith.name}
-            onBack={() => setChattingWith(null)}
+            onBack={closeChat}
           />
         )}
       </AnimatePresence>

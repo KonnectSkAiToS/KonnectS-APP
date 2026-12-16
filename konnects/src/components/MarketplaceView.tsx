@@ -161,7 +161,7 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
     const result = url.searchParams.get('checkout');
     if (!result) return;
     url.searchParams.delete('checkout');
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     const saved = sessionStorage.getItem(PENDING_ORDER_KEY);
     sessionStorage.removeItem(PENDING_ORDER_KEY);
     if (result === 'done' && saved) {

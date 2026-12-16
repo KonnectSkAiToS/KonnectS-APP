@@ -95,25 +95,10 @@ import {
 } from "recharts";
 import { jsPDF } from "jspdf";
 import { useAdminStatus } from "../features/admin";
+import { useLocation, useNavigate } from "react-router";
+import { parseProfilePath, profilePath, type ProfileSubView } from "../routes";
 
-type SubView =
-  | "main"
-  | "history"
-  | "receipts"
-  | "rewards"
-  | "verification"
-  | "settings"
-  | "invite"
-  | "edit"
-  | "saved"
-  | "worker_setup"
-  | "impact"
-  | "addresses"
-  | "appearance"
-  | "swap_dashboard"
-  | "financial"
-  | "systems_dashboard"
-  | "voice_logs";
+type SubView = ProfileSubView;
 
 const generateUniqueExportId = () => "data-export-" + Date.now();
 
@@ -129,7 +114,12 @@ export function ProfileView() {
     requireUserMode,
   } = useAuth();
   const { language, setLanguage, t } = useLanguage();
-  const [view, setView] = useState<SubView>("main");
+  // Which profile screen is open lives in the URL (/profile/saved, /profile/settings/security, ...).
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const view: SubView = parseProfilePath(pathname).view;
+  const setView = (next: SubView, options?: { replace?: boolean }) =>
+    navigate(profilePath(next), options);
   const [history, setHistory] = useState<ServiceBooking[]>([]);
 
   // Google Drive & Backup state integration
@@ -3022,8 +3012,8 @@ Your transaction is secured with ISO-27001 standard.
                               new Event("appearance_theme_updated"),
                             );
                             // Force subview state visual update
-                            setView("main");
-                            setTimeout(() => setView("appearance"), 50);
+                            setView("main", { replace: true });
+                            setTimeout(() => setView("appearance", { replace: true }), 50);
                           }}
                           className={`py-4 px-2 rounded-2xl text-[10px] font-black uppercase tracking-widest text-center border cursor-pointer select-none transition-all ${
                             active

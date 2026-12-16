@@ -59,7 +59,7 @@ service cloud.firestore {
 
     // Signed-in users switch between two modes with users/{uid}.isWorkerMode.
     // A normal user (off) can view, buy and book. A worker (on) can sell
-    // items, post reels/posts/work photos and take service jobs, but cannot
+    // items, post portfolio work and take service jobs, but cannot
     // buy (make offers) or book services/rides until they switch back.
     function inWorkerMode() {
       return isSignedIn() &&
@@ -780,44 +780,99 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---------- 23. Worker showcase: reels, posts & work photos ----------
-    // The Showcase tab and WorkerView reels read and write these. Anyone
-    // signed in may view them; only worker mode may post new ones. Writes are
-    // owner-scoped (workerId must be the caller's uid); anyone signed in may
-    // add or remove exactly one like on a reel.
-    match /worker_reels/{reelId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
+    // ---------- 23. Showcase: worker portfolios ----------
+    // Showcase is a portfolio of real work that helps customers choose a
+    // worker (docs/SHOWCASE_SPEC.md). Items hold photos stored in Storage at
+    // portfolio/{workerId}/{itemId}/, a trade, text, and a coarse area
+    // (postcode district + 5-character geohash). They never hold the worker's
+    // name, rating or badges: clients read those from public_profiles.
+    // Anyone signed in (guests included) may read live items. Only a real
+    // account in worker mode may post, and only as itself.
+    function isValidTrade(t) {
+      return t in ['plumbing', 'electrical', 'carpentry', 'painting', 'cleaning',
+                   'handyman', 'hvac', 'security', 'other'];
+    }
+    function isPortfolioPhoto(p, workerId, itemId) {
+      return p is map &&
+             p.keys().hasOnly(['path', 'url']) && p.keys().hasAll(['path', 'url']) &&
+             p.path is string &&
+             p.path.matches('portfolio/' + workerId + '/' + itemId + '/[A-Za-z0-9_-]{1,40}[.](jpg|webp)') &&
+             p.url is string && p.url.size() <= 2048 &&
+             p.url.matches('(https://firebasestorage[.]googleapis[.]com|http://(127[.]0[.]0[.]1|localhost):9199)/.+');
+    }
+    function optionalPhotoAt(list, i, workerId, itemId) {
+      return list.size() <= i || isPortfolioPhoto(list[i], workerId, itemId);
+    }
+    function isOptionalText(data, field, max) {
+      return !(field in data) || (data[field] is string && data[field].size() <= max);
+    }
+    function isValidPortfolioItem(data, itemId) {
+      let photos = data.photos;
+      let hasPair = ('before' in data) && ('after' in data);
+      return data.keys().hasOnly(['workerId', 'trade', 'title', 'caption', 'photos', 'before', 'after',
+                                  'area', 'outcode', 'geohash5', 'geo4', 'geo3', 'timeTaken',
+                                  'priceRange', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasAll(['workerId', 'trade', 'title', 'photos', 'area', 'outcode',
+                                 'geohash5', 'geo4', 'geo3', 'status', 'createdAt']) &&
+             data.workerId is string &&
+             isValidTrade(data.trade) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             isOptionalText(data, 'caption', 500) &&
+             isOptionalText(data, 'timeTaken', 40) &&
+             isOptionalText(data, 'priceRange', 40) &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 40 &&
+             data.outcode is string && data.outcode.matches('[A-Z]{1,2}[0-9][A-Z0-9]?') &&
+             data.geo3 is string && data.geo3.matches('[0-9b-hjkmnp-z]{3}') &&
+             data.geo4 is string && data.geo4.matches(data.geo3 + '[0-9b-hjkmnp-z]') &&
+             data.geohash5 is string && data.geohash5.matches(data.geo4 + '[0-9b-hjkmnp-z]') &&
+             // Media: 1-6 photos, or a before/after pair plus up to 4 photos.
+             ('before' in data) == ('after' in data) &&
+             (!hasPair || (isPortfolioPhoto(data.before, data.workerId, itemId) &&
+                           isPortfolioPhoto(data.after, data.workerId, itemId))) &&
+             photos is list &&
+             (hasPair ? photos.size() <= 4 : (photos.size() >= 1 && photos.size() <= 6)) &&
+             optionalPhotoAt(photos, 0, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 1, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 2, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 3, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 4, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 5, data.workerId, itemId) &&
+             // Phase 1 has only live items. Later phases add consent and moderation states.
+             data.status == 'live';
+    }
+
+    match /portfolio_items/{itemId} {
+      // Queries must ask for status == 'live' unless they are the owner's own.
+      allow read: if isSignedIn() &&
+                  (resource.data.status == 'live' || isOwner(resource.data.workerId) || isAdmin());
+      allow create: if isRealUser() && inWorkerMode() && notBlocked() &&
                     incoming().workerId == request.auth.uid &&
+                    isValidPortfolioItem(incoming(), itemId) &&
                     incoming().createdAt == request.time &&
-                    (!('title' in incoming()) || incoming().title is string) &&
-                    (!('description' in incoming()) || incoming().description is string);
-      allow update: if (isOwner(resource.data.workerId) &&
-                    changed().hasOnly(['title', 'description', 'mediaUrl', 'thumbnailUrl', 'beforeImageUrl', 'afterImageUrl', 'location', 'durationMinutes', 'clientSavings', 'toolsUsed', 'tags', 'viewsCount', 'likesCount', 'bookmarksCount', 'tradeCategory', 'mediaType', 'updatedAt'])) ||
-                    (isRealUser() && changed().hasOnly(['likesCount']) &&
-                     incoming().likesCount is number &&
-                     (incoming().likesCount - existing().get('likesCount', 0) == 1 ||
-                      incoming().likesCount - existing().get('likesCount', 0) == -1));
-      allow delete: if isOwner(resource.data.workerId);
+                    (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      // The owner may edit content but never who it belongs to, its status or when it was made.
+      allow update: if isRealUser() && isOwner(existing().workerId) &&
+                    changed().hasOnly(['trade', 'title', 'caption', 'photos', 'before', 'after',
+                                       'area', 'outcode', 'geohash5', 'geo4', 'geo3', 'timeTaken',
+                                       'priceRange', 'updatedAt']) &&
+                    isValidPortfolioItem(incoming(), itemId) &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isOwner(existing().workerId) || isAdmin();
     }
 
-    match /worker_posts/{postId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
-                    incoming().workerId == request.auth.uid &&
+    // Workers a customer has saved to compare later. Private to that customer.
+    match /users/{userId}/saved_workers/{workerId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isRealUser() && isOwner(userId) && workerId != userId &&
+                    incoming().keys().hasOnly(['createdAt']) &&
                     incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
     }
 
-    match /work_photos/{photoId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
-                    incoming().workerId == request.auth.uid &&
-                    incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
-    }
+    // The old reels/posts/photos feed is retired (docs/SHOWCASE_SPEC.md):
+    // its media never worked across devices. Locked; data is left in place.
+    match /worker_reels/{reelId} { allow read, write: if false; }
+    match /worker_posts/{postId} { allow read, write: if false; }
+    match /work_photos/{photoId} { allow read, write: if false; }
     match /admin/{docId} {
       allow read, write: if isAdmin();
     }

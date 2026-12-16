@@ -182,7 +182,7 @@ export function describeIntent(intent: VoiceIntent): string {
     case 'sell': return intent.term ? `Starting a listing for ${intent.term}` : 'Starting a new listing';
     case 'offer_service': return `Opening your services portfolio for ${intent.term}`;
     case 'offer_ride': return 'Opening rides so you can offer a lift';
-    case 'post': return 'Opening Showcase to post';
+    case 'post': return 'Opening your portfolio';
     case 'my_rides': return 'Opening your rides';
     case 'support': return 'Opening a chat with support';
     case 'sos': return 'Opening emergency SOS';

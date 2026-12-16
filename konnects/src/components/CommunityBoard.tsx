@@ -187,7 +187,7 @@ export function CommunityBoard() {
           <button
             key={cat}
             onClick={() => setFilterCategory(cat)}
-            className={`px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
               filterCategory === cat
                 ? 'bg-slate-900 border-slate-900 text-white shadow-md'
                 : 'bg-white hover:bg-slate-50 border-slate-100 text-slate-500'
@@ -203,8 +203,8 @@ export function CommunityBoard() {
         {filteredThreads.length === 0 ? (
           <div className="p-8 text-center bg-slate-50 rounded-3xl border border-dashed border-slate-200">
             <MessageSquare size={26} className="mx-auto mb-2 text-slate-300" />
-            <h5 className="text-xs font-black text-slate-800 uppercase tracking-wide">No discussions found</h5>
-            <p className="text-[10px] text-slate-400 font-semibold mt-1">Be the first to post a neighborhood update!</p>
+            <h5 className="text-xs font-semibold text-slate-800">No discussions found</h5>
+            <p className="text-xs text-slate-400 font-semibold mt-1">Be the first to post a neighborhood update!</p>
           </div>
         ) : (
           filteredThreads.map((thread) => (
@@ -215,24 +215,24 @@ export function CommunityBoard() {
               className="p-5 bg-white rounded-3xl border border-slate-100 hover:border-slate-200 shadow-sm transition-all duration-300 cursor-pointer text-left space-y-3 relative group overflow-hidden"
             >
               <div className="flex justify-between items-start">
-                <span className={`px-2.5 py-1 rounded-lg text-[8px] font-black uppercase border tracking-wider ${getCategoryColor(thread.category)}`}>
+                <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${getCategoryColor(thread.category)}`}>
                   {getCategoryLabel(thread.category)}
                 </span>
-                <span className="text-[8px] font-mono text-slate-400 font-bold uppercase tracking-widest mt-1">
+                <span className="text-xs font-mono text-slate-400 font-bold mt-1">
                   by {thread.authorName}
                 </span>
               </div>
 
               <div className="space-y-1">
-                <h4 className="font-extrabold text-xs text-slate-900 leading-snug group-hover:text-indigo-600 transition-colors">
+                <h4 className="font-semibold text-xs text-slate-900 leading-snug group-hover:text-indigo-600 transition-colors">
                   {thread.title}
                 </h4>
-                <p className="text-[10px] text-slate-400 font-bold line-clamp-2 leading-relaxed">
+                <p className="text-xs text-slate-400 font-bold line-clamp-2 leading-relaxed">
                   {thread.content}
                 </p>
               </div>
 
-              <div className="flex pt-2.5 border-t border-slate-50 justify-between items-center text-[10px] text-slate-400 font-bold">
+              <div className="flex pt-2.5 border-t border-slate-50 justify-between items-center text-xs text-slate-400 font-bold">
                 <button
                   onClick={(e) => handleReaction(thread, e)}
                   className="flex items-center space-x-1 hover:text-rose-500 bg-transparent border-none cursor-pointer"
@@ -270,7 +270,7 @@ export function CommunityBoard() {
               className="relative w-full max-w-sm bg-white rounded-t-[40px] p-6 shadow-2xl space-y-5"
             >
               <div className="flex justify-between items-center">
-                <h3 className="text-lg font-black text-slate-900 tracking-tight">Post New Discussion</h3>
+                <h3 className="text-lg font-semibold text-slate-900 tracking-tight">Post New Discussion</h3>
                 <button onClick={() => setShowCreateModal(false)} className="p-2 bg-slate-50 text-slate-400 rounded-xl hover:bg-slate-100 border-none cursor-pointer">
                   <X size={16} />
                 </button>
@@ -278,14 +278,14 @@ export function CommunityBoard() {
 
               <form onSubmit={handlePostThread} className="space-y-4 text-left">
                 <div className="space-y-1.5">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Select Category</label>
+                  <label className="text-xs font-semibold text-slate-400">Select Category</label>
                   <div className="grid grid-cols-2 gap-2">
                     {['general', 'help', 'lost', 'deals'].map((cat) => (
                       <button
                         key={cat}
                         type="button"
                         onClick={() => setNewCategory(cat as any)}
-                        className={`p-2 rounded-xl text-[9px] font-black uppercase tracking-wider border text-center transition-all cursor-pointer ${
+                        className={`p-2 rounded-xl text-xs font-semibold border text-center transition-all cursor-pointer ${
                           newCategory === cat
                             ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
                             : 'bg-slate-50 border-transparent text-slate-500 hover:bg-slate-100'
@@ -298,7 +298,7 @@ export function CommunityBoard() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Topic Title</label>
+                  <label className="text-xs font-semibold text-slate-400">Topic Title</label>
                   <input
                     type="text"
                     required
@@ -310,7 +310,7 @@ export function CommunityBoard() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Full Description</label>
+                  <label className="text-xs font-semibold text-slate-400">Full Description</label>
                   <textarea
                     required
                     rows={4}
@@ -324,7 +324,7 @@ export function CommunityBoard() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl shadow-lg transition-all border-none cursor-pointer"
+                  className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-2xl shadow-lg transition-all border-none cursor-pointer"
                 >
                   {isSubmitting ? 'Publishing Topic...' : 'Share With Neighbors'}
                 </button>
@@ -355,13 +355,13 @@ export function CommunityBoard() {
               {/* Drawer Header */}
               <div className="flex justify-between items-start pb-4 border-b border-slate-100">
                 <div className="flex-1 mr-4 min-w-0">
-                  <span className={`px-2.5 py-0.5 rounded-md text-[8px] font-black uppercase border tracking-wider inline-block mb-1.5 ${getCategoryColor(selectedThread.category)}`}>
+                  <span className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border inline-block mb-1.5 ${getCategoryColor(selectedThread.category)}`}>
                     {getCategoryLabel(selectedThread.category)}
                   </span>
-                  <h3 className="text-sm font-black text-slate-900 tracking-tight leading-snug truncate">
+                  <h3 className="text-sm font-semibold text-slate-900 tracking-tight leading-snug truncate">
                     {selectedThread.title}
                   </h3>
-                  <p className="text-[8px] font-mono text-slate-400 font-extrabold uppercase mt-1">
+                  <p className="text-xs font-mono text-slate-400 font-semibold mt-1">
                     posted by {selectedThread.authorName}
                   </p>
                 </div>
@@ -380,7 +380,7 @@ export function CommunityBoard() {
 
                 {/* Sub-header */}
                 <div className="flex justify-between items-center px-1">
-                  <span className="text-[9px] font-black uppercase text-slate-400 tracking-widest">
+                  <span className="text-xs font-semibold text-slate-400">
                     Conversations ({selectedThread.replies?.length || 0})
                   </span>
                 </div>
@@ -388,19 +388,19 @@ export function CommunityBoard() {
                 {/* Replies Stream list */}
                 <div className="space-y-3">
                   {!selectedThread.replies || selectedThread.replies.length === 0 ? (
-                    <p className="text-[10px] text-slate-400 font-medium text-center py-4">No replies yet. Speak up and help your neighbor out!</p>
+                    <p className="text-xs text-slate-400 font-medium text-center py-4">No replies yet. Speak up and help your neighbor out!</p>
                   ) : (
                     selectedThread.replies.map((rep) => (
                       <div key={rep.id} className="p-3 bg-white rounded-2xl border border-slate-100 flex items-start space-x-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-slate-50 text-indigo-600 flex items-center justify-center shrink-0 font-black text-xs">
+                        <div className="w-8 h-8 rounded-xl bg-slate-50 text-indigo-600 flex items-center justify-center shrink-0 font-semibold text-xs">
                           {rep.authorName.charAt(0).toUpperCase()}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex justify-between items-center mb-1">
-                            <span className="text-[10px] font-extrabold text-slate-800 uppercase tracking-tight">{rep.authorName}</span>
-                            <span className="text-[8px] font-mono font-bold text-slate-400">{rep.createdAt}</span>
+                            <span className="text-xs font-semibold text-slate-800 tracking-tight">{rep.authorName}</span>
+                            <span className="text-xs font-mono font-bold text-slate-400">{rep.createdAt}</span>
                           </div>
-                          <p className="text-[10px] text-slate-500 font-bold leading-relaxed">{rep.text}</p>
+                          <p className="text-xs text-slate-500 font-bold leading-relaxed">{rep.text}</p>
                         </div>
                       </div>
                     ))

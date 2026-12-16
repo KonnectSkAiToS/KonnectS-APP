@@ -129,9 +129,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
     try {
       if (mode === 'login') {
-        if (!agreeTerms) {
-          throw new Error("Please accept the Terms and Conditions to log in.");
-        }
         const finalEmail = formData.email;
 
         // Sign-in is by email only. Looking up a username or mobile number before sign-in would
@@ -609,31 +606,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <button type="button" onClick={() => setMode('forgot')} className="min-h-8 cursor-pointer text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded">Forgot password?</button>
               </div>
 
-              {/* Terms & Conditions consent */}
-              <div className="text-left">
-                <div className="flex items-start gap-3">
-                  <input
-                    id="loginAgreeTerms"
-                    type="checkbox"
-                    checked={agreeTerms}
-                    onChange={(e) => setAgreeTerms(e.target.checked)}
-                    required
-                    className="mt-0.5 h-4 w-4 accent-slate-900 cursor-pointer shrink-0"
-                  />
-                  <label htmlFor="loginAgreeTerms" className="text-xs sm:text-[13px] font-normal text-slate-700 leading-relaxed">
-                    I accept the{' '}
-                    <button
-                      type="button"
-                      onClick={() => setShowTermsModal(true)}
-                      className="cursor-pointer font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700"
-                    >
-                      Terms & Conditions and Privacy Policy
-                    </button>{' '}
-                    (App is strictly for communication purposes; ultimate decisions remain with individual users).
-                  </label>
-                </div>
-              </div>
-
               <AnimatePresence>
                 {error && (
                   <motion.div
@@ -681,7 +653,18 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 ))}
               </div>
 
-              <div className="space-y-2 pt-2 text-center">
+              <p className="text-center text-xs leading-relaxed text-slate-600">
+                By continuing, you agree to our{' '}
+                <button
+                  type="button"
+                  onClick={() => setShowTermsModal(true)}
+                  className="cursor-pointer rounded font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                >
+                  Terms & Conditions and Privacy Policy
+                </button>.
+              </p>
+
+              <div className="space-y-2 text-center">
                 <p className="text-sm text-slate-600">Don’t have an account yet?</p>
                 <button
                   type="button"

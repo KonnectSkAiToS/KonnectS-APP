@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-// Firestore security-rules tests. They need the Firestore emulator, so they are NOT part of `npm test`.
+// Firestore and Storage security-rules tests. They need the emulators, so they are NOT part of `npm test`.
 // Run them with: npm run test:rules
 export default defineConfig({
   test: {
