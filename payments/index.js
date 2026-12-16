@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { cleanKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const { extractSecretKey, extractWebhookSecret, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -38,7 +38,7 @@ function callable(name, handler) {
 let stripeClient = null;
 function stripe() {
   if (!stripeClient) {
-    const key = cleanKey(STRIPE_SECRET_KEY.value());
+    const key = extractSecretKey(STRIPE_SECRET_KEY.value());
     const mode = assertKeyAllowed(key, ALLOW_LIVE_PAYMENTS.value());
     stripeClient = new Stripe(key, { maxNetworkRetries: 2, appInfo: { name: 'KonnectS' } });
     stripeClient.__mode = mode;
@@ -198,7 +198,7 @@ exports.stripeWebhook = onRequest(
     if (req.method !== 'POST') { res.status(405).send('Method not allowed'); return; }
     let event;
     try {
-      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], cleanKey(STRIPE_WEBHOOK_SECRET.value()));
+      event = stripe().webhooks.constructEvent(req.rawBody, req.headers['stripe-signature'], extractWebhookSecret(STRIPE_WEBHOOK_SECRET.value()));
     } catch (err) {
       logger.warn('Rejected Stripe webhook', { reason: err.message });
       res.status(400).send('Bad signature');
