@@ -1,6 +1,6 @@
 # Showcase redesign: proof of work for customers hiring
 
-Status: **phases 1 and 2 built** (2026-12-16). Phases 3 and 4 are not built. Limits agreed: 6 photos per item, default radius 10 miles.
+Status: **phases 1, 2 and 3 built** (2026-12-16). Phase 4 (moderation) is not built. Limits agreed: 6 photos per item, default radius 10 miles.
 
 ## 1. Why
 
@@ -92,9 +92,15 @@ Districts are turned into coordinates with postcodes.io (open UK government data
 
 New optional fields: `requestedWorkerId`, `sourceItemId`, `requestExpiresAt`, `origin`, `trade`, `outcode`, `timing`, `declineReason`. New statuses: `requested`, `declined`.
 
+### `bookings` (changed, phase 3)
+
+New status `work_done` and fields `workDoneAt`, `completedAt`. Finishing takes both sides: the assigned worker sets `accepted` → `work_done`, then the customer sets `work_done` → `completed`. Either side can send `work_done` back to `accepted`. No one else can reach `completed`, and a completed booking is frozen.
+
 ### `reviews` (changed, phase 3)
 
-New optional `bookingId`. When present, the rules check the booking is `completed`, the caller is its `customerId`, and `providerId` is its `workerId`. Section 9 asks whether to require this for every worker review.
+Every new **worker** review needs a `bookingId`, and its document ID must be that booking ID (one review per job). The rules check the booking is `completed`, the caller is its `customerId`, and `providerId` is its `workerId`. Keys are fixed: `userId, providerId, bookingId, reviewerName (first name, ≤ 40), rating (whole 1–5), comment (≤ 1000, may be empty), createdAt`. Product reviews keep working with `productId` and no booking. Older worker reviews stay readable; the app labels only booking-linked ones "Verified job".
+
+A Cloud Function (`onJobReviewCreated` in `support-portal/functions`) recalculates `rating` and `reviewCount` on `users/{workerId}` and `public_profiles/{workerId}` from booking-linked reviews only.
 
 ### `content_reports/{id}` (new, phase 4)
 
@@ -107,7 +113,7 @@ All in `firestore.rules`, each with tests in `tests/rules/`.
 **`portfolio_items`**
 - read: `status == 'live'` and `isSignedIn()`; or the owner; or the item's `customerId`; or admin.
 - create: `isRealUser() && inWorkerMode() && notBlocked()`, `workerId == uid`, field types and sizes as above, photo paths under the caller's own folder. Without `bookingId`: `status == 'live'`. With `bookingId`: `get(bookings/bookingId)` has `workerId == uid`, `status == 'completed'` and `customerId == incoming().customerId`, and `status == 'pending_consent'`.
-- update by the owner: content fields only. The owner can never change `workerId`, `bookingId`, `customerId` or `status`. To take an item down, they delete it.
+- update by the owner: content fields only. The owner can never change `workerId`, `bookingId`, `customerId` or `status`. To take an item down, they delete it. A KonnectS job can be edited only while `pending_consent`: the customer approved what they saw. The item ID must equal `bookingId` (one item per job).
 - update by the item's customer: `status` only, `pending_consent` to `live` or `declined_by_customer`, and `live` to `removed_by_customer`.
 - update by admin: `status` to or from `hidden`, written in the same batch as an `admin_audit` entry (the existing pattern in `adminService.ts`).
 - delete: the owner.
@@ -168,6 +174,26 @@ Known limits of phase 1:
 - Before deploying: `firebase deploy --only firestore:rules,firestore:indexes,storage`. The nearby queries fail with `failed-precondition` until the indexes have finished building.
 
 
+### What phase 3 built
+
+- **Finishing a job** (`features/jobs/`): the worker dashboard's job requests tab has "Your jobs" with **Mark job done**. The customer sees "Needs your attention" on Home (and on `/showcase/requests` for quote requests): **Yes, it's done** or **Not yet**. Only their confirmation makes a booking `completed`. The worker's History tab now lists real completed jobs (the hard-coded sample orders are gone), with each customer's review.
+- **Reviews**: after confirming, the customer is asked to rate the worker (1–5 stars, optional comment, shown with their first name). Home keeps asking for 30 days. The open review form on worker profiles in Services is gone; the list stays, and booking-linked reviews are labelled "Verified job". Product reviews in the marketplace now send the `userId` the rules always required, and no longer claim to be "verified".
+- **Verified jobs**: Add work has "Was this a KonnectS job?", listing the worker's completed jobs that have no item yet (also "Add photos to portfolio" from History). The item's ID is the booking ID, and it is saved as `pending_consent`: only the worker and that customer can see it. The customer approves or declines on `/showcase/job-photos` (linked from Home, Browse, a local notification and the item page), and can remove approved photos at any time. Approved items show a **Verified job** badge, the customer's review, and rank first in the grid. The worker can edit the text until the customer approves, not after.
+- **Photo clean-up**: `onPortfolioItemUpdated` deletes the item's Storage folder when the customer declines or removes it, and strips the photo links (the item stays as a note for the worker, who can clear it). `onPortfolioItemDeleted` deletes the folder whenever an item is deleted.
+- **Rules** (`tests/rules/jobs.rulestest.ts`, 32 tests): a booking can only be created as `pending` or `requested`, with no worker and no finish timestamps; a worker cannot take their own job; the finishing, review and consent rules above.
+- **Indexes**: `portfolio_items (customerId, createdAt desc)`, `bookings (workerId, status, createdAt desc)`, `bookings (status, createdAt desc)` for the worker job board (which now shows only open `pending` jobs, not other workers' accepted ones), `reviews (providerId | productId, createdAt desc)`.
+- **CI**: a `support-functions` job runs `node --test` (`lib.test.js`) and `npm audit` for `support-portal/functions`.
+
+Known limits of phase 3:
+- If a customer never confirms, the job stays "waiting for the customer". There is no automatic completion (the decision was that only the customer completes a job); the worker can message them.
+- Bookings marked `completed` before phase 3 (by the worker alone) can still be reviewed and linked, but Home only prompts for jobs confirmed through the new flow (`completedAt` set).
+- Ratings are recalculated when a new job review arrives. A worker whose rating was set by hand keeps it until their first job review; after that, only job reviews count. A one-off backfill would be needed to reset everyone at once.
+- A worker can delete a declined note and ask the same customer again. One item per job still applies, and the customer can decline again; phase 4 reporting is the backstop.
+- Photos of an item waiting for approval are readable by anyone signed in who has the exact Storage path or download URL. The path contains the booking ID, which is not guessable and is only shared with the worker and customer.
+- Firestore triggers in a named database must be deployable in `europe-west2`. If `firebase deploy` reports a location mismatch with the database, set the triggers' region to the database's location.
+
+Before deploying phase 3: `firebase deploy --only firestore:rules,firestore:indexes,functions:support`. Deploy the indexes first or together: the worker job lists and the customer's job photos fail with `failed-precondition` until they finish building.
+
 Each phase is one PR with rules tests, unit tests, and `npm run lint` and `npm test` green in `konnects/`.
 
 1. **Portfolio and uploads.** `portfolio_items` collection, Storage path, Add work, Showcase grid by trade and area, item detail, worker profile Portfolio section, saved workers, Chat and View profile buttons. Lock the old collections and delete the old components. *Done when* a worker on one device posts a photo item and a customer on another device sees it in the right trade near them, with no client-made rating or badge anywhere.
@@ -179,7 +205,7 @@ Each phase is one PR with rules tests, unit tests, and `npm run lint` and `npm t
 
 1. ~~Limits~~: agreed, 6 photos per item, at most 50 live items per worker.
 2. ~~Default radius~~: agreed, 10 miles, with 5, 10 or 25.
-3. **Reviews**: should *every* worker review require a completed booking (closing today's "anyone can review anyone" gap), or only reviews shown on Showcase items?
-4. **Files after customer removal**: the item becomes unreadable at once, but the worker owns the files. Delete them with a small Cloud Function (in the `support` codebase) when status becomes `removed_by_customer` or `hidden`, or accept that unlisted files remain until the worker deletes the item?
+3. ~~Reviews~~: agreed, every new worker review needs a completed booking, one per booking. Existing reviews stay visible.
+4. ~~Files after customer removal~~: agreed, a Cloud Function deletes them when the customer declines or removes. `hidden` (moderation) keeps them so an admin can restore.
 5. **Services search**: show a worker's top portfolio photos in Services results too (a later phase)?
-6. **Who marks a booking completed**: today the assigned worker alone can. Customer approval in phase 3 acts as confirmation for Showcase. Is that enough, or should completion itself need the customer?
+6. ~~Who marks a booking completed~~: agreed, the worker marks it done and the customer confirms. Ratings are recalculated by a Cloud Function.

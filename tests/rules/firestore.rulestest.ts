@@ -520,19 +520,26 @@ describe('items', () => {
 
 // ================= REVIEWS =================
 describe('reviews', () => {
+  // Worker reviews need a completed booking: see tests/rules/jobs.rulestest.ts.
   const review = (over: Record<string, unknown> = {}) => ({
-    userId: 'alice', rating: 5, comment: 'Great', providerId: 'bob', reviewerName: 'Alice', createdAt: serverTimestamp(), ...over,
+    userId: 'alice', rating: 5, comment: 'Great', productId: 'item1', reviewerName: 'Alice', createdAt: serverTimestamp(), ...over,
   });
-  it('accepts a valid review', async () => {
+  it('accepts a valid product review', async () => {
     await assertSucceeds(addDoc(collection(as('alice'), 'reviews'), review()));
   });
-  it('rejects missing/forged author, bad ratings and self-reviews', async () => {
+  it('rejects missing/forged author, bad ratings and invented trust flags', async () => {
     const { userId, ...noUser } = review();
     void userId;
     await assertFails(addDoc(collection(as('alice'), 'reviews'), noUser));
     await assertFails(addDoc(collection(as('alice'), 'reviews'), review({ userId: 'carol' })));
     await assertFails(addDoc(collection(as('alice'), 'reviews'), review({ rating: 6 })));
-    await assertFails(addDoc(collection(as('alice'), 'reviews'), review({ providerId: 'alice' })));
+    await assertFails(addDoc(collection(as('alice'), 'reviews'), review({ rating: 4.5 })));
+    await assertFails(addDoc(collection(as('alice'), 'reviews'), review({ isVerified: true })));
+  });
+  it('no longer lets anyone review a worker without a completed job', async () => {
+    const { productId, ...base } = review();
+    void productId;
+    await assertFails(addDoc(collection(as('alice'), 'reviews'), { ...base, providerId: 'bob' }));
   });
 });
 

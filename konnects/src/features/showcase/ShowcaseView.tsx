@@ -13,6 +13,7 @@ import { timeLeftLabel } from '../quotes/model';
 import { findWaitingRequest } from '../quotes/quoteService';
 import { BrowseScreen } from './BrowseScreen';
 import { ItemDetailScreen } from './ItemDetailScreen';
+import { JobPhotosScreen } from './JobPhotosScreen';
 import { ManagePortfolio } from './ManagePortfolio';
 import { SavedScreen } from './SavedScreen';
 import { WorkerScreen } from './WorkerScreen';
@@ -74,7 +75,7 @@ export function ShowcaseView({ onChat }: Props) {
   let screen;
   switch (route.view) {
     case 'item':
-      screen = <ItemDetailScreen key={route.itemId} itemId={route.itemId} saved={saved} onChat={onChat} onRequestQuote={requestQuote} />;
+      screen = <ItemDetailScreen key={route.itemId} itemId={route.itemId} saved={saved} toast={toast} onChat={onChat} onRequestQuote={requestQuote} />;
       break;
     case 'worker':
       screen = <WorkerScreen key={route.workerId} workerId={route.workerId} saved={saved} onChat={onChat} onRequestQuote={requestQuote} />;
@@ -84,6 +85,9 @@ export function ShowcaseView({ onChat }: Props) {
       break;
     case 'requests':
       screen = <MyQuoteRequestsScreen toast={toast} onChat={onChat} />;
+      break;
+    case 'job-photos':
+      screen = <JobPhotosScreen toast={toast} />;
       break;
     case 'mine':
       screen = (

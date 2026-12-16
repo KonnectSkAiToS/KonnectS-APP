@@ -16,6 +16,8 @@ import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
 import { ManagePortfolio } from '../features/showcase';
 import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
+import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
+import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
@@ -258,10 +260,11 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   useEffect(() => {
     if (!profile?.uid) return;
 
-    // Listen for bookings that are 'pending' or assigned to this worker
+    // Open jobs on the job board. Jobs this worker has taken are in "Your jobs" (WorkerJobsPanel);
+    // other workers' accepted jobs are not shown.
     const q = query(
       collection(db, 'bookings'),
-      where('status', 'in', ['pending', 'accepted']),
+      where('status', '==', 'pending'),
       orderBy('createdAt', 'desc')
     );
 
@@ -1519,6 +1522,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
       {subTab === 'requests' && (
         <>
           <IncomingQuotesPanel onChat={onChat} />
+          <WorkerJobsPanel onChat={onChat} />
           {/* Active Requests */}
           <section className="mb-10">
             <div className="flex justify-between items-center mb-6">
@@ -1618,35 +1622,12 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
       )}
 
       {subTab === 'history' && (
-        <section className="mb-10 space-y-4">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-extrabold text-base tracking-tight text-slate-900">Completed Service Orders</h3>
-            <span className="text-[10px] bg-slate-900 text-white px-2.5 py-1 rounded-full font-black font-mono">3 DELIVERED</span>
+        <section className="mb-10 space-y-3">
+          <div>
+            <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">Completed jobs</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Jobs the customer confirmed as done, with their reviews. Add photos to show them as Verified jobs.</p>
           </div>
-          {[
-            { client: 'Samantha K.', type: 'Emergency Locksmith Support', price: 90.00, date: '04 Jun 2026', carbonSaved: '1.2 kg CO₂', communityBonus: 'Standard Payout' },
-            { client: 'Julian R.', type: 'Leak piping repair', price: 110.00, date: '01 Jun 2026', carbonSaved: '0.8 kg CO₂', communityBonus: 'Approved Pro' },
-            { client: 'Marta S.', type: 'Kitchen tap replacement', price: 65.00, date: '28 May 2026', carbonSaved: '1.5 kg CO₂', communityBonus: 'Free Near Hub (£1 Fee Paid)' }
-          ].map((h, i) => (
-            <div key={i} className="bg-white rounded-[28px] border border-slate-100 p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 bg-indigo-50 text-indigo-650 rounded-xl flex items-center justify-center">
-                    <Briefcase size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-black text-slate-900">{h.type}</p>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Client: {h.client} • {h.date}</p>
-                  </div>
-                </div>
-                <p className="font-extrabold text-sm text-slate-900">£{h.price.toFixed(2)}</p>
-              </div>
-              <div className="flex items-center justify-between pt-2.5 border-t border-slate-50 text-[10px] font-bold text-slate-500">
-                <span>🌿 Carbon Neutral Offset: <strong className="text-emerald-600 font-extrabold">{h.carbonSaved}</strong></span>
-                <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[8px] font-black uppercase">{h.communityBonus}</span>
-              </div>
-            </div>
-          ))}
+          <CompletedJobsPanel />
         </section>
       )}
 

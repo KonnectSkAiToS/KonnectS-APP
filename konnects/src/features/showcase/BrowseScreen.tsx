@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Bookmark, BriefcaseBusiness, ClipboardList, ImageOff } from 'lucide-react';
+import { Bookmark, BriefcaseBusiness, ClipboardList, ImageOff, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { servicesPath, showcasePath } from '../../routes';
 import { LocationControl } from './LocationControl';
@@ -54,6 +54,11 @@ export function BrowseScreen() {
           {!isGuest && (
             <button type="button" onClick={() => navigate(showcasePath({ view: 'requests' }))} className={secondaryButton}>
               <ClipboardList size={16} aria-hidden="true" /> My requests
+            </button>
+          )}
+          {!isGuest && (
+            <button type="button" onClick={() => navigate(showcasePath({ view: 'job-photos' }))} className={secondaryButton}>
+              <ShieldCheck size={16} aria-hidden="true" /> Photos of my jobs
             </button>
           )}
           <button type="button" onClick={() => navigate(showcasePath({ view: 'saved' }))} className={secondaryButton}>

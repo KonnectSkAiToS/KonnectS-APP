@@ -28,6 +28,7 @@ import { ConflictResolutionModal } from "./components/ConflictResolutionModal";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   startBookingNotificationListener,
+  startJobPhotoNotificationListener,
   NotificationItem,
   startScheduledRideNotificationChecker,
   snoozeNotifications,
@@ -422,11 +423,13 @@ function AppContent() {
     }
 
     const unsubBookings = startBookingNotificationListener(user.uid);
+    const unsubJobPhotos = startJobPhotoNotificationListener(user.uid);
     const unsubScheduledChecker = startScheduledRideNotificationChecker();
     const unsubDbSync = startRealtimeDbSync();
 
     return () => {
       unsubBookings();
+      unsubJobPhotos();
       unsubScheduledChecker();
       unsubDbSync();
     };

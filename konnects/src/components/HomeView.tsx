@@ -23,6 +23,7 @@ import { CommunityBoard } from './CommunityBoard';
 import { CommunitySafety } from './CommunitySafety';
 import { CommunityPulse } from './CommunityPulse';
 import { haptics } from '../utils/haptics';
+import { CustomerJobPrompts } from '../features/jobs/CustomerJobPrompts';
 
 /*
  * Home screen.
@@ -38,7 +39,7 @@ import { haptics } from '../utils/haptics';
  * 16px for section titles, 24px for the page title. Copy is sentence case.
  */
 
-const ACTIVE_STATUSES = ['pending', 'accepted', 'negotiating', 'requested', 'declined'];
+const ACTIVE_STATUSES = ['pending', 'accepted', 'negotiating', 'requested', 'declined', 'work_done'];
 // Quote requests are not spending: nothing has been agreed yet.
 const NOT_COUNTED_STATUSES = ['cancelled', 'timed_out', 'requested', 'declined'];
 const BUDGET_KEY = 'urbanNet_monthlyBudget';
@@ -69,6 +70,7 @@ const bookingStatusLabel = (status: ServiceBooking['status']) => {
   if (status === 'timed_out') return 'Timed out';
   if (status === 'requested') return 'Quote requested';
   if (status === 'declined') return 'Quote declined';
+  if (status === 'work_done') return 'Marked done: please confirm';
   return 'Waiting for a provider';
 };
 
@@ -253,6 +255,9 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                   ))}
                 </div>
               </section>
+
+              {/* Jobs to confirm or review, and job photos to approve */}
+              <CustomerJobPrompts bookings={bookings} />
 
               {/* Active requests */}
               {activeRequests.length > 0 && (

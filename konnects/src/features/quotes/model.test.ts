@@ -96,6 +96,14 @@ describe('quoteState and actions', () => {
     expect(at('pending', null)).toBe('reposted');
     expect(at('timed_out')).toBe('expired');
     expect(at('cancelled')).toBe('cancelled');
+    expect(at('work_done')).toBe('done');
+    expect(at('completed')).toBe('completed');
+  });
+  it('asks the customer to confirm a job the worker marked done, then to review it', () => {
+    expect(customerActions('done')).toEqual(['confirmDone', 'notFinished', 'message']);
+    expect(customerActions('completed')).toContain('review');
+    expect(isOpen('done')).toBe(true);
+    expect(isOpen('completed')).toBe(false);
   });
   it('offers repost only once the worker said no or ran out of time', () => {
     expect(customerActions('waiting')).not.toContain('repost');

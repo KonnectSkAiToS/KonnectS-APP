@@ -26,7 +26,16 @@ export interface PortfolioPhoto {
   url: string;
 }
 
-export type PortfolioStatus = 'live';
+/**
+ * live: anyone can see it. pending_consent: a KonnectS job waiting for its
+ * customer to approve. declined_by_customer / removed_by_customer: the
+ * customer said no (a Cloud Function then deletes the photos). hidden: taken
+ * down by an admin (phase 4).
+ */
+export type PortfolioStatus = 'live' | 'pending_consent' | 'declined_by_customer' | 'removed_by_customer' | 'hidden';
+const STATUSES: readonly PortfolioStatus[] = ['live', 'pending_consent', 'declined_by_customer', 'removed_by_customer', 'hidden'];
+/** States whose photos are (or are about to be) deleted. */
+const PHOTOS_GONE: readonly PortfolioStatus[] = ['declined_by_customer', 'removed_by_customer'];
 
 export interface PortfolioItem {
   id: string;
@@ -42,6 +51,9 @@ export interface PortfolioItem {
   geohash5: string;
   timeTaken: string;
   priceRange: string;
+  /** Set on a "KonnectS job": the completed booking it shows (also the item's ID) and that booking's customer. */
+  bookingId: string | null;
+  customerId: string | null;
   status: PortfolioStatus;
   createdAt: Date | null;
 }
@@ -70,13 +82,17 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 export function parsePortfolioItem(id: string, data: unknown): PortfolioItem | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
-  if (typeof d.workerId !== 'string' || !d.workerId || !isTrade(d.trade) || d.status !== 'live') return null;
+  if (typeof d.workerId !== 'string' || !d.workerId || !isTrade(d.trade)) return null;
+  if (typeof d.status !== 'string' || !(STATUSES as readonly string[]).includes(d.status)) return null;
+  const status = d.status as PortfolioStatus;
   if (typeof d.geohash5 !== 'string' || d.geohash5.length !== 5 || !GEOHASH_PATTERN.test(d.geohash5)) return null;
   const photos = Array.isArray(d.photos) ? d.photos.map(parsePhoto).filter((p): p is PortfolioPhoto => p !== null) : [];
   const before = parsePhoto(d.before);
   const after = parsePhoto(d.after);
   const pair = before && after ? { before, after } : { before: null, after: null };
-  if (photos.length === 0 && !pair.before) return null;
+  if (photos.length === 0 && !pair.before && !PHOTOS_GONE.includes(status)) return null;
+  const bookingId = typeof d.bookingId === 'string' && d.bookingId ? d.bookingId : null;
+  const customerId = typeof d.customerId === 'string' && d.customerId ? d.customerId : null;
   return {
     id,
     workerId: d.workerId,
@@ -90,9 +106,37 @@ export function parsePortfolioItem(id: string, data: unknown): PortfolioItem | n
     geohash5: d.geohash5,
     timeTaken: str(d.timeTaken),
     priceRange: str(d.priceRange),
-    status: 'live',
+    bookingId: bookingId && customerId ? bookingId : null,
+    customerId: bookingId && customerId ? customerId : null,
+    status,
     createdAt: toDate(d.createdAt),
   };
+}
+
+/**
+ * "Verified job": linked to a KonnectS booking that its customer confirmed
+ * was done, and approved by that customer for showing. The rules only let an
+ * item with a booking go live through the customer, so this is not a claim
+ * the worker can make alone.
+ */
+export function isVerifiedJob(item: Pick<PortfolioItem, 'bookingId' | 'status'>): boolean {
+  return item.bookingId !== null && item.status === 'live';
+}
+
+/** What the worker (or customer) is told about an item that is not simply live. Null when it is. */
+export function statusNote(item: Pick<PortfolioItem, 'status'>, viewer: 'worker' | 'customer'): string | null {
+  switch (item.status) {
+    case 'pending_consent':
+      return viewer === 'worker' ? 'Waiting for the customer to approve' : 'Waiting for your approval';
+    case 'declined_by_customer':
+      return viewer === 'worker' ? 'The customer chose not to publish this. Its photos were deleted.' : 'You chose not to publish this. Its photos were deleted.';
+    case 'removed_by_customer':
+      return viewer === 'worker' ? 'The customer removed this. Its photos were deleted.' : 'You removed this. Its photos were deleted.';
+    case 'hidden':
+      return 'Hidden by KonnectS';
+    default:
+      return null;
+  }
 }
 
 /** The photo to show on a card: the "after" shot of a pair, else the first photo. */
@@ -175,8 +219,8 @@ const band = (miles: number | null) => {
 };
 
 /**
- * Adds distances, drops items outside the radius and sorts: nearer distance
- * band first, then newest. (Phase 3 adds "verified jobs first" in front.)
+ * Adds distances, drops items outside the radius and sorts: verified jobs
+ * first, then nearer distance band, then newest.
  */
 export function rankItems(items: PortfolioItem[], viewer: LatLng | null, radiusMiles: number): RankedItem[] {
   const ranked: RankedItem[] = items.map((item) => ({
@@ -186,6 +230,7 @@ export function rankItems(items: PortfolioItem[], viewer: LatLng | null, radiusM
   return ranked
     .filter((item) => item.distanceMiles === null || item.distanceMiles <= radiusMiles)
     .sort((a, b) =>
+      Number(isVerifiedJob(b)) - Number(isVerifiedJob(a)) ||
       band(a.distanceMiles) - band(b.distanceMiles) ||
       (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0),
     );

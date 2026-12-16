@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BadgeCheck, Star, UserRound } from 'lucide-react';
+import { BadgeCheck, ShieldCheck, Star, UserRound } from 'lucide-react';
 import type { PublicProfile } from '../profile/publicProfile';
 
 export const primaryButton =
@@ -54,6 +54,33 @@ export function VerifiedTick({ label = true }: { label?: boolean }) {
     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400" title="ID verified by KonnectS">
       <BadgeCheck size={14} aria-hidden="true" />
       {label ? 'Verified' : <span className="sr-only">Verified</span>}
+    </span>
+  );
+}
+
+/**
+ * "Verified job": a KonnectS booking its customer confirmed was done, shown
+ * with that customer's approval. Different from VerifiedTick, which is about
+ * the worker's ID.
+ */
+export function VerifiedJobBadge({ compact = false }: { compact?: boolean }) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 font-bold text-white ${compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'}`}
+      title="A KonnectS booking. The customer confirmed the job was done and approved these photos."
+    >
+      <ShieldCheck size={compact ? 12 : 14} aria-hidden="true" /> Verified job
+    </span>
+  );
+}
+
+/** Read-only stars, with the number for screen readers. */
+export function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
+  return (
+    <span className="inline-flex items-center gap-0.5" role="img" aria-label={`${rating} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} size={size} aria-hidden="true" className={n <= rating ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-600'} />
+      ))}
     </span>
   );
 }

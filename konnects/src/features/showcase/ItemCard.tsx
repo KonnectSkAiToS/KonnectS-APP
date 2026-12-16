@@ -1,17 +1,19 @@
-import { Columns2, MapPin } from 'lucide-react';
+import { Columns2, ImageOff, MapPin } from 'lucide-react';
 import type { PublicProfile } from '../profile/publicProfile';
-import { coverPhoto, distanceLabel, type PortfolioItem } from './model';
+import { coverPhoto, distanceLabel, isVerifiedJob, type PortfolioItem } from './model';
 import { TRADE_LABELS } from './trades';
-import { Avatar, panel, VerifiedTick } from './ui';
+import { Avatar, panel, VerifiedJobBadge, VerifiedTick } from './ui';
 
 interface ItemCardProps {
   item: PortfolioItem & { distanceMiles?: number | null };
   worker: PublicProfile | null;
   onOpen: () => void;
   showWorker?: boolean;
+  /** A line about the item's state, for its worker or customer (e.g. "Waiting for the customer to approve"). */
+  note?: string | null;
 }
 
-export function ItemCard({ item, worker, onOpen, showWorker = true }: ItemCardProps) {
+export function ItemCard({ item, worker, onOpen, showWorker = true, note = null }: ItemCardProps) {
   const cover = coverPhoto(item);
   const distance = distanceLabel(item.distanceMiles ?? null);
   return (
@@ -21,6 +23,9 @@ export function ItemCard({ item, worker, onOpen, showWorker = true }: ItemCardPr
       className={`${panel} group flex w-full cursor-pointer flex-col overflow-hidden text-left transition hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600`}
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+        {!cover && (
+          <span className="flex h-full w-full items-center justify-center text-slate-400" aria-hidden="true"><ImageOff size={28} /></span>
+        )}
         {cover && (
           <img
             src={cover.url}
@@ -35,6 +40,7 @@ export function ItemCard({ item, worker, onOpen, showWorker = true }: ItemCardPr
             <Columns2 size={12} aria-hidden="true" /> Before &amp; after
           </span>
         )}
+        {isVerifiedJob(item) && <span className="absolute bottom-2 left-2"><VerifiedJobBadge compact /></span>}
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <span className="text-[11px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">{TRADE_LABELS[item.trade]}</span>
@@ -43,6 +49,7 @@ export function ItemCard({ item, worker, onOpen, showWorker = true }: ItemCardPr
           <MapPin size={12} aria-hidden="true" className="shrink-0" />
           <span className="truncate">{distance ? `${item.area} · ${distance}` : item.area}</span>
         </p>
+        {note && <p className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">{note}</p>}
         {showWorker && (
           <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
             <Avatar profile={worker} size={24} />

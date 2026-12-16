@@ -96,8 +96,26 @@ jobs:
       - name: No high or critical vulnerabilities
         run: npm audit --audit-level=high
 
+  support-functions:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: support-portal/functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-fund
+      - name: Loads without syntax errors
+        run: node --check index.js
+      - name: Unit tests (rating summary, photo clean-up)
+        run: npm test
+      - name: No high or critical vulnerabilities
+        run: npm audit --audit-level=high
+
   notify:
-    needs: [layout, app, portal, rules, payments]
+    needs: [layout, app, portal, rules, payments, support-functions]
     if: ${{ failure() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     permissions:

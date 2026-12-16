@@ -2,7 +2,12 @@
   "name": "konnects-support-functions",
   "private": true,
   "main": "index.js",
-  "engines": { "node": "20" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": "20"
+  },
   "dependencies": {
     "firebase-admin": "^12.7.0",
     "firebase-functions": "^6.0.0"

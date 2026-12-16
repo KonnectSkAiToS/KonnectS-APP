@@ -7,6 +7,7 @@
  *   /showcase/item/<id>       One piece of work, /showcase/worker/<uid> = a worker's portfolio
  *   /showcase/mine            The signed-in worker's own portfolio, /showcase/saved = saved workers
  *   /showcase/requests        The customer's quote requests
+ *   /showcase/job-photos      Photos workers posted of the customer's jobs: approve, decline, remove
  *   /services                 Services (workers see "My portfolio"), /services/browse = browse pros
  *   /profile                  Profile menu
  *   /profile/<view>           A profile screen, e.g. /profile/saved, /profile/worker-setup
@@ -129,7 +130,8 @@ export type ShowcaseRoute =
   | { view: 'worker'; workerId: string }
   | { view: 'mine' }
   | { view: 'saved' }
-  | { view: 'requests' };
+  | { view: 'requests' }
+  | { view: 'job-photos' };
 
 /** Firestore document IDs and Firebase UIDs: letters, digits, '_' and '-' only. */
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -144,6 +146,7 @@ export function parseShowcasePath(pathname: string): ShowcaseRoute | null {
     if (kind === 'mine') return { view: 'mine' };
     if (kind === 'saved') return { view: 'saved' };
     if (kind === 'requests') return { view: 'requests' };
+    if (kind === 'job-photos') return { view: 'job-photos' };
     return null;
   }
   if (!ID_PATTERN.test(third)) return null;
@@ -160,6 +163,7 @@ export function showcasePath(route: ShowcaseRoute): string {
     case 'mine': return '/showcase/mine';
     case 'saved': return '/showcase/saved';
     case 'requests': return '/showcase/requests';
+    case 'job-photos': return '/showcase/job-photos';
   }
 }
 

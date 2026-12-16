@@ -1,9 +1,15 @@
 // `cd functions && npm i firebase-functions firebase-admin`, then `firebase deploy --only functions`
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const admin = require('firebase-admin'); admin.initializeApp();
-const { getFirestore } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getStorage } = require('firebase-admin/storage');
+const { onDocumentCreated, onDocumentUpdated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
+const logger = require('firebase-functions/logger');
+const { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix } = require('./lib');
 // admin.firestore() takes an app, not a database ID. getFirestore() is how you reach a named database.
-const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3'), opts = { region: 'europe-west2' };
+const DATABASE_ID = 'ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3';
+const db = getFirestore(DATABASE_ID), opts = { region: 'europe-west2' };
+const onDoc = (document) => ({ ...opts, database: DATABASE_ID, document });
 
 async function isSuperAdmin(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
@@ -26,4 +32,57 @@ exports.setDisabled = onCall(opts, async req => {
   await admin.auth().updateUser(req.data.uid, { disabled: !!req.data.disabled });
   if (req.data.disabled) await admin.auth().revokeRefreshTokens(req.data.uid);
   return { ok: true };
+});
+
+// ---------- Showcase (docs/SHOWCASE_SPEC.md, phase 3) ----------
+
+// A customer reviewed a completed job: recalculate the worker's rating and reviewCount from all
+// their job reviews, on users/{uid} and its public_profiles mirror (the rules make the mirror
+// equal the users doc, and clients can never write either value). In a transaction, so two
+// reviews landing together cannot overwrite each other's result.
+exports.onJobReviewCreated = onDocumentCreated(onDoc('reviews/{reviewId}'), async (event) => {
+  const review = event.data && event.data.data();
+  if (!isJobReview(event.params.reviewId, review)) return;
+  const workerId = review.providerId;
+  const userRef = db.doc(`users/${workerId}`), publicRef = db.doc(`public_profiles/${workerId}`);
+  const summary = await db.runTransaction(async (tx) => {
+    const [reviews, user, mirror] = await Promise.all([
+      tx.get(db.collection('reviews').where('providerId', '==', workerId).select('providerId', 'bookingId', 'rating')),
+      tx.get(userRef),
+      tx.get(publicRef),
+    ]);
+    const result = ratingSummary(reviews.docs.map((d) => ({ id: d.id, ...d.data() })));
+    if (!user.exists) return null;
+    tx.update(userRef, result);
+    if (mirror.exists) tx.update(publicRef, result);
+    return result;
+  });
+  if (summary) logger.info('rating updated', { workerId, ...summary });
+  else logger.warn('review for a worker with no users doc', { workerId, reviewId: event.params.reviewId });
+});
+
+async function deleteItemMedia(workerId, itemId) {
+  const prefix = mediaPrefix(workerId, itemId);
+  if (!prefix) { logger.error('refusing to delete media for odd IDs', { workerId, itemId }); return false; }
+  await getStorage().bucket().deleteFiles({ prefix });
+  return true;
+}
+
+// The customer declined or removed photos of their job: delete the files (they belong to the
+// worker, so no client can) and strip the links from the item. The item stays as a short note
+// for the worker, readable only by them and the customer.
+exports.onPortfolioItemUpdated = onDocumentUpdated(onDoc('portfolio_items/{itemId}'), async (event) => {
+  const before = event.data.before.data(), after = event.data.after.data();
+  if (!shouldPurgeMedia(before, after)) return;
+  if (!(await deleteItemMedia(after.workerId, event.params.itemId))) return;
+  await event.data.after.ref.update({
+    photos: [], before: FieldValue.delete(), after: FieldValue.delete(), mediaDeletedAt: FieldValue.serverTimestamp(),
+  });
+  logger.info('portfolio media deleted', { itemId: event.params.itemId, status: after.status });
+});
+
+// An item was deleted (by its worker or an admin): make sure no photos are left behind.
+exports.onPortfolioItemDeleted = onDocumentDeleted(onDoc('portfolio_items/{itemId}'), async (event) => {
+  const item = event.data && event.data.data();
+  if (item && item.workerId) await deleteItemMedia(item.workerId, event.params.itemId);
 });

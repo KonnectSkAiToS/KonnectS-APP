@@ -6,7 +6,7 @@ import { profilePath, showcasePath } from '../../routes';
 import { useToast, type ToastApi } from '../profile/useToast';
 import { AddWorkSheet } from './AddWorkSheet';
 import { ItemCard } from './ItemCard';
-import { MAX_LIVE_ITEMS_PER_WORKER, type PortfolioItem } from './model';
+import { MAX_LIVE_ITEMS_PER_WORKER, statusNote, type PortfolioItem } from './model';
 import { useAsyncResource } from './useAsyncResource';
 import { deletePortfolioItem, friendlyError, listMyItems } from './portfolioService';
 import { CardSkeleton, EmptyState, ErrorPanel, gridClass, primaryButton, secondaryButton } from './ui';
@@ -49,7 +49,12 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
     );
   }
 
-  const atLimit = (items?.length ?? 0) >= MAX_LIVE_ITEMS_PER_WORKER;
+  // Items the customer declined or removed are only notes now: they don't count.
+  const isNote = (i: PortfolioItem) => i.status === 'declined_by_customer' || i.status === 'removed_by_customer';
+  const counted = (items ?? []).filter((i) => !isNote(i)).length;
+  const atLimit = counted >= MAX_LIVE_ITEMS_PER_WORKER;
+  // The customer approved what they saw, so an approved KonnectS job can no longer be edited.
+  const canEdit = (i: PortfolioItem) => i.status === 'pending_consent' || (i.status === 'live' && i.bookingId === null);
   const openAdd = () => {
     if (atLimit) {
       toast.info(`You can have up to ${MAX_LIVE_ITEMS_PER_WORKER} jobs in your portfolio. Delete an older one to add more.`);
@@ -66,7 +71,7 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
     try {
       await deletePortfolioItem(item);
       mutate((cur) => cur.filter((i) => i.id !== item.id));
-      toast.success('Removed from your portfolio.');
+      toast.success(isNote(item) ? 'Note cleared.' : 'Removed from your portfolio.');
     } catch (err) {
       console.error('[showcase] delete failed', err);
       toast.error(friendlyError(err, 'Could not delete that. Please try again.'));
@@ -81,7 +86,7 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
       {!pageToast && ownToast.ToastHost}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          {items === null ? ' ' : `${items.length} of ${MAX_LIVE_ITEMS_PER_WORKER} jobs. Customers nearby see them in Local work.`}
+          {items === null ? ' ' : `${counted} of ${MAX_LIVE_ITEMS_PER_WORKER} jobs. Customers nearby see them in Local work.`}
         </p>
         <div className="flex gap-2">
           <button type="button" onClick={() => navigate(showcasePath({ view: 'worker', workerId: uid }))} className={secondaryButton}>
@@ -112,7 +117,7 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
         <ul className={gridClass}>
           {items.map((item) => (
             <li key={item.id} className="flex flex-col gap-2">
-              <ItemCard item={item} worker={null} showWorker={false} onOpen={() => navigate(showcasePath({ view: 'item', itemId: item.id }))} />
+              <ItemCard item={item} worker={null} showWorker={false} note={statusNote(item, 'worker')} onOpen={() => navigate(showcasePath({ view: 'item', itemId: item.id }))} />
               {confirmingId === item.id ? (
                 <div className="flex gap-2" role="group" aria-label={`Delete ${item.title}?`}>
                   <button type="button" onClick={() => setConfirmingId(null)} disabled={deletingId === item.id} className={`${secondaryButton} flex-1 !min-h-9 !px-2 text-xs`}>Keep</button>
@@ -125,11 +130,17 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
                     {deletingId === item.id ? 'Deleting…' : 'Delete'}
                   </button>
                 </div>
+              ) : isNote(item) ? (
+                <button type="button" onClick={() => void remove(item)} disabled={deletingId === item.id} className={`${secondaryButton} !min-h-9 !px-2 text-xs`} aria-label={`Clear the note about ${item.title}`}>
+                  <Trash2 size={14} aria-hidden="true" /> Clear note
+                </button>
               ) : (
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => openEdit(item)} className={`${secondaryButton} flex-1 !min-h-9 !px-2 text-xs`}>
-                    <Pencil size={14} aria-hidden="true" /> Edit
-                  </button>
+                  {canEdit(item) && (
+                    <button type="button" onClick={() => openEdit(item)} className={`${secondaryButton} flex-1 !min-h-9 !px-2 text-xs`}>
+                      <Pencil size={14} aria-hidden="true" /> Edit
+                    </button>
+                  )}
                   <button type="button" onClick={() => setConfirmingId(item.id)} className={`${secondaryButton} flex-1 !min-h-9 !px-2 text-xs`} aria-label={`Delete ${item.title}`}>
                     <Trash2 size={14} aria-hidden="true" /> Delete
                   </button>

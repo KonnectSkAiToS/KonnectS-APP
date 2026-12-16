@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Check, Columns2, ImagePlus, Images, Loader2, X } from 'lucide-react';
+import { Check, Columns2, ImagePlus, Images, Loader2, ShieldCheck, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { listWorkerCompletedJobs } from '../jobs/jobService';
+import type { Job } from '../jobs/model';
 import { forgetPublicProfile, publishPublicProfile } from '../profile/publicProfile';
 import { outcodeFromAddress, resolveOutcode, type ResolvedArea } from './location';
 import {
@@ -8,9 +10,12 @@ import {
   type DraftErrors, type PortfolioDraft, type PortfolioItem,
 } from './model';
 import { preparePhoto, validateSourcePhoto } from './photo';
-import { createPortfolioItem, friendlyError, updatePortfolioText } from './portfolioService';
+import { createPortfolioItem, friendlyError, listMyItems, updatePortfolioText } from './portfolioService';
 import { isTrade, TRADE_LABELS, TRADES, type Trade } from './trades';
 import { Field } from './Field';
+import { formatDate } from './helpers';
+import { useAsyncResource } from './useAsyncResource';
+import { useProfiles } from './useProfiles';
 import { inputClass, primaryButton, secondaryButton } from './ui';
 
 const LAST_DISTRICT_KEY = 'konnects_portfolio_district_v1';
@@ -24,6 +29,8 @@ interface PickedPhoto {
 interface Props {
   /** Edit the text of an existing item instead of posting a new one. */
   editing?: PortfolioItem | null;
+  /** Start with this completed job chosen as "This was a KonnectS job". */
+  linkedJob?: Job | null;
   onClose: () => void;
   onSaved: (message: string, itemId: string) => void;
 }
@@ -31,10 +38,23 @@ interface Props {
 let keyCounter = 0;
 const pick = (file: File): PickedPhoto => ({ key: `p${++keyCounter}`, file, preview: URL.createObjectURL(file) });
 
-export function AddWorkSheet({ editing, onClose, onSaved }: Props) {
+export function AddWorkSheet({ editing, linkedJob = null, onClose, onSaved }: Props) {
   const { user, profile } = useAuth();
   const isEdit = Boolean(editing);
-  const ids = { trade: useId(), title: useId(), caption: useId(), time: useId(), price: useId(), district: useId() };
+  const ids = { trade: useId(), title: useId(), caption: useId(), time: useId(), price: useId(), district: useId(), job: useId() };
+  const uid = user && !user.isAnonymous ? user.uid : null;
+
+  // "This was a KonnectS job": completed bookings that have no item yet (one item per job).
+  const { data: jobOptions } = useAsyncResource(isEdit || !uid ? null : uid, async () => {
+    const [jobs, mine] = await Promise.all([listWorkerCompletedJobs(uid as string), listMyItems(uid as string)]);
+    const used = new Set(mine.map((i) => i.id));
+    return jobs.filter((j) => !used.has(j.id));
+  });
+  const choices = linkedJob && !(jobOptions ?? []).some((j) => j.id === linkedJob.id) ? [linkedJob, ...(jobOptions ?? [])] : jobOptions ?? [];
+  const [jobId, setJobId] = useState(linkedJob?.id ?? '');
+  const job = choices.find((j) => j.id === jobId) ?? null;
+  const { profiles: customers } = useProfiles(choices.map((j) => j.customerId));
+  const customerName = (j: Job) => customers.get(j.customerId)?.fullName ?? 'Customer';
 
   const [mode, setMode] = useState<'photos' | 'pair'>(editing?.before ? 'pair' : 'photos');
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
@@ -42,6 +62,7 @@ export function AddWorkSheet({ editing, onClose, onSaved }: Props) {
   const [after, setAfter] = useState<PickedPhoto | null>(null);
   const [trade, setTrade] = useState<Trade | ''>(() => {
     if (editing) return editing.trade;
+    if (linkedJob?.trade) return linkedJob.trade;
     const own = profile?.workerType;
     return isTrade(own) ? own : '';
   });
@@ -213,11 +234,14 @@ export function AddWorkSheet({ editing, onClose, onSaved }: Props) {
         forgetPublicProfile(user.uid);
       }
 
+      const link = job ? { bookingId: job.id, customerId: job.customerId } : null;
       const id = await createPortfolioItem(user.uid, { ...draft, trade, area: resolvedArea }, media, (done, total) => {
-        setStatus(done < total ? `Uploading photo ${done + 1} of ${total}…` : 'Publishing…');
-      });
+        setStatus(done < total ? `Uploading photo ${done + 1} of ${total}…` : link ? 'Sending for approval…' : 'Publishing…');
+      }, link);
       try { localStorage.setItem(LAST_DISTRICT_KEY, resolvedArea.outcode); } catch { /* ignore */ }
-      onSaved(`Posted. Customers near ${resolvedArea.outcode} can now see it.`, id);
+      onSaved(link
+        ? `Sent to ${customerName(job as Job)} for approval. It goes live with a Verified job badge when they approve.`
+        : `Posted. Customers near ${resolvedArea.outcode} can now see it.`, id);
     } catch (err) {
       console.error('[showcase] post failed', err);
       setSubmitError(friendlyError(err, 'Could not post your work. Please try again.'));
@@ -309,6 +333,41 @@ export function AddWorkSheet({ editing, onClose, onSaved }: Props) {
               </section>
             )}
 
+            {!isEdit && choices.length > 0 && (
+              <Field
+                label="Was this a KonnectS job? (optional)"
+                htmlFor={ids.job}
+                hint="Link a job you finished through KonnectS to show a Verified job badge and the customer's review."
+              >
+                <select
+                  id={ids.job}
+                  value={jobId}
+                  onChange={(e) => {
+                    setJobId(e.target.value);
+                    const picked = choices.find((j) => j.id === e.target.value);
+                    if (picked?.trade && !trade) setTrade(picked.trade);
+                  }}
+                  disabled={submitting}
+                  className={inputClass}
+                >
+                  <option value="">No, not booked through KonnectS</option>
+                  {choices.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {[j.serviceType, customerName(j), formatDate(j.completedAt ?? j.createdAt)].filter(Boolean).join(' · ')}
+                    </option>
+                  ))}
+                </select>
+                {job && (
+                  <p className="flex gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                    <ShieldCheck size={16} aria-hidden="true" className="shrink-0" />
+                    <span>
+                      {customerName(job)} will be asked to approve these photos first. Nobody else sees them until they do, and they can ask for them to be removed later. You can edit the text until they approve.
+                    </span>
+                  </p>
+                )}
+              </Field>
+            )}
+
             <Field label="Trade" htmlFor={ids.trade} error={errors.trade}>
               <select
                 id={ids.trade}
@@ -394,7 +453,7 @@ export function AddWorkSheet({ editing, onClose, onSaved }: Props) {
             <div className="flex gap-2">
               <button type="button" onClick={requestClose} disabled={submitting} className={`${secondaryButton} flex-1`}>Cancel</button>
               <button type="submit" disabled={submitting} className={`${primaryButton} flex-[2]`}>
-                {submitting ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> <span aria-live="polite">{status}</span></> : isEdit ? 'Save changes' : 'Post work'}
+                {submitting ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> <span aria-live="polite">{status}</span></> : isEdit ? 'Save changes' : job ? 'Send for approval' : 'Post work'}
               </button>
             </div>
           </div>

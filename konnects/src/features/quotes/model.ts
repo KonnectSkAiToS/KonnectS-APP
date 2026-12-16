@@ -85,8 +85,8 @@ export function buildQuoteRequest(input: {
   };
 }
 
-export type BookingStatus = 'pending' | 'accepted' | 'completed' | 'cancelled' | 'timed_out' | 'negotiating' | 'requested' | 'declined';
-const STATUSES: readonly BookingStatus[] = ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating', 'requested', 'declined'];
+export type BookingStatus = 'pending' | 'accepted' | 'completed' | 'cancelled' | 'timed_out' | 'negotiating' | 'requested' | 'declined' | 'work_done';
+const STATUSES: readonly BookingStatus[] = ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating', 'requested', 'declined', 'work_done'];
 
 export interface QuoteRequest {
   id: string;
@@ -147,7 +147,7 @@ export function parseQuoteRequest(id: string, data: unknown): QuoteRequest | nul
 }
 
 /** Where a request stands, from the customer's point of view. */
-export type QuoteState = 'waiting' | 'expired' | 'declined' | 'countered' | 'accepted' | 'completed' | 'cancelled' | 'reposted';
+export type QuoteState = 'waiting' | 'expired' | 'declined' | 'countered' | 'accepted' | 'done' | 'completed' | 'cancelled' | 'reposted';
 
 export function quoteState(q: Pick<QuoteRequest, 'status' | 'expiresAt'>, now: Date): QuoteState {
   switch (q.status) {
@@ -156,6 +156,7 @@ export function quoteState(q: Pick<QuoteRequest, 'status' | 'expiresAt'>, now: D
     case 'declined': return 'declined';
     case 'negotiating': return 'countered';
     case 'accepted': return 'accepted';
+    case 'work_done': return 'done';
     case 'completed': return 'completed';
     case 'cancelled': return 'cancelled';
     case 'timed_out': return 'expired';
@@ -163,7 +164,7 @@ export function quoteState(q: Pick<QuoteRequest, 'status' | 'expiresAt'>, now: D
   }
 }
 
-export type CustomerAction = 'cancel' | 'repost' | 'acceptCounter' | 'declineCounter' | 'message';
+export type CustomerAction = 'cancel' | 'repost' | 'acceptCounter' | 'declineCounter' | 'message' | 'confirmDone' | 'notFinished' | 'review';
 
 /** What the customer can do next. The rules allow exactly these. */
 export function customerActions(state: QuoteState): CustomerAction[] {
@@ -173,13 +174,15 @@ export function customerActions(state: QuoteState): CustomerAction[] {
     case 'declined': return ['repost', 'cancel'];
     case 'countered': return ['acceptCounter', 'declineCounter', 'message'];
     case 'accepted': return ['message'];
+    case 'done': return ['confirmDone', 'notFinished', 'message'];
+    case 'completed': return ['review', 'message'];
     default: return [];
   }
 }
 
 /** True while the request still needs the customer or the worker to do something. */
 export function isOpen(state: QuoteState): boolean {
-  return state === 'waiting' || state === 'expired' || state === 'declined' || state === 'countered' || state === 'accepted';
+  return state === 'waiting' || state === 'expired' || state === 'declined' || state === 'countered' || state === 'accepted' || state === 'done';
 }
 
 /** "47 h left", "35 min left", or "Expired". */

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, ClipboardList, ExternalLink, MessageCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ClipboardList, ExternalLink, MessageCircle, Star } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { showcasePath } from '../../routes';
+import { confirmJobDone, reopenJob } from '../jobs/jobService';
+import { ReviewSheet } from '../jobs/ReviewSheet';
+import { useMyReviewedBookings } from '../jobs/useMyReviewedBookings';
 import type { ToastApi } from '../profile/useToast';
 import { useBack, formatDate } from '../showcase/helpers';
 import { friendlyError } from '../showcase/portfolioService';
@@ -25,6 +28,8 @@ const CONFIRM: Partial<Record<CustomerAction, string>> = {
   cancel: 'Cancel this request?',
   declineCounter: 'Turn down this price? The request will be cancelled.',
   repost: 'Post this job to the open job board? Any verified worker nearby can then take it.',
+  confirmDone: 'Confirm the job is finished? You can then leave a review.',
+  notFinished: "Tell the worker the job isn't finished yet? It goes back to in progress.",
 };
 
 /** The customer's Showcase quote requests and what they can do next. */
@@ -39,6 +44,8 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
   const [attempt, setAttempt] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [reviewing, setReviewing] = useState<{ request: QuoteRequest; name: string } | null>(null);
+  const reviewed = useMyReviewedBookings(uid);
 
   useEffect(() => {
     if (!uid) return;
@@ -58,9 +65,14 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
   const [open, past] = useMemo(() => {
     const o: QuoteRequest[] = [];
     const p: QuoteRequest[] = [];
-    for (const r of requests ?? []) (isOpen(quoteState(r, now)) ? o : p).push(r);
+    for (const r of requests ?? []) {
+      const state = quoteState(r, now);
+      // A finished job the customer has not reviewed yet still needs them.
+      const awaitingReview = state === 'completed' && r.workerId !== null && reviewed !== null && !reviewed.has(r.id);
+      (isOpen(state) || awaitingReview ? o : p).push(r);
+    }
     return [o, p];
-  }, [requests, now]);
+  }, [requests, now, reviewed]);
 
   const run = async (request: QuoteRequest, action: CustomerAction, name: string) => {
     const question = CONFIRM[action];
@@ -70,12 +82,18 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
       if (who) onChat(who, name);
       return;
     }
+    if (action === 'review') {
+      setReviewing({ request, name });
+      return;
+    }
     setBusyId(request.id);
     try {
       if (action === 'cancel') { await cancelRequest(request.id); toast.success('Request cancelled.'); }
       if (action === 'repost') { await repostRequest(request.id); toast.success('Posted to the job board. Workers nearby can now take it.'); }
       if (action === 'acceptCounter') { await acceptCounter(request.id); toast.success(`You accepted ${name}'s price. Message them to arrange the job.`); }
       if (action === 'declineCounter') { await declineCounter(request.id); toast.success('Price turned down.'); }
+      if (action === 'confirmDone') { await confirmJobDone(request.id); toast.success(`Thanks for confirming. How did ${name} do?`); setReviewing({ request: { ...request, status: 'completed' }, name }); }
+      if (action === 'notFinished') { await reopenJob(request.id); toast.success(`${name} has been told it isn't finished yet.`); }
     } catch (err) {
       console.error('[quotes] action failed', action, err);
       toast.error(friendlyError(err, 'That did not work. Please try again.'));
@@ -110,7 +128,8 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
     const workerId = r.workerId ?? r.requestedWorkerId;
     const worker = workerId ? profiles.get(workerId) ?? null : null;
     const name = worker?.fullName ?? 'The worker';
-    const actions = customerActions(state).filter((a) => a !== 'message' || workerId);
+    const actions = customerActions(state).filter((a) =>
+      (a !== 'message' || workerId) && (a !== 'review' || (r.workerId !== null && reviewed !== null && !reviewed.has(r.id))));
     const busy = busyId === r.id;
     return (
       <li key={r.id} className={`${panel} space-y-3 p-4`}>
@@ -144,8 +163,30 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
           </p>
         )}
 
+        {state === 'done' && (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+            {name} says the job is done. Is it finished?
+          </p>
+        )}
+        {state === 'completed' && reviewed?.has(r.id) && (
+          <p className="text-xs text-slate-600 dark:text-slate-400">Finished. Thanks for your review.</p>
+        )}
+
         {(actions.length > 0 || r.sourceItemId) && (
           <div className="flex flex-wrap gap-2">
+            {actions.includes('confirmDone') && (
+              <button type="button" disabled={busy} onClick={() => void run(r, 'confirmDone', name)} className={primaryButton}>
+                <CheckCircle2 size={16} aria-hidden="true" /> Yes, it's done
+              </button>
+            )}
+            {actions.includes('notFinished') && (
+              <button type="button" disabled={busy} onClick={() => void run(r, 'notFinished', name)} className={secondaryButton}>Not finished yet</button>
+            )}
+            {actions.includes('review') && (
+              <button type="button" disabled={busy} onClick={() => void run(r, 'review', name)} className={primaryButton}>
+                <Star size={16} aria-hidden="true" /> Review {name === 'The worker' ? 'the worker' : name}
+              </button>
+            )}
             {actions.includes('acceptCounter') && r.price !== null && (
               <button type="button" disabled={busy} onClick={() => void run(r, 'acceptCounter', name)} className={primaryButton}>Accept {formatMoney(r.price)}</button>
             )}
@@ -189,6 +230,14 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
       ) : (
         <div className="space-y-6">
           {open.length > 0 ? <ul className="space-y-3">{open.map(card)}</ul> : <p className="text-sm text-slate-600 dark:text-slate-400">No open requests.</p>}
+          {reviewing && (
+            <ReviewSheet
+              job={{ id: reviewing.request.id, workerId: reviewing.request.workerId, serviceType: reviewing.request.serviceType }}
+              workerName={reviewing.name}
+              onClose={() => setReviewing(null)}
+              onDone={() => { setReviewing(null); toast.success('Thanks. Your review is posted.'); }}
+            />
+          )}
           {past.length > 0 && (
             <section>
               <button type="button" onClick={() => setShowPast((v) => !v)} aria-expanded={showPast} className="mb-3 text-sm font-semibold text-indigo-600 hover:underline cursor-pointer dark:text-indigo-400">
