@@ -715,7 +715,7 @@ function AppContent() {
         <button
           type="button"
           onClick={openInbox}
-          className="fixed bottom-24 right-4 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer flex items-center gap-2"
+          className="fixed bottom-[76px] right-4 lg:bottom-6 lg:right-6 z-40 px-4 py-3 bg-slate-900 text-white rounded-full text-[11px] font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all border-none cursor-pointer flex items-center gap-2"
           aria-label={chatUnreadTotal > 0 ? `Inbox, ${chatUnreadTotal} unread messages` : "Inbox"}
         >
           Inbox
