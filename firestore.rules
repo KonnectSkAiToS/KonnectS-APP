@@ -533,30 +533,98 @@ service cloud.firestore {
         return data.keys().hasAll(['customerId', 'serviceType', 'status', 'createdAt']) &&
                data.customerId is string &&
                data.serviceType is string && data.serviceType.size() <= 100 &&
-               data.status in ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating'] &&
+               data.status in ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating',
+                               'requested', 'declined'] &&
                (data.createdAt is timestamp || data.createdAt is string) &&
                (!('suggestedPrice' in data) || data.suggestedPrice is number) &&
-               (!('estimatedCompletionTime' in data) || data.estimatedCompletionTime is string);
+               (!('estimatedCompletionTime' in data) || data.estimatedCompletionTime is string) &&
+               // Direct quote requests from Showcase (docs/SHOWCASE_SPEC.md, phase 2)
+               (!('requestedWorkerId' in data) || data.requestedWorkerId is string) &&
+               (!('requestExpiresAt' in data) || data.requestExpiresAt is timestamp) &&
+               (!('sourceItemId' in data) || (data.sourceItemId is string && data.sourceItemId.size() <= 128)) &&
+               (!('origin' in data) || data.origin == 'showcase') &&
+               (!('trade' in data) || isValidTrade(data.trade)) &&
+               (!('outcode' in data) || (data.outcode is string && data.outcode.matches('[A-Z]{1,2}[0-9][A-Z0-9]?'))) &&
+               (!('timing' in data) || data.timing in ['asap', 'week', 'month', 'flexible']) &&
+               (!('declineReason' in data) || (data.declineReason is string && data.declineReason.size() <= 300));
+      }
+
+      // A quote request sent from Showcase to one worker. Only the customer,
+      // that worker and admins see it until it is accepted or reposted.
+      function isDirectRequest(data) {
+        return data.status in ['requested', 'declined'];
+      }
+
+      function isValidNewRequest(data) {
+        return data.keys().hasOnly(['customerId', 'serviceType', 'trade', 'status', 'description',
+                                    'requestedWorkerId', 'sourceItemId', 'origin', 'outcode', 'timing',
+                                    'suggestedPrice', 'requestExpiresAt', 'createdAt']) &&
+               data.keys().hasAll(['requestedWorkerId', 'description', 'outcode', 'timing', 'trade',
+                                   'origin', 'requestExpiresAt']) &&
+               data.status == 'requested' &&
+               data.origin == 'showcase' &&
+               data.requestedWorkerId != request.auth.uid &&
+               data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+               (!('suggestedPrice' in data) || (data.suggestedPrice > 0 && data.suggestedPrice <= 100000)) &&
+               // 48 hours to reply, allowing an hour of clock difference either way.
+               data.requestExpiresAt > request.time + duration.value(47, 'h') &&
+               data.requestExpiresAt < request.time + duration.value(49, 'h') &&
+               // Only workers can be asked for a quote...
+               get(/databases/$(database)/documents/users/$(data.requestedWorkerId)).data.get('isWorker', false) == true &&
+               // ...and a linked portfolio item must be theirs.
+               (!('sourceItemId' in data) ||
+                get(/databases/$(database)/documents/portfolio_items/$(data.sourceItemId)).data.workerId == data.requestedWorkerId);
       }
 
       // Customers see their own bookings, assigned workers see theirs, and
-      // worker accounts can browse the job board. Other customers cannot read them.
+      // worker accounts can browse the job board. Other customers cannot read
+      // them, and direct quote requests are hidden from other workers.
       allow read: if isOwner(resource.data.customerId) ||
                      isOwner(resource.data.get('workerId', '')) ||
-                     isWorkerUser();
+                     isOwner(resource.data.get('requestedWorkerId', '')) ||
+                     (isWorkerUser() && !isDirectRequest(resource.data)) ||
+                     isAdmin();
 
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() &&
                     incoming().customerId == request.auth.uid &&
                     isValidBooking(incoming()) &&
-                    incoming().createdAt == request.time;
+                    incoming().createdAt == request.time &&
+                    // A booking is either an open job or a direct request, never half of one.
+                    (incoming().status == 'requested') == ('requestedWorkerId' in incoming()) &&
+                    (incoming().status != 'requested' || isValidNewRequest(incoming())) &&
+                    incoming().status != 'declined';
 
       allow update: if isRealUser() &&
                     isValidBooking(incoming()) &&
                     incoming().customerId == existing().customerId &&
                     (
-                      // Customer actions
+                      // Customer actions on an ordinary booking (never turning it into a direct request)
                       (isOwner(existing().customerId) &&
+                       !isDirectRequest(existing()) && !isDirectRequest(incoming()) &&
                        changed().hasOnly(['status', 'description', 'updatedAt', 'suggestedPrice', 'autoRenew', 'createdAt'])) ||
+                      // Customer cancels a direct request
+                      (isOwner(existing().customerId) && isDirectRequest(existing()) &&
+                       changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'cancelled') ||
+                      // Customer reposts a declined or unanswered request to the open job board
+                      (isOwner(existing().customerId) &&
+                       (existing().status == 'declined' ||
+                        (existing().status == 'requested' && request.time >= existing().requestExpiresAt)) &&
+                       changed().hasOnly(['status', 'requestedWorkerId', 'requestExpiresAt', 'declineReason', 'updatedAt']) &&
+                       incoming().status == 'pending' &&
+                       !('requestedWorkerId' in incoming()) && !('requestExpiresAt' in incoming())) ||
+                      // The requested worker accepts or counters (worker mode, before the request expires)
+                      (isOwner(existing().get('requestedWorkerId', '')) && isWorkerUser() && inWorkerMode() &&
+                       existing().status == 'requested' && request.time < existing().requestExpiresAt &&
+                       changed().hasOnly(['workerId', 'status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']) &&
+                       incoming().workerId == request.auth.uid &&
+                       incoming().status in ['accepted', 'negotiating'] &&
+                       (incoming().status == 'accepted' ||
+                        (incoming().suggestedPrice is number && incoming().suggestedPrice > 0))) ||
+                      // The requested worker declines (any mode, any time while it is still a request)
+                      (isOwner(existing().get('requestedWorkerId', '')) &&
+                       existing().status == 'requested' &&
+                       changed().hasOnly(['status', 'declineReason', 'updatedAt']) &&
+                       incoming().status == 'declined') ||
                       // A worker claiming an unassigned job (accept or counter-offer)
                       (isWorkerUser() && inWorkerMode() &&
                        existing().get('workerId', null) == null &&
@@ -566,6 +634,7 @@ service cloud.firestore {
                        incoming().status in ['accepted', 'negotiating']) ||
                       // The assigned worker progressing their own job
                       (isOwner(existing().get('workerId', '')) &&
+                       !isDirectRequest(incoming()) &&
                        changed().hasOnly(['status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']))
                     );
     }

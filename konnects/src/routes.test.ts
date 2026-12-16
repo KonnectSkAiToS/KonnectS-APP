@@ -59,6 +59,7 @@ describe('showcase', () => {
     { view: 'worker', workerId: 'Uid_0-9' },
     { view: 'mine' },
     { view: 'saved' },
+    { view: 'requests' },
   ];
   it('round-trips every screen and keeps the Showcase tab active', () => {
     for (const route of routes) {

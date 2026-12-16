@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Bookmark, BriefcaseBusiness, ImageOff } from 'lucide-react';
+import { Bookmark, BriefcaseBusiness, ClipboardList, ImageOff } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { servicesPath, showcasePath } from '../../routes';
 import { LocationControl } from './LocationControl';
@@ -50,7 +50,12 @@ export function BrowseScreen() {
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Local work</h1>
           <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Real jobs by workers near you. Find someone whose work you like.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {!isGuest && (
+            <button type="button" onClick={() => navigate(showcasePath({ view: 'requests' }))} className={secondaryButton}>
+              <ClipboardList size={16} aria-hidden="true" /> My requests
+            </button>
+          )}
           <button type="button" onClick={() => navigate(showcasePath({ view: 'saved' }))} className={secondaryButton}>
             <Bookmark size={16} aria-hidden="true" /> Saved
           </button>

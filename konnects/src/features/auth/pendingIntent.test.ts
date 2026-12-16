@@ -46,6 +46,13 @@ describe('pendingIntent', () => {
     expect(loadIntent(storage, NOW + 1000)).toEqual(intent);
   });
 
+  it('round-trips a Showcase quote request', () => {
+    const storage = fakeStorage();
+    const intent = createIntent({ kind: 'quote-request', tab: 'showcase', payload: { workerId: 'w1', itemId: null } }, NOW);
+    saveIntent(storage, intent);
+    expect(loadIntent(storage, NOW + 1000)).toEqual(intent);
+  });
+
   it('clears storage when saving null', () => {
     const storage = fakeStorage();
     saveIntent(storage, createIntent({ kind: 'chat', tab: 'home' }, NOW));

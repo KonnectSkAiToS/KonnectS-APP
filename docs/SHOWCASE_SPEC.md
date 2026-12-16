@@ -1,6 +1,6 @@
 # Showcase redesign: proof of work for customers hiring
 
-Status: **phase 1 built** (2026-12-16). Phases 2 to 4 are not built. Limits agreed: 6 photos per item, default radius 10 miles.
+Status: **phases 1 and 2 built** (2026-12-16). Phases 3 and 4 are not built. Limits agreed: 6 photos per item, default radius 10 miles.
 
 ## 1. Why
 
@@ -90,7 +90,7 @@ Districts are turned into coordinates with postcodes.io (open UK government data
 
 ### `bookings` (changed, phase 2)
 
-New optional fields: `requestedWorkerId`, `sourceItemId`, `requestExpiresAt`. New statuses: `requested`, `declined`.
+New optional fields: `requestedWorkerId`, `sourceItemId`, `requestExpiresAt`, `origin`, `trade`, `outcode`, `timing`, `declineReason`. New statuses: `requested`, `declined`.
 
 ### `reviews` (changed, phase 3)
 
@@ -146,6 +146,19 @@ All in `firestore.rules`, each with tests in `tests/rules/`.
 - `features/profile/publicProfile.ts`: one helper to publish and read `public_profiles`. ChatView uses it, and posting work republishes it so every item shows a real name.
 - Rules: `portfolio_items`, `users/{uid}/saved_workers`, old collections locked, `portfolio/` in `storage.rules`. Tests in `tests/rules/portfolio.rulestest.ts`. `npm run test:rules` now starts the Storage emulator too.
 - Removed: `ShowcaseSpaceView`, `WorkerReelsModule`, `ReelViewerModal`, `reelsData`, `postsAndPhotosData`, `types/reels`, the reels carousel in Services, and the fake "new" dot on the Showcase tab.
+
+### What phase 2 built
+
+- **Request a quote** on an item page and a worker's page (main button). Needs an account in customer mode; a guest who signs up lands back in the form (intent `quote-request`). If a request to that worker is still waiting, the app shows it instead of sending another.
+- The request is a `bookings` document: `status: 'requested'`, `requestedWorkerId`, `origin: 'showcase'`, `trade`, `description`, `outcode`, `timing`, optional `suggestedPrice` (budget) and `sourceItemId`, and `requestExpiresAt` 48 hours ahead. **Only the postcode district is shared**; the address goes in chat after the worker accepts.
+- **Worker:** a "Quote requests for you" panel at the top of the worker dashboard's job requests (`features/quotes/IncomingQuotesPanel.tsx`): accept (optional "when"), offer a price, or decline with an optional reason. Accepting or offering a price needs worker mode; declining does not.
+- **Customer:** `/showcase/requests` (`MyQuoteRequestsScreen.tsx`): cancel, accept or turn down a counter-offer, post a declined or unanswered request to the open job board, message the worker. Home's active requests link there.
+- **Rules** (bookings): a request must be addressed to a real worker, never yourself; a linked item must belong to that worker; the expiry must be 48 hours (±1 hour clock tolerance); only that worker may accept, counter or decline, and only before expiry; the customer may only cancel or repost; reposting removes the worker. **Direct requests are hidden from other workers**, who could previously read every booking. Tests in `tests/rules/quotes.rulestest.ts`. New index: `bookings (requestedWorkerId, status, createdAt desc)`.
+
+Known limits of phase 2:
+- No push or email notification yet: a worker sees new requests in the dashboard only.
+- Nothing closes expired requests on the server. The app derives "No reply in time" from `requestExpiresAt`, and the customer can repost or cancel.
+- Rules cannot rate-limit how many requests a customer sends. The app allows one waiting request per worker; phase 4 reporting is the backstop.
 
 Known limits of phase 1:
 - The 50-items-per-worker limit is checked in the app only. Rules cannot count documents, so a modified client could post more. Phase 4 moderation is the backstop.

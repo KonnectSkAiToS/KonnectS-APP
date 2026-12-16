@@ -4,6 +4,8 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router';
+import { showcasePath } from '../routes';
 import {
   Car, ShoppingBag, Briefcase, Package, HeartHandshake, Images, Map as MapIcon,
   Check, Clock, MessageSquare, Plus, ChevronRight,
@@ -36,8 +38,9 @@ import { haptics } from '../utils/haptics';
  * 16px for section titles, 24px for the page title. Copy is sentence case.
  */
 
-const ACTIVE_STATUSES = ['pending', 'accepted', 'negotiating'];
-const NOT_COUNTED_STATUSES = ['cancelled', 'timed_out'];
+const ACTIVE_STATUSES = ['pending', 'accepted', 'negotiating', 'requested', 'declined'];
+// Quote requests are not spending: nothing has been agreed yet.
+const NOT_COUNTED_STATUSES = ['cancelled', 'timed_out', 'requested', 'declined'];
 const BUDGET_KEY = 'urbanNet_monthlyBudget';
 
 const toDate = (value: any): Date | null => {
@@ -64,6 +67,8 @@ const bookingStatusLabel = (status: ServiceBooking['status']) => {
   if (status === 'completed') return 'Completed';
   if (status === 'cancelled') return 'Cancelled';
   if (status === 'timed_out') return 'Timed out';
+  if (status === 'requested') return 'Quote requested';
+  if (status === 'declined') return 'Quote declined';
   return 'Waiting for a provider';
 };
 
@@ -82,6 +87,7 @@ const card = 'bg-white border border-slate-200 rounded-2xl';
 export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNavigateReferral?: () => void }) {
   const { profile, isGuest, requireWorkerMode } = useAuth();
 
+  const navigate = useNavigate();
   const [segment, setSegment] = useState<'overview' | 'community'>('overview');
   const [showFetch, setShowFetch] = useState(false);
   const [showCharity, setShowCharity] = useState(false);
@@ -269,7 +275,15 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                               <p className="text-xs text-slate-500">{bookingStatusLabel(req.status)}</p>
                             </div>
                           </div>
-                          {price != null && <p className="text-sm font-semibold text-slate-900 shrink-0">{money(Number(price))}</p>}
+                          {req.origin === 'showcase' ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate(showcasePath({ view: 'requests' }))}
+                              className="shrink-0 text-sm font-semibold text-brand hover:underline cursor-pointer border-none bg-transparent"
+                            >
+                              View
+                            </button>
+                          ) : price != null && <p className="text-sm font-semibold text-slate-900 shrink-0">{money(Number(price))}</p>}
                         </div>
                       );
                     })}

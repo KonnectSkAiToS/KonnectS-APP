@@ -15,6 +15,7 @@ import { Check, X, Clock, MapPin, PoundSterling, Bell, MessageSquare, ToggleLeft
 import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
 import { ManagePortfolio } from '../features/showcase';
+import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
@@ -1517,6 +1518,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'requests' && (
         <>
+          <IncomingQuotesPanel onChat={onChat} />
           {/* Active Requests */}
           <section className="mb-10">
             <div className="flex justify-between items-center mb-6">

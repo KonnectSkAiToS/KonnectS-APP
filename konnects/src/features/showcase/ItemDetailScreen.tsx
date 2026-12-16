@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Bookmark, BookmarkCheck, CalendarDays, Clock3, ImageOff, MapPin, MessageCircle, PoundSterling, UserRound } from 'lucide-react';
+import { ArrowLeft, Bookmark, BookmarkCheck, CalendarDays, ClipboardList, Clock3, ImageOff, MapPin, MessageCircle, PoundSterling, UserRound } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { showcasePath } from '../../routes';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
@@ -17,9 +17,10 @@ interface Props {
   itemId: string;
   saved: ReturnType<typeof useSavedWorkers>;
   onChat: (workerId: string, name: string) => void;
+  onRequestQuote: (workerId: string, itemId: string | null) => void;
 }
 
-export function ItemDetailScreen({ itemId, saved, onChat }: Props) {
+export function ItemDetailScreen({ itemId, saved, onChat, onRequestQuote }: Props) {
   const navigate = useNavigate();
   const back = useBack();
   const { user } = useAuth();
@@ -137,18 +138,21 @@ export function ItemDetailScreen({ itemId, saved, onChat }: Props) {
               </div>
             ) : (
               <div className="grid gap-2">
-                <button type="button" onClick={() => onChat(item.workerId, worker?.fullName ?? 'Worker')} className={`${primaryButton} w-full`}>
-                  <MessageCircle size={16} aria-hidden="true" /> Message {worker ? worker.fullName.split(' ')[0] : 'worker'}
+                <button type="button" onClick={() => onRequestQuote(item.workerId, item.id)} className={`${primaryButton} w-full`}>
+                  <ClipboardList size={16} aria-hidden="true" /> Request a quote
                 </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => navigate(showcasePath({ view: 'worker', workerId: item.workerId }))} className={secondaryButton}>
+                <div className="grid grid-cols-3 gap-2">
+                  <button type="button" onClick={() => onChat(item.workerId, worker?.fullName ?? 'Worker')} className={`${secondaryButton} !px-2`}>
+                    <MessageCircle size={16} aria-hidden="true" /> Message
+                  </button>
+                  <button type="button" onClick={() => navigate(showcasePath({ view: 'worker', workerId: item.workerId }))} className={`${secondaryButton} !px-2`}>
                     <UserRound size={16} aria-hidden="true" /> Profile
                   </button>
                   <button
                     type="button"
                     onClick={() => void saved.toggle(item.workerId)}
                     aria-pressed={saved.isSaved(item.workerId)}
-                    className={secondaryButton}
+                    className={`${secondaryButton} !px-2`}
                   >
                     {saved.isSaved(item.workerId)
                       ? <><BookmarkCheck size={16} aria-hidden="true" className="text-indigo-600" /> Saved</>

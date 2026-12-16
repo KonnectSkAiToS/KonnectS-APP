@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowLeft, Bookmark, BookmarkCheck, ImageOff, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Bookmark, BookmarkCheck, ClipboardList, ImageOff, MessageCircle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { showcasePath } from '../../routes';
 import { useBack } from './helpers';
@@ -16,10 +16,11 @@ interface Props {
   workerId: string;
   saved: ReturnType<typeof useSavedWorkers>;
   onChat: (workerId: string, name: string) => void;
+  onRequestQuote: (workerId: string, itemId: string | null) => void;
 }
 
 /** A worker's public portfolio: their safe public profile plus every live item. */
-export function WorkerScreen({ workerId, saved, onChat }: Props) {
+export function WorkerScreen({ workerId, saved, onChat, onRequestQuote }: Props) {
   const navigate = useNavigate();
   const back = useBack();
   const { user } = useAuth();
@@ -55,8 +56,13 @@ export function WorkerScreen({ workerId, saved, onChat }: Props) {
         {isSelf ? (
           <button type="button" onClick={() => navigate(showcasePath({ view: 'mine' }))} className={secondaryButton}>Manage my portfolio</button>
         ) : (
-          <div className="flex gap-2">
-            <button type="button" onClick={() => onChat(workerId, worker?.fullName ?? 'Worker')} className={primaryButton}>
+          <div className="flex flex-wrap gap-2">
+            {worker?.isWorker !== false && (
+              <button type="button" onClick={() => onRequestQuote(workerId, null)} className={primaryButton}>
+                <ClipboardList size={16} aria-hidden="true" /> Request a quote
+              </button>
+            )}
+            <button type="button" onClick={() => onChat(workerId, worker?.fullName ?? 'Worker')} className={secondaryButton}>
               <MessageCircle size={16} aria-hidden="true" /> Message
             </button>
             <button type="button" onClick={() => void saved.toggle(workerId)} aria-pressed={saved.isSaved(workerId)} className={secondaryButton}>

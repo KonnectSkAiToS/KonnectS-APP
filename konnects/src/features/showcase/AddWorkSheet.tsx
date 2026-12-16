@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Check, Columns2, ImagePlus, Images, Loader2, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { forgetPublicProfile, publishPublicProfile } from '../profile/publicProfile';
@@ -10,6 +10,7 @@ import {
 import { preparePhoto, validateSourcePhoto } from './photo';
 import { createPortfolioItem, friendlyError, updatePortfolioText } from './portfolioService';
 import { isTrade, TRADE_LABELS, TRADES, type Trade } from './trades';
+import { Field } from './Field';
 import { inputClass, primaryButton, secondaryButton } from './ui';
 
 const LAST_DISTRICT_KEY = 'konnects_portfolio_district_v1';
@@ -25,20 +26,6 @@ interface Props {
   editing?: PortfolioItem | null;
   onClose: () => void;
   onSaved: (message: string, itemId: string) => void;
-}
-
-function Field({ label, htmlFor, hint, error, children }: { label: string; htmlFor: string; hint?: string; error?: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-sm font-semibold text-slate-800 dark:text-slate-200">{label}</label>
-      {children}
-      {error ? (
-        <p id={`${htmlFor}-error`} role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">{error}</p>
-      ) : hint ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{hint}</p>
-      ) : null}
-    </div>
-  );
 }
 
 let keyCounter = 0;
