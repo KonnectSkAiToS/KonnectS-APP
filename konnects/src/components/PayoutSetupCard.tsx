@@ -48,7 +48,8 @@ export function PayoutSetupCard() {
 
   // Coming back from Stripe (or opening the card mid-setup): ask the server for the latest status once.
   useEffect(() => {
-    if (!loaded || refreshed.current || !account || account.status === 'active') return;
+    // Also when active: the server clears a record left over from test mode after the switch to live.
+    if (!loaded || refreshed.current || !account) return;
     refreshed.current = true;
     refreshStatus().catch(() => { /* the webhook will catch up */ });
     const url = new URL(window.location.href);
