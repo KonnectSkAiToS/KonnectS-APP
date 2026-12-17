@@ -207,6 +207,7 @@ body {
 /* Custom scrollbar for a cleaner look */
 ::-webkit-scrollbar {
   width: 6px;
+  height: 6px; /* horizontal bars, e.g. the chip rows on Marketplace and Showcase */
 }
 ::-webkit-scrollbar-track {
   background: transparent;

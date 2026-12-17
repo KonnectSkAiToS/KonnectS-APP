@@ -5,6 +5,9 @@
 
 import { db } from '../lib/firebase';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { rideUpdateNotice, type RideRole, type RideStatus } from '../features/rides/model';
+import { watchDriverRides, watchRiderRides } from '../features/rides/rideService';
+import { haptics } from '../utils/haptics';
 
 export interface NotificationItem {
   id: string;
@@ -187,60 +190,30 @@ export const startJobPhotoNotificationListener = (userId: string) => {
   return unsubscribe;
 };
 
-export interface ScheduledRide {
-  id: string;
-  destination: string;
-  pickup: string;
-  scheduledTime: number; // timestamp in MS
-  notified: boolean;
-}
-
-// Reminder for rides the user saved on this device. Rides are not live
-// yet, so this only reminds them of the time they saved — it does not
-// book a driver or estimate traffic.
-export const checkScheduledRides = () => {
-  try {
-    const raw = localStorage.getItem('konnects_scheduled_rides');
-    if (!raw) return;
-    const rides: ScheduledRide[] = JSON.parse(raw);
-    const now = Date.now();
-    let updated = false;
-
-    const modifiedRides = rides.map((ride) => {
-      if (ride.notified) return ride;
-      const diffMins = (ride.scheduledTime - now) / 60000;
-      if (diffMins > 0 && diffMins <= 30) {
-        addNotification('ride', 'Saved ride reminder',
-          `You saved a ride to "${ride.destination}" for ${new Date(ride.scheduledTime).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Rides aren't live on KonnectS yet, so no driver is booked — please arrange your journey another way for now.`);
-        updated = true;
-        return { ...ride, notified: true };
+// Tell riders and drivers when a ride they are part of changes status (features/rides).
+// The first snapshot only records what is already there, so opening the app doesn't replay old news.
+export const startRideNotificationListener = (userId: string) => {
+  const follow = (role: RideRole, watch: typeof watchRiderRides) => {
+    const known = new Map<string, RideStatus>();
+    let isFirstLoad = true;
+    return watch(userId, 5, (rides) => {
+      for (const ride of rides) {
+        const previous = known.get(ride.id);
+        known.set(ride.id, ride.status);
+        if (isFirstLoad || previous === undefined) continue;
+        const notice = rideUpdateNotice(role, previous, ride);
+        if (notice) {
+          addNotification('ride', notice.title, notice.message);
+          haptics.rideUpdate();
+        }
       }
-      return ride;
-    });
-
-    if (updated) {
-      localStorage.setItem('konnects_scheduled_rides', JSON.stringify(modifiedRides));
-    }
-  } catch (err) {
-    console.warn('Error verifying scheduled ride timers', err);
-  }
-};
-
-export const startScheduledRideNotificationChecker = () => {
-  const isEnergySaver = localStorage.getItem('energy_saver_enabled') === 'true';
-  let timer = setInterval(checkScheduledRides, isEnergySaver ? 30000 : 6000);
-
-  const handleEnergySaverTimerChange = (e: any) => {
-    clearInterval(timer);
-    const enabled = e.detail?.enabled;
-    timer = setInterval(checkScheduledRides, enabled ? 30000 : 6000);
+      isFirstLoad = false;
+    }, (err) => console.warn('Ride notification listener failed', err));
   };
-
-  window.addEventListener('energy_saver_changed', handleEnergySaverTimerChange);
-
+  const unsubRider = follow('rider', watchRiderRides);
+  const unsubDriver = follow('driver', watchDriverRides);
   return () => {
-    clearInterval(timer);
-    window.removeEventListener('energy_saver_changed', handleEnergySaverTimerChange);
+    unsubRider();
+    unsubDriver();
   };
 };
-

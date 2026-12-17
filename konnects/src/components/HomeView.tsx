@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router';
-import { showcasePath } from '../routes';
+import { marketplacePath, showcasePath } from '../routes';
 import {
   Car, ShoppingBag, Briefcase, Package, HeartHandshake, Images, Map as MapIcon,
   Check, Clock, MessageSquare, Plus, ChevronRight,
@@ -24,6 +24,8 @@ import { CommunitySafety } from './CommunitySafety';
 import { CommunityPulse } from './CommunityPulse';
 import { haptics } from '../utils/haptics';
 import { CustomerJobPrompts } from '../features/jobs/CustomerJobPrompts';
+import { useNow, useRiderRides } from '../features/rides';
+import { formatPence, isLive, statusHeadline } from '../features/rides/model';
 
 /*
  * Home screen.
@@ -154,8 +156,12 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
   const budgetUsed = budget > 0 ? Math.min(100, Math.round((spentThisMonth / budget) * 100)) : 0;
   const overBudget = budget > 0 && spentThisMonth > budget;
 
-  // Recent activity stored on this device
-  const [activeRide] = useState<any>(() => readJson('urbanNet_activeRide', null));
+  // The rider's ride in progress, live from Firestore
+  const now = useNow();
+  const latestRide = useRiderRides(profile?.uid, 1).rides?.[0] ?? null;
+  const activeRide = latestRide && isLive(latestRide) ? latestRide : null;
+
+  // Recently viewed items stored on this device
   const [recentlyViewed] = useState<any[]>(() => readJson('urbanNet_recentlyViewed', []));
 
   const shortcuts: { label: string; hint: string; icon: typeof Car; onClick: () => void }[] = [
@@ -310,12 +316,12 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                           <Car size={18} />
                         </span>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900">Ride request</p>
-                          <p className="text-xs text-slate-500 truncate">To {activeRide.destination || 'your destination'}</p>
+                          <p className="text-sm font-semibold text-slate-900 truncate">Ride to {activeRide.destination}</p>
+                          <p className="text-xs text-slate-500 truncate">{statusHeadline(activeRide, 'rider', now)}</p>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        {activeRide.fare != null && <p className="text-sm font-semibold text-slate-900">{money(Number(activeRide.fare))}</p>}
+                        <p className="text-sm font-semibold text-slate-900">{formatPence(activeRide.fareEstimatePence)}</p>
                         <ChevronRight size={16} className="text-slate-300 ml-auto" />
                       </div>
                     </button>
@@ -347,7 +353,7 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                       <div className="flex justify-between items-center mb-3">
                         <p className="text-sm font-semibold text-slate-900">Recently viewed</p>
                         <button
-                          onClick={() => navigateTab('marketplace')}
+                          onClick={() => navigate(marketplacePath({ view: 'browse' }))}
                           className="text-sm font-medium text-brand bg-transparent border-none cursor-pointer"
                         >
                           Browse marketplace
@@ -357,7 +363,7 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                         {recentlyViewed.slice(0, 2).map((item: any, idx: number) => (
                           <button
                             key={idx}
-                            onClick={() => (window as any).__setGlobalSearchTerm?.('marketplace', item.title)}
+                            onClick={() => navigate(typeof item.id === 'string' && item.id ? marketplacePath({ view: 'item', itemId: item.id }) : marketplacePath({ view: 'browse' }))}
                             className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-left border-none cursor-pointer transition-colors"
                           >
                             {item.image ? (

@@ -102,6 +102,16 @@ export function GlobalSearch() {
   }, [panel]);
 
   const announceFilters = () => window.dispatchEvent(new CustomEvent('urbanNet_filters_updated'));
+  // Other screens (Services' quick filter chips) write the same keys; stay in step with them.
+  useEffect(() => {
+    const resync = () => {
+      setDistance(localStorage.getItem('global_filter_distance') || 'all');
+      setRating(localStorage.getItem('global_filter_rating') || 'all');
+      setVerified(localStorage.getItem('global_filter_verified') === 'true');
+    };
+    window.addEventListener('urbanNet_filters_updated', resync);
+    return () => window.removeEventListener('urbanNet_filters_updated', resync);
+  }, []);
   const changeDistance = (v: string) => {
     setDistance(v);
     localStorage.setItem('global_filter_distance', v);
