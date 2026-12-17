@@ -1,0 +1,52 @@
+# Deploys Firestore security rules and indexes when they change on main, so a
+# merged rules change is live without a manual `firebase deploy`.
+# The rules are linted and tested in the emulator first; a failure stops the deploy.
+#
+# Credentials: the same service account as the Hosting deploy
+# (secret FIREBASE_SERVICE_ACCOUNT_KONNECTS_2F4A5). It needs these extra roles in
+# Google Cloud IAM: Firebase Rules Admin, Cloud Datastore Index Admin and
+# Service Usage Consumer.
+name: Deploy Firestore rules and indexes
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - firestore.rules
+      - firestore.indexes.json
+      - firebase.json
+      - .github/workflows/deploy-firestore.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+# Never run two deploys at once; a newer push waits for the one in progress.
+concurrency:
+  group: deploy-firestore
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --no-fund
+      - name: Lint firestore.rules
+        run: npm run lint
+      - name: Firestore rules tests (emulator)
+        run: npm run test:rules
+      - name: Deploy rules and indexes to konnects-2f4a5
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KONNECTS_2F4A5 }}
+        run: |
+          creds="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SA" > "$creds"
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+          npx -y firebase-tools@15 deploy --only firestore:rules,firestore:indexes \
+            --project konnects-2f4a5 --non-interactive
+          rm -f "$creds"

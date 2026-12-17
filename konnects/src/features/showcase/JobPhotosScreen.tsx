@@ -7,7 +7,7 @@ import type { ToastApi } from '../profile/useToast';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { formatDate, useBack } from './helpers';
 import { coverPhoto, statusNote, type PortfolioItem } from './model';
-import { decideOnJobItem, friendlyError, listItemsAboutMyJobs, type CustomerDecision } from './portfolioService';
+import { decideOnJobItem, friendlyError, friendlyLoadError, listItemsAboutMyJobs, type CustomerDecision } from './portfolioService';
 import { TRADE_LABELS } from './trades';
 import { useAsyncResource } from './useAsyncResource';
 import { useProfiles } from './useProfiles';
@@ -158,7 +158,7 @@ export function JobPhotosScreen({ toast }: Props) {
     <div className={pageClass}>
       {header}
       {loadError ? (
-        <ErrorPanel message={friendlyError(loadError, "We couldn't load these photos. Please try again.")} onRetry={reload} />
+        <ErrorPanel message={friendlyLoadError(loadError, "We couldn't load these photos. Please try again.")} onRetry={reload} />
       ) : data === undefined ? (
         <div className="space-y-3" aria-busy="true">{[0, 1].map((i) => <div key={i} className={`${panel} h-40 animate-pulse`} />)}</div>
       ) : items.length === 0 ? (

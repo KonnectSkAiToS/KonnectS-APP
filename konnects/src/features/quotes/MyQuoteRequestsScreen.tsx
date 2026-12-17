@@ -8,7 +8,7 @@ import { ReviewSheet } from '../jobs/ReviewSheet';
 import { useMyReviewedBookings } from '../jobs/useMyReviewedBookings';
 import type { ToastApi } from '../profile/useToast';
 import { useBack, formatDate } from '../showcase/helpers';
-import { friendlyError } from '../showcase/portfolioService';
+import { friendlyError, friendlyLoadError } from '../showcase/portfolioService';
 import { useProfiles } from '../showcase/useProfiles';
 import { Avatar, EmptyState, ErrorPanel, pageClass, panel, primaryButton, secondaryButton } from '../showcase/ui';
 import {
@@ -54,7 +54,7 @@ export function MyQuoteRequestsScreen({ toast, onChat }: Props) {
       (list) => { setRequests(list); setError(null); },
       (err) => {
         console.error('[quotes] my requests failed', err);
-        setError(friendlyError(err, "We couldn't load your requests. Please try again."));
+        setError(friendlyLoadError(err, "We couldn't load your requests. Please try again."));
       },
     );
   }, [uid, attempt]);

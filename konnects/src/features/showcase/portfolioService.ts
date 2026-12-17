@@ -239,3 +239,13 @@ export function friendlyError(err: unknown, fallback = 'Something went wrong. Pl
   if (err instanceof Error && err.message && !/firebase|internal/i.test(err.message)) return err.message;
   return fallback;
 }
+
+/**
+ * Like friendlyError, for a failed read (a list or page that would not load).
+ * Reading is open to everyone signed in, guests included, so "check you're in
+ * worker mode" would be wrong advice: show the screen's own message instead.
+ */
+export function friendlyLoadError(err: unknown, fallback: string): string {
+  if (err instanceof FirebaseError && err.code === 'permission-denied') return fallback;
+  return friendlyError(err, fallback);
+}
