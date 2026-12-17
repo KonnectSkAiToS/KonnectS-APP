@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix } = require('./lib');
+const { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix, verificationFilePath } = require('./lib');
 
 const review = (id, rating, extra = {}) => ({ id, providerId: 'wanda', bookingId: id, rating, ...extra });
 
@@ -46,4 +46,16 @@ test('the Storage prefix is one item folder and never wider', () => {
   assert.equal(mediaPrefix('wanda/..', 'b1'), null);
   assert.equal(mediaPrefix('wanda', 'b1/'), null);
   assert.equal(mediaPrefix(undefined, 'b1'), null);
+});
+
+test('verification files: only the path inside that user and document folder', () => {
+  const rec = (path, storage = 'firebase') => ({ storage, path });
+  assert.equal(verificationFilePath('vic', 'identity', rec('verifications/vic/identity/1765.jpg')), 'verifications/vic/identity/1765.jpg');
+  assert.equal(verificationFilePath('vic', 'motorInsurance', rec('verifications/vic/motorInsurance/1.pdf')), 'verifications/vic/motorInsurance/1.pdf');
+  assert.equal(verificationFilePath('vic', 'identity', rec('verifications/eve/identity/1.jpg')), null);
+  assert.equal(verificationFilePath('vic', 'identity', rec('verifications/vic/drivingLicence/1.jpg')), null);
+  assert.equal(verificationFilePath('vic', 'identity', rec('verifications/vic/identity/../../eve/x.jpg')), null);
+  assert.equal(verificationFilePath('vic', 'identity', rec('documents/vic/a.pdf', 'aws')), null);
+  assert.equal(verificationFilePath('vic', 'passport', rec('verifications/vic/passport/1.jpg')), null);
+  assert.equal(verificationFilePath('', 'identity', rec('verifications//identity/1.jpg')), null);
 });

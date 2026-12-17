@@ -8,7 +8,8 @@
 // No simulated drivers, maps or prices: the fare is a labelled estimate
 // from a transparent formula, and status comes from the shared document.
 import { useEffect, useMemo, useState } from 'react';
-import { Car, MapPin, Navigation, X, Check, Loader2, Users } from 'lucide-react';
+import { Car, MapPin, Navigation, X, Check, Loader2, Users, ShieldCheck, ArrowRight, Clock, AlertCircle } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import {
   addDoc, collection, doc, limit, onSnapshot, orderBy, query,
   serverTimestamp, updateDoc, where,
@@ -17,6 +18,10 @@ import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useVoiceAction } from '../voice/voiceActions';
 import { haptics } from '../utils/haptics';
+import { profilePath } from '../routes';
+import {
+  VERIFICATION_REQUIREMENTS, badgeFor, verificationProgress, watchVerificationDocs, type VerificationDocs,
+} from '../services/verificationService';
 
 type VehicleClass = 'standard' | 'xl';
 type RideStatus = 'searching' | 'accepted' | 'driver_arriving' | 'in_progress' | 'completed' | 'cancelled';
@@ -67,8 +72,19 @@ const STATUS_LABEL: Record<RideStatus, string> = {
 };
 
 export function RidesView() {
-  const { user, profile, requireUserMode } = useAuth();
-  const isDriver = Boolean((profile as any)?.isWorkerMode || (profile as any)?.isWorker);
+  const { user, profile, requireUserMode, toggleWorkerMode } = useAuth();
+  const navigate = useNavigate();
+  // User mode books rides. Worker mode drives, but only once staff have approved the driver's
+  // documents and right to work (users.driverVerified, which the client can't set).
+  const isWorkerMode = Boolean(profile?.isWorkerMode);
+  const driverVerified = profile?.driverVerified === true;
+  const isDriver = isWorkerMode && driverVerified;
+  const [driverDocs, setDriverDocs] = useState<VerificationDocs>({});
+  useEffect(() => {
+    if (!user?.uid || !isWorkerMode || driverVerified || user.isAnonymous) return;
+    return watchVerificationDocs(user.uid, setDriverDocs, () => {});
+  }, [user?.uid, user?.isAnonymous, isWorkerMode, driverVerified]);
+  const driverProgress = verificationProgress(driverDocs);
 
   const [pickup, setPickup] = useState('');
   const [destination, setDestination] = useState('');
@@ -270,6 +286,14 @@ export function RidesView() {
             </button>
           )}
         </section>
+      ) : isWorkerMode ? (
+        <section className="rounded-2xl border bg-white p-4 shadow-sm flex items-center justify-between gap-3 dark:bg-slate-900 dark:border-slate-800">
+          <p className="text-sm text-slate-600 dark:text-slate-300">You’re in Worker mode. To book a ride for yourself, switch to User mode.</p>
+          <button onClick={() => void toggleWorkerMode()}
+            className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200">
+            Switch to User
+          </button>
+        </section>
       ) : (
         <section className="rounded-2xl border bg-white p-5 space-y-4 shadow-sm">
           <label className="block">
@@ -352,6 +376,49 @@ export function RidesView() {
           {myRide.status === 'completed' ? <Check size={16} /> : <X size={16} />}
           Last ride: {STATUS_LABEL[myRide.status]} · {myRide.pickup} → {myRide.destination}
         </p>
+      )}
+
+      {!isWorkerMode && user && !user.isAnonymous && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Want to earn by driving? Switch to Worker mode and register as a driver with your documents and right to work.
+        </p>
+      )}
+
+      {isWorkerMode && !driverVerified && (
+        <section className="rounded-2xl border bg-white p-5 space-y-4 shadow-sm dark:bg-slate-900 dark:border-slate-800">
+          <div className="flex items-start gap-3">
+            <ShieldCheck size={22} className="mt-0.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <div>
+              <h2 className="font-black">Register as a driver</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Before you can see or accept ride requests, our team checks these {driverProgress.total} items.
+              </p>
+            </div>
+          </div>
+          <ul className="space-y-2">
+            {VERIFICATION_REQUIREMENTS.map((r) => {
+              const b = badgeFor(driverDocs[r.id]);
+              const Icon = b.kind === 'verified' ? Check : b.kind === 'pending_review' ? Clock : b.kind === 'needs_reupload' ? AlertCircle : b.kind === 'uploaded' ? Check : X;
+              const tone = b.kind === 'verified' ? 'text-emerald-600' : b.kind === 'pending_review' ? 'text-amber-600'
+                : b.kind === 'needs_reupload' ? 'text-rose-600' : b.kind === 'uploaded' ? 'text-indigo-600' : 'text-slate-400';
+              return (
+                <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
+                  <span className="flex items-center gap-2"><Icon size={16} className={tone} />{r.title}</span>
+                  <span className={`text-xs font-semibold ${tone}`}>{b.label}</span>
+                </li>
+              );
+            })}
+          </ul>
+          {driverProgress.readyToSubmit.length === 0 && driverProgress.done === driverProgress.total ? (
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              Submitted. We’ll switch on ride requests as soon as everything is approved, usually within 1 to 2 working days.
+            </p>
+          ) : null}
+          <button onClick={() => navigate(profilePath('verification'))}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-purple-700 py-3 font-bold text-white">
+            {driverProgress.done === 0 ? 'Start driver registration' : 'Continue registration'} <ArrowRight size={16} />
+          </button>
+        </section>
       )}
 
       {isDriver && (

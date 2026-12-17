@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ChevronRight, ArrowLeftRight } from 'lucide-react';
+import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ArrowLeftRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
@@ -28,36 +28,20 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { profile, requireAccount, isGuest, openAuth, toggleWorkerMode } = useAuth();
   const { unreadCount } = useNotifications();
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [switchingMode, setSwitchingMode] = useState(false);
+  const isWorkerMode = !!profile?.isWorkerMode;
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent | TouchEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('touchstart', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('touchstart', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
-
-  const displayName =
-    profile?.fullName ||
-    (profile?.firstName ? `${profile.firstName} ${profile.lastName || ''}`.trim() : profile?.username || 'Your account');
+  // Same handler the old account menu and the Profile page use (AuthContext.toggleWorkerMode).
   const switchMode = async () => {
-    setMenuOpen(false);
+    if (switchingMode) return;
+    haptics.light();
+    setSwitchingMode(true);
     try {
       await toggleWorkerMode();
     } catch (error) {
       console.warn('Worker mode toggle error:', error);
+    } finally {
+      setSwitchingMode(false);
     }
   };
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
@@ -165,6 +149,25 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     { id: 'profile', icon: User, label: t('nav.profile') },
   ];
 
+  // Signed-in users see their own small avatar in the Profile tab.
+  const renderTabIcon = (tab: { id: Tab; icon: any }, size: number, isActive: boolean) => {
+    if (tab.id === 'profile' && !isGuest && profile) {
+      return (
+        <UserAvatar
+          avatarUrl={profile.avatarUrl || profile.photoURL}
+          firstName={profile.firstName}
+          lastName={profile.lastName}
+          fullName={profile.fullName}
+          username={profile.username}
+          className={`${size >= 20 ? 'h-[22px] w-[22px]' : 'h-5 w-5'} rounded-full ${isActive ? 'ring-2 ring-indigo-600 dark:ring-indigo-400' : ''}`}
+          badgeClassName="text-[8px] font-bold leading-none"
+        />
+      );
+    }
+    const Icon = tab.icon;
+    return <Icon size={size} strokeWidth={isActive ? 2.5 : 2} />;
+  };
+
   const sosButton = (
     <button
       onMouseDown={startSosTimer}
@@ -241,54 +244,36 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                 Sign in
               </button>
             ) : (
-              <div ref={menuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen((o) => !o)}
-                  aria-label="Account menu"
-                  aria-expanded={menuOpen}
-                  className="flex h-10 w-10 items-center justify-center rounded-full border-none bg-transparent p-0 cursor-pointer"
-                >
-                  <UserAvatar
-                    avatarUrl={profile?.avatarUrl || profile?.photoURL}
-                    firstName={profile?.firstName}
-                    lastName={profile?.lastName}
-                    fullName={displayName}
-                    username={profile?.username}
-                    className="h-10 w-10 rounded-full border border-slate-200"
-                    badgeClassName="text-sm font-semibold"
-                  />
-                </button>
-
-                {menuOpen && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-xl">
-                    <div className="border-b border-slate-100 px-4 py-3">
-                      <p className="truncate text-sm font-semibold text-slate-900">{displayName}</p>
-                      <p className="text-xs text-slate-500">
-                        {profile?.isWorkerMode ? 'Worker mode' : 'Resident mode'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => { setMenuOpen(false); setActiveTab('profile'); }}
-                      className="flex w-full items-center justify-between gap-2 border-none bg-transparent px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5"><User size={16} className="text-slate-400" />View profile</span>
-                      <ChevronRight size={15} className="text-slate-300" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={switchMode}
-                      className="flex w-full items-center justify-between gap-2 border-none border-t border-slate-100 bg-transparent px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <ArrowLeftRight size={16} className="text-slate-400" />
-                        {profile?.isWorkerMode ? 'Switch to Resident mode' : 'Switch to Worker mode'}
-                      </span>
-                    </button>
-                  </div>
+              <button
+                type="button"
+                onClick={switchMode}
+                disabled={switchingMode}
+                aria-label={isWorkerMode ? 'Worker mode on. Switch to User mode' : 'User mode on. Switch to Worker mode'}
+                title={isWorkerMode ? 'Switch to User mode' : 'Switch to Worker mode'}
+                className={`flex h-10 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 sm:px-3 text-xs font-semibold transition-all active:scale-95 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-70 ${
+                  isWorkerMode
+                    ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700 dark:border-indigo-400 dark:bg-indigo-500 dark:hover:bg-indigo-400'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                {/* Phones: a toggle-switch symbol. sm and up: person / briefcase icon. */}
+                {isWorkerMode ? (
+                  <ToggleRight size={18} aria-hidden="true" className="sm:hidden" />
+                ) : (
+                  <ToggleLeft size={18} aria-hidden="true" className="sm:hidden" />
                 )}
-              </div>
+                {isWorkerMode ? (
+                  <Briefcase size={15} aria-hidden="true" className="hidden sm:block" />
+                ) : (
+                  <User size={15} aria-hidden="true" className="hidden sm:block" />
+                )}
+                <span>{isWorkerMode ? 'Worker' : 'User'}</span>
+                <ArrowLeftRight
+                  size={13}
+                  aria-hidden="true"
+                  className={`hidden sm:block ${switchingMode ? 'animate-spin' : ''} ${isWorkerMode ? 'text-indigo-100' : 'text-slate-400'}`}
+                />
+              </button>
             )}
           </div>
         </div>
@@ -300,7 +285,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       <nav aria-label="Main navigation" className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">
         <div className="pointer-events-auto flex h-16 items-center gap-1 rounded-full border border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3 shadow-2xl shadow-slate-900/10">
           {tabs.map((tab) => {
-            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
@@ -313,7 +297,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                     : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`}
               >
-                <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+                {renderTabIcon(tab, 18, isActive)}
                 <span>{tab.label}</span>
               </button>
             );
@@ -325,7 +309,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg lg:hidden">
         <div className="max-w-md md:max-w-2xl mx-auto flex items-center justify-around h-16 md:h-[72px] px-1">
           {tabs.map((tab) => {
-            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
@@ -346,7 +329,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                     transition={{ type: 'spring', stiffness: 450, damping: 25 }}
                     className="p-1"
                   >
-                    <Icon size={20} strokeWidth={isActive ? 2.5 : 2} />
+                    {renderTabIcon(tab, 20, isActive)}
                   </motion.div>
                 </div>
 

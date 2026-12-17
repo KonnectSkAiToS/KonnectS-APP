@@ -41,4 +41,19 @@ function mediaPrefix(workerId, itemId) {
   return `portfolio/${workerId}/${itemId}/`;
 }
 
-module.exports = { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix, PURGE_STATUSES };
+const VERIFICATION_DOC_TYPES = ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance'];
+
+/**
+ * The Firebase Storage path of a user's verification document, or null if the record does not
+ * point inside that user's own verifications/{uid}/{docType}/ folder (or is stored on AWS).
+ * Used by getVerificationFileUrl so staff can only ever open the file the record names.
+ */
+function verificationFilePath(uid, docType, rec) {
+  if (typeof uid !== 'string' || !ID_PATTERN.test(uid) || !VERIFICATION_DOC_TYPES.includes(docType)) return null;
+  if (!rec || rec.storage !== 'firebase' || typeof rec.path !== 'string') return null;
+  const prefix = `verifications/${uid}/${docType}/`;
+  if (!rec.path.startsWith(prefix)) return null;
+  return /^[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)$/.test(rec.path.slice(prefix.length)) ? rec.path : null;
+}
+
+module.exports = { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix, verificationFilePath, PURGE_STATUSES };
