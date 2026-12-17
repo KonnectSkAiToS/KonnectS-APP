@@ -1174,7 +1174,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.get('riderId', '') == request.auth.uid ||
         resource.data.get('driverId', '') == request.auth.uid ||
-        (resource.data.status == 'searching' && isVerifiedDriver())
+        (resource.data.get('status', '') == 'searching' && isVerifiedDriver())
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
