@@ -21,6 +21,8 @@ import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
 import { formatMoney } from '../features/quotes/model';
+import { roleLabel } from '../features/services/model';
+import { loadExperienceYears, loadServicesOffered, loadWorkHistory, savePortfolio, type WorkHistoryEntry } from '../features/services/portfolioStore';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
@@ -52,29 +54,13 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [submittingRidesProof, setSubmittingRidesProof] = useState(false);
 
   // Job Services Setup and Skills / Work History (State & Handlers)
-  const [jobsCanDo, setJobsCanDo] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_jobs_can_do');
-      return stored ? JSON.parse(stored) : ['Cleaner', 'Handyman'];
-    } catch {
-      return ['Cleaner', 'Handyman'];
-    }
-  });
-  const [workHistory, setWorkHistory] = useState<Array<{ title: string; employer: string; duration: string; details: string }>>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_work_history');
-      return stored ? JSON.parse(stored) : [
-        { title: 'Senior Cleaner', employer: 'EcoClean Ltd', duration: '2 Years', details: 'Managed deep cleaning operations for commercial premises.' }
-      ];
-    } catch {
-      return [
-        { title: 'Senior Cleaner', employer: 'EcoClean Ltd', duration: '2 Years', details: 'Managed deep cleaning operations for commercial premises.' }
-      ];
-    }
-  });
-  const [experienceYears, setExperienceYears] = useState(() => {
-    return localStorage.getItem('konnects_experience_years') || '3';
-  });
+  // The Services portfolio is saved on this device per account, starting from the profile.
+  const portfolioUid = profile?.uid;
+  const [jobsCanDo, setJobsCanDo] = useState<string[]>(() =>
+    loadServicesOffered(portfolioUid, profile?.workerType ? [roleLabel(profile.workerType)] : []));
+  const [workHistory, setWorkHistory] = useState<WorkHistoryEntry[]>(() =>
+    loadWorkHistory(portfolioUid, (profile as { workHistory?: unknown } | null)?.workHistory));
+  const [experienceYears, setExperienceYears] = useState(() => loadExperienceYears(portfolioUid));
   const [newJobTypeInput, setNewJobTypeInput] = useState('');
   const [newHistory, setNewHistory] = useState({
     title: '',
@@ -1263,7 +1249,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                 value={experienceYears}
                 onChange={e => {
                   setExperienceYears(e.target.value);
-                  localStorage.setItem('konnects_experience_years', e.target.value);
+                  savePortfolio('years', portfolioUid, e.target.value);
                 }}
                 className="flex-1 accent-indigo-600"
               />
@@ -1285,7 +1271,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                     onClick={() => {
                       const updated = jobsCanDo.filter((_, i) => i !== idx);
                       setJobsCanDo(updated);
-                      localStorage.setItem('konnects_jobs_can_do', JSON.stringify(updated));
+                      savePortfolio('services', portfolioUid, updated);
                       haptics.light();
                     }}
                     className="text-indigo-400 hover:text-indigo-800 transition-colors ml-1 font-black"
@@ -1313,7 +1299,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                   if (!newJobTypeInput.trim()) return;
                   const updated = [...jobsCanDo, newJobTypeInput.trim()];
                   setJobsCanDo(updated);
-                  localStorage.setItem('konnects_jobs_can_do', JSON.stringify(updated));
+                  savePortfolio('services', portfolioUid, updated);
                   setNewJobTypeInput('');
                   haptics.success();
                 }}
@@ -1336,7 +1322,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                     onClick={() => {
                       const updated = workHistory.filter((_, i) => i !== idx);
                       setWorkHistory(updated);
-                      localStorage.setItem('konnects_work_history', JSON.stringify(updated));
+                      savePortfolio('history', portfolioUid, updated);
                       haptics.light();
                     }}
                     className="absolute top-3 right-3 text-red-500 hover:text-red-700 text-xs font-black uppercase"
@@ -1394,7 +1380,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                   }
                   const updated = [...workHistory, newHistory];
                   setWorkHistory(updated);
-                  localStorage.setItem('konnects_work_history', JSON.stringify(updated));
+                  savePortfolio('history', portfolioUid, updated);
                   setNewHistory({ title: '', employer: '', duration: '', details: '' });
                   haptics.success();
                   playTTS("Employment record added successfully.");
