@@ -11,7 +11,7 @@ import {
 } from './model';
 import { preparePhoto, validateSourcePhoto } from './photo';
 import { createPortfolioItem, friendlyError, listMyItems, updatePortfolioText } from './portfolioService';
-import { isTrade, TRADE_LABELS, TRADES, type Trade } from './trades';
+import { isTrade, TRADE_LABELS, TRADES, tradeForWorkerType, type Trade } from './trades';
 import { Field } from './Field';
 import { formatDate } from './helpers';
 import { useAsyncResource } from './useAsyncResource';
@@ -63,8 +63,8 @@ export function AddWorkSheet({ editing, linkedJob = null, onClose, onSaved }: Pr
   const [trade, setTrade] = useState<Trade | ''>(() => {
     if (editing) return editing.trade;
     if (linkedJob?.trade) return linkedJob.trade;
-    const own = profile?.workerType;
-    return isTrade(own) ? own : '';
+    // Profiles store a worker type ('plumber'), not a trade ('plumbing').
+    return tradeForWorkerType(profile?.workerType) ?? '';
   });
   const [title, setTitle] = useState(editing?.title ?? '');
   const [caption, setCaption] = useState(editing?.caption ?? '');
@@ -179,9 +179,23 @@ export function AddWorkSheet({ editing, linkedJob = null, onClose, onSaved }: Pr
     }
   };
 
+  // Set at once, unlike `status`, so a second tap while the district is still being
+  // checked (before `status` is set) cannot post the same work twice.
+  const inFlight = useRef(false);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (submitting || !user || user.isAnonymous) return;
+    if (inFlight.current || submitting || !user || user.isAnonymous) return;
+    inFlight.current = true;
+    try {
+      await submitOnce();
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const submitOnce = async () => {
+    if (!user || user.isAnonymous) return;
     setSubmitError(null);
 
     if (isEdit && editing) {
