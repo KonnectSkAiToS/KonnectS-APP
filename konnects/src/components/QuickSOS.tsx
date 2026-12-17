@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { ShieldAlert, Phone, MessageSquare, Edit2, Play, AlertOctagon, X, Volume2, ShieldCheck, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db } from '../lib/firebase';
@@ -184,6 +185,10 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
           <span>Quick SOS</span>
         </button>
 
+        {/* Rendered into <body> so the dialogs are not clipped or hidden by a
+            transformed or stacked parent, such as the Home quick actions menu. */}
+        {createPortal(
+          <>
         {/* SOS Config Dialog */}
         <AnimatePresence>
           {showConfigModal && (
@@ -328,6 +333,9 @@ export function QuickSOS({ compact = false }: QuickSOSProps) {
             </div>
           )}
         </AnimatePresence>
+          </>,
+          document.body,
+        )}
       </>
     );
   }
