@@ -59,6 +59,7 @@ import {
   query,
   where,
   getDocs,
+  documentId,
   orderBy,
   doc,
   updateDoc,
@@ -99,6 +100,27 @@ import { useLocation, useNavigate } from "react-router";
 import { parseProfilePath, profilePath, type ProfileSubView } from "../routes";
 
 type SubView = ProfileSubView;
+
+/** Screen titles; the URL names (worker_setup, voice_logs...) are not shown to people. */
+const VIEW_TITLES: Record<SubView, string> = {
+  main: "My profile",
+  history: "Booking history",
+  receipts: "Receipts",
+  rewards: "Rewards",
+  verification: "Verification",
+  settings: "Settings",
+  invite: "Invite friends",
+  edit: "Edit profile",
+  saved: "Saved",
+  worker_setup: "Worker setup",
+  impact: "Impact",
+  addresses: "Saved addresses",
+  appearance: "Appearance",
+  swap_dashboard: "Swap dashboard",
+  financial: "Financial insights",
+  systems_dashboard: "System status",
+  voice_logs: "Voice command history",
+};
 
 const generateUniqueExportId = () => "data-export-" + Date.now();
 
@@ -943,12 +965,23 @@ Your transaction is secured with ISO-27001 standard.
       return;
     }
     try {
-      const q = query(collection(db, "items"));
-      const snap = await getDocs(q);
-      const allItems = snap.docs.map(
-        (d) => ({ id: d.id, ...d.data() }) as MarketplaceItem,
+      // Load only the saved items, 30 ids per query (Firestore's "in" limit),
+      // instead of reading the whole marketplace.
+      const ids = [...new Set(profile.savedItems)];
+      const found: MarketplaceItem[] = [];
+      for (let i = 0; i < ids.length; i += 30) {
+        const chunk = ids.slice(i, i + 30);
+        const snap = await getDocs(
+          query(collection(db, "items"), where(documentId(), "in", chunk)),
+        );
+        snap.docs.forEach((d) =>
+          found.push({ id: d.id, ...d.data() } as MarketplaceItem),
+        );
+      }
+      const order = new Map(ids.map((id, index) => [id, index]));
+      setSavedItems(
+        found.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)),
       );
-      setSavedItems(allItems.filter((i) => profile.savedItems?.includes(i.id)));
     } catch (e) {
       handleFirestoreError(e, OperationType.LIST, "items");
     }
@@ -990,11 +1023,21 @@ Your transaction is secured with ISO-27001 standard.
   const handleUpdateWorkerType = async (type: WorkerType) => {
     if (!profile?.uid) return;
     try {
+      // Changing trade must not undo verification: a verified worker can't be
+      // moved back (the rules refuse it, so the whole save failed), and a
+      // submitted application must stay "pending" for the reviewers.
+      const status = profile.verificationStatus ?? "";
+      const startVerification = !["verified", "pending", "in_progress"].includes(status);
       await updateDoc(doc(db, "users", profile.uid), {
         workerType: type,
         isWorker: true,
-        verificationStatus: "in_progress",
-        verificationStep: "Upload Identity Documents",
+        ...(startVerification
+          ? {
+              verificationStatus: "in_progress",
+              verificationStep: "Upload Identity Documents",
+            }
+          : {}),
+        updatedAt: serverTimestamp(),
       });
       setView("verification");
     } catch (e) {
@@ -1709,12 +1752,13 @@ Your transaction is secured with ISO-27001 standard.
               <div className="flex items-center space-x-4 mb-8">
                 <button
                   onClick={() => setView("main")}
+                  aria-label="Back to profile"
                   className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 active:scale-90 transition-all"
                 >
                   <ChevronRight size={20} className="rotate-180" />
                 </button>
-                <h2 className="text-xl font-bold capitalize">
-                  {view.replace("-", " ")}
+                <h2 className="text-xl font-bold">
+                  {VIEW_TITLES[view]}
                 </h2>
               </div>
             )}
