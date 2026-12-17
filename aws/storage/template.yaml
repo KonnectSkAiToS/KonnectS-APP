@@ -1,0 +1,249 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  KonnectS file storage. Photos, videos and documents in a private S3 bucket. Photos and videos are served
+  through CloudFront; documents stay private. A small Lambda signer checks the Firebase sign-in and hands out
+  short-lived upload links, so the app never holds AWS keys. GitHub Actions deploys the signer's code.
+  Create this stack in your project's selected Region.
+
+Parameters:
+  FirebaseProjectId:
+    Type: String
+    Default: konnects-2f4a5
+    Description: Firebase project whose sign-in tokens are accepted.
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: https://konnects1.web.app,https://konnects1.firebaseapp.com,http://localhost:3000
+    Description: Websites allowed to upload (add your custom domain here).
+  GitHubRepository:
+    Type: String
+    Default: KonnectSkAiToS/KonnectS-APP
+    Description: owner/name of the GitHub repository allowed to deploy the signer code.
+  CreateGitHubOidcProvider:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Set to false if this AWS project already has the token.actions.githubusercontent.com identity provider.
+
+Conditions:
+  MakeOidcProvider: !Equals [!Ref CreateGitHubOidcProvider, 'true']
+
+Resources:
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [PUT, GET, HEAD]
+            AllowedOrigins: !Ref AllowedOrigins
+            AllowedHeaders: ['*']
+            ExposedHeaders: [ETag]
+            MaxAge: 3600
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-unfinished-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  CdnAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-files'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: KonnectS public photos and videos
+        PriceClass: PriceClass_100
+        HttpVersion: http2and3
+        Origins:
+          - Id: files
+            DomainName: !GetAtt FilesBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt CdnAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: files
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # Managed-CachingOptimized
+
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          # CloudFront may read only the public/ folder. Documents under private/ are never served by the CDN.
+          - Sid: CdnReadsPublicFolder
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub '${FilesBucket.Arn}/public/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Cdn}'
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt FilesBucket.Arn, !Sub '${FilesBucket.Arn}/*']
+            Condition:
+              Bool: { 'aws:SecureTransport': 'false' }
+
+  SignerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-signer'
+      RetentionInDays: 14
+
+  SignerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: signer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt SignerLogs.Arn
+              # The presigned links carry exactly these rights, one object at a time.
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
+                Resource:
+                  - !Sub '${FilesBucket.Arn}/public/*'
+                  - !Sub '${FilesBucket.Arn}/private/*'
+
+  Signer:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-signer'
+      Description: Checks the Firebase sign-in and returns presigned S3 links.
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt SignerRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref SignerLogs
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref FilesBucket
+          FIREBASE_PROJECT_ID: !Ref FirebaseProjectId
+          PUBLIC_BASE_URL: !Sub 'https://${Cdn.DomainName}'
+      # Placeholder. The "Deploy AWS storage signer" GitHub workflow replaces it with aws/storage/lambda.
+      Code:
+        ZipFile: |
+          exports.handler = async () => ({
+            statusCode: 503,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ error: 'Storage signer code not deployed yet. Run the GitHub workflow.' }),
+          });
+
+  SignerUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref Signer
+      AuthType: NONE # anyone can call it, but every request must carry a valid Firebase ID token
+      Cors:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowMethods: [POST]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 3600
+
+  SignerUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Signer
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  SignerInvokeViaUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Signer
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lets GitHub Actions on the main branch update the storage signer code, nothing else.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - MakeOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:${GitHubRepository}:ref:refs/heads/main'
+      Policies:
+        - PolicyName: deploy-signer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [lambda:UpdateFunctionCode, lambda:GetFunction, lambda:GetFunctionConfiguration]
+                Resource: !GetAtt Signer.Arn
+
+Outputs:
+  StorageApiUrl:
+    Description: Put this in the GitHub variable AWS_STORAGE_URL (the app's VITE_AWS_STORAGE_URL).
+    Value: !GetAtt SignerUrl.FunctionUrl
+  PublicFilesUrl:
+    Description: CloudFront address that serves photos and videos.
+    Value: !Sub 'https://${Cdn.DomainName}'
+  BucketName:
+    Value: !Ref FilesBucket
+  SignerFunctionName:
+    Description: Put this in the GitHub variable AWS_SIGNER_FUNCTION.
+    Value: !Ref Signer
+  GitHubDeployRoleArn:
+    Description: Put this in the GitHub secret AWS_DEPLOY_ROLE_ARN.
+    Value: !GetAtt GitHubDeployRole.Arn

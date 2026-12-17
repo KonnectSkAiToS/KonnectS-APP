@@ -1,0 +1,57 @@
+# Tests the AWS storage signer (aws/storage/lambda) on every PR that touches it, and on merge to main
+# uploads it to the Lambda created by aws/storage/template.yaml. Setup steps: aws/storage/README.md.
+name: Deploy AWS storage signer
+on:
+  push:
+    branches: [main]
+    paths: ['aws/storage/lambda/**', '.github/workflows/deploy-aws-storage.yml']
+  pull_request:
+    paths: ['aws/storage/lambda/**', '.github/workflows/deploy-aws-storage.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # lets GitHub sign in to AWS with OIDC: no AWS keys are stored in GitHub
+
+concurrency:
+  group: deploy-aws-storage
+  cancel-in-progress: false
+
+jobs:
+  test_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the signer
+        run: node --test aws/storage/lambda/storage.test.mjs
+      - name: Check AWS is set up
+        id: setup
+        if: github.event_name != 'pull_request'
+        env:
+          ROLE: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          FUNCTION: ${{ vars.AWS_SIGNER_FUNCTION }}
+        run: |
+          if [ -n "$ROLE" ] && [ -n "$REGION" ] && [ -n "$FUNCTION" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::AWS storage is not set up yet (AWS_DEPLOY_ROLE_ARN, AWS_REGION, AWS_SIGNER_FUNCTION). Skipping deploy."
+          fi
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload the signer code
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          FUNCTION: ${{ vars.AWS_SIGNER_FUNCTION }}
+        run: |
+          cd aws/storage/lambda
+          zip -q ../signer.zip index.mjs sigv4.mjs firebaseAuth.mjs
+          aws lambda update-function-code --function-name "$FUNCTION" --zip-file fileb://../signer.zip --query 'LastUpdateStatus' --output text
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          echo "Deployed signer code to $FUNCTION"

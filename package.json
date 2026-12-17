@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
+    "test:aws": "node --test aws/storage/lambda/storage.test.mjs",
     "lint": "eslint firestore.rules support-portal/src",
     "test": "npm --prefix konnects test",
     "test:rules": "npx -y firebase-tools@15 emulators:exec --only firestore --project demo-konnects \"vitest run --config vitest.rules.config.ts\"",
