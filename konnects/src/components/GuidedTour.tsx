@@ -85,7 +85,7 @@ const TOUR_STEPS = [
     icon: Sparkles,
     iconColor: 'text-rose-400',
     iconBg: 'bg-rose-950/60 border border-rose-800/40 text-rose-400',
-    tab: 'community',
+    tab: 'home', // community lives on Home/chat; 'community' is not a route and reset the tour to step 1
     tip: 'Community members can share real-time GPS alert pins for road closures, weather warnings, or safety updates.'
   },
   {
