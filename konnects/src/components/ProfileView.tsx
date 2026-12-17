@@ -990,11 +990,17 @@ Your transaction is secured with ISO-27001 standard.
   const handleUpdateWorkerType = async (type: WorkerType) => {
     if (!profile?.uid) return;
     try {
+      // Only a new or unverified account moves to "in progress". The rules never let an account leave
+      // "verified" on its own, a submitted one must stay in the review queue, and a rejected one keeps its reason.
+      const status = profile.verificationStatus;
+      const keepStatus = status === "verified" || status === "pending" || status === "rejected";
       await updateDoc(doc(db, "users", profile.uid), {
         workerType: type,
         isWorker: true,
-        verificationStatus: "in_progress",
-        verificationStep: "Upload Identity Documents",
+        ...(keepStatus ? {} : {
+          verificationStatus: "in_progress",
+          verificationStep: "Upload Identity Documents",
+        }),
       });
       setView("verification");
     } catch (e) {

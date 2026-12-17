@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router';
 import { WorkerCapabilityRadar } from './WorkerCapabilityRadar';
 import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp, getDocs, orderBy, limit, addDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -19,9 +20,11 @@ import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
+import { profilePath } from '../routes';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
+  const navigate = useNavigate();
   const [activeBookings, setActiveBookings] = useState<ServiceBooking[]>([]);
   const [activeRides, setActiveRides] = useState<RideRequest[]>([]);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
@@ -1469,31 +1472,6 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         </div>
       </section>
 
-      {/* BACKEND COMPLIANCE SIMULATION BADGE */}
-      {profile?.verificationStatus === 'pending' && (
-        <div className="mb-6 p-5 bg-[#fff7ed] border border-orange-200 rounded-[32px] flex flex-col space-y-2 text-slate-800 shadow-sm">
-          <div className="flex items-center space-x-2">
-            <span className="w-2 h-2 bg-orange-500 rounded-full animate-ping" />
-            <span className="text-[10px] uppercase font-black text-orange-600 tracking-wider">🔧 Developer Compliance Simulator</span>
-          </div>
-          <p className="text-[11px] leading-relaxed font-semibold text-slate-600">
-            Selfie and SIA documents have been lock-queued in the database schema. Simulate real-time backend verification to toggle immediate Marketplace permissions:
-          </p>
-          <button
-            onClick={async () => {
-              if (!profile?.uid) return;
-              await updateDoc(doc(db, 'users', profile.uid), {
-                verificationStatus: 'verified',
-                verificationStep: 'Verified Professional Approved'
-              });
-            }}
-            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all active:scale-95"
-          >
-            Simulate Compliance Approval ✓
-          </button>
-        </div>
-      )}
-
       {/* DASHBOARD SUBTAB SWITCHER */}
       <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 mb-8 p-1 bg-slate-100 rounded-2xl border border-slate-200/50">
         {[
@@ -1952,13 +1930,18 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
            {profile?.verificationStatus !== 'pending' ? (
              <div className="space-y-3">
-                <p className="text-[11px] text-slate-500 leading-relaxed italic">To accept high-value service requests, we need to verify your Right to Work & Identity documents. Document upload opens at launch — for the first providers, KonnectS support will verify your ID manually. Contact support via Report a problem and we'll arrange it.</p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  {profile?.verificationStatus === 'rejected'
+                    ? 'We couldn’t accept one of your documents. Open verification to see the reason and upload a new one.'
+                    : 'To accept high-value service requests and offer rides, add your ID, driving and vehicle documents and your right to work. Our team reviews them in 1 to 2 working days.'}
+                </p>
                 <button
-                  disabled
-                  className="w-full py-3 bg-slate-200 text-slate-500 rounded-xl text-xs font-bold flex items-center justify-center space-x-2 cursor-not-allowed"
+                  type="button"
+                  onClick={() => navigate(profilePath('verification'))}
+                  className="w-full min-h-11 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-2 cursor-pointer border-none"
                 >
                   <Shield size={14} />
-                  <span>Upload Documents — at launch</span>
+                  <span>{profile?.verificationStatus === 'rejected' ? 'Fix my documents' : 'Upload documents'}</span>
                 </button>
              </div>
            ) : (
