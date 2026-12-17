@@ -18,6 +18,22 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
 
+    // ID & vehicle verification documents: verifications/{uid}/{docType}/{timestamp}.{ext}.
+    // Private to the owner and admins (custom claim). Never overwritten in place; limits match
+    // konnects/src/services/verificationService.ts (10 MB, photo or PDF).
+    match /verifications/{uid}/{docType}/{file} {
+      allow read: if request.auth != null && (request.auth.uid == uid || request.auth.token.get('admin', false) == true);
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && resource == null
+        && docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance']
+        && file.matches('[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)')
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'];
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
     // Showcase portfolio photos: portfolio/{uid}/{itemId}/{n}.jpg. The app
     // resizes and re-encodes every photo (which strips EXIF/GPS) before upload.
     // Only the owner may add or delete; files are never overwritten in place.

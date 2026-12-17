@@ -1,402 +1,455 @@
-import { useState, useEffect, useRef } from 'react';
-import { 
-  Shield, Check, AlertCircle, FileText, Camera, Upload, RefreshCw, CheckCircle2, 
-  HelpCircle, Eye, Trash2, X, Play, ArrowRight, Star
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle, ArrowRight, Camera, Check, CheckCircle2, Clock, Eye, FileText, Info, Loader2, RefreshCw,
+  ShieldCheck, Trash2, Upload, X,
 } from 'lucide-react';
 import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import {
+  VERIFICATION_REQUIREMENTS, attachDocument, badgeFor, canChange, fileStore, removeDocument,
+  submitForVerification, verificationErrorMessage, verificationProgress, watchVerificationDocs,
+  type BadgeKind, type VerificationDocs, type VerificationDocType,
+} from '../services/verificationService';
 
-// Local speech helper
-const playTTS = (text: string) => {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const s = new SpeechSynthesisUtterance(text);
-    s.rate = 1.0;
-    window.speechSynthesis.speak(s);
-  }
+const BADGE_STYLE: Record<BadgeKind, string> = {
+  not_uploaded: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+  uploaded: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+  pending_review: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+  verified: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+  needs_reupload: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+};
+const BADGE_ICON: Record<BadgeKind, typeof Check> = {
+  not_uploaded: AlertCircle, uploaded: Check, pending_review: Clock, verified: CheckCircle2, needs_reupload: RefreshCw,
 };
 
-interface DocumentSlot {
-  id: string;
-  label: string;
-  description: string;
-  fileKey: string;
-}
+const formatSize = (bytes: number) =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 export function VerificationStatus({ onBack }: { onBack?: () => void }) {
-  const { profile } = useAuth();
-  
-  // Document states (storing either file names, sizes, or base64 data URLs)
-  const [docs, setDocs] = useState<Record<string, { name: string; dataUrl: string | null; size: string }>>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_verification_docs');
-      return stored ? JSON.parse(stored) : {
-        idProof: { name: '', dataUrl: null, size: '' },
-        drivingLicense: { name: '', dataUrl: null, size: '' },
-        vehicleRc: { name: '', dataUrl: null, size: '' },
-        insurance: { name: '', dataUrl: null, size: '' },
-      };
-    } catch {
-      return {
-        idProof: { name: '', dataUrl: null, size: '' },
-        drivingLicense: { name: '', dataUrl: null, size: '' },
-        vehicleRc: { name: '', dataUrl: null, size: '' },
-        insurance: { name: '', dataUrl: null, size: '' },
-      };
-    }
-  });
+  const { profile, isGuest } = useAuth();
+  const uid = !isGuest ? profile?.uid : undefined;
 
-  const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-  const [dragActiveField, setDragActiveField] = useState<string | null>(null);
+  const [docs, setDocs] = useState<VerificationDocs>({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Per-card upload progress (0..1) and errors
+  const [busy, setBusy] = useState<Partial<Record<VerificationDocType, number>>>({});
+  const [cardError, setCardError] = useState<Partial<Record<VerificationDocType, string>>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+
+  // Camera
+  const [cameraFor, setCameraFor] = useState<VerificationDocType | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const captureInputs = useRef<Partial<Record<VerificationDocType, HTMLInputElement | null>>>({});
 
-  // Auto-save local document statuses to persist across views
   useEffect(() => {
-    localStorage.setItem('konnects_verification_docs', JSON.stringify(docs));
-  }, [docs]);
+    if (!uid) return;
+    return watchVerificationDocs(
+      uid,
+      (d) => { setDocs(d); setLoading(false); setLoadError(null); },
+      (e) => { setLoading(false); setLoadError(verificationErrorMessage(e)); },
+    );
+  }, [uid]);
 
-  // Handle camera streaming
-  const startCamera = async (slotId: string) => {
-    haptics.light();
-    setActiveSlot(slotId);
+  useEffect(() => {
+    if (videoRef.current && stream) videoRef.current.srcObject = stream;
+  }, [stream, cameraFor]);
+
+  useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
+
+  const progress = verificationProgress(docs);
+  const alreadyVerified = profile?.verificationStatus === 'verified';
+
+  const attach = async (docType: VerificationDocType, file: Blob, source: 'upload' | 'camera', fileName?: string) => {
+    if (!uid) return;
+    setCardError((e) => ({ ...e, [docType]: undefined }));
+    setSubmitError(null);
+    setBusy((b) => ({ ...b, [docType]: 0 }));
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-      setCameraStream(stream);
-      setCameraActive(true);
-      // Wait for next render cycle so ref is attached
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      }, 100);
-    } catch (err) {
-      console.warn("Camera hardware access denied/restricted inside sandbox iframe:", err);
-      // Fallback simulated photo capture
-      setCameraActive(true);
-    }
-  };
-
-  const capturePhoto = () => {
-    if (!activeSlot) return;
-    haptics.success();
-
-    if (cameraStream && videoRef.current) {
-      const video = videoRef.current;
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-      ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg');
-
-      setDocs(prev => ({
-        ...prev,
-        [activeSlot]: {
-          name: `${activeSlot}_camera_capture.jpg`,
-          dataUrl,
-          size: '142 KB'
-        }
-      }));
-      stopCamera();
-    } else {
-      // Simulation mode
-      const placeholderMap: Record<string, string> = {
-        idProof: 'https://images.unsplash.com/photo-1554774853-aae0a22c8aa4?q=80&w=350&auto=format&fit=crop',
-        drivingLicense: 'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?q=80&w=350&auto=format&fit=crop',
-        vehicleRc: 'https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?q=80&w=350&auto=format&fit=crop',
-        insurance: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?q=80&w=350&auto=format&fit=crop'
-      };
-
-      setDocs(prev => ({
-        ...prev,
-        [activeSlot]: {
-          name: `${activeSlot}_simulated_capture.jpg`,
-          dataUrl: placeholderMap[activeSlot] || 'https://images.unsplash.com/photo-1554774853-aae0a22c8aa4?q=80&w=350&auto=format&fit=crop',
-          size: '95 KB'
-        }
-      }));
-      setCameraActive(false);
-      setActiveSlot(null);
-    }
-    playTTS("Document snapshot captured successfully.");
-  };
-
-  const stopCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach(track => track.stop());
-      setCameraStream(null);
-    }
-    setCameraActive(false);
-    setActiveSlot(null);
-  };
-
-  const removeDoc = (slotId: string) => {
-    haptics.light();
-    setDocs(prev => ({
-      ...prev,
-      [slotId]: { name: '', dataUrl: null, size: '' }
-    }));
-  };
-
-  // Drag and drop mechanics
-  const handleDragOver = (e: React.DragEvent, slotId: string) => {
-    e.preventDefault();
-    setDragActiveField(slotId);
-  };
-
-  const handleDragLeave = () => {
-    setDragActiveField(null);
-  };
-
-  const handleDrop = (e: React.DragEvent, slotId: string) => {
-    e.preventDefault();
-    setDragActiveField(null);
-    if (e.dataTransfer.files?.length) {
-      const file = e.dataTransfer.files[0];
-      readAndSetFile(file, slotId);
-    }
-  };
-
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>, slotId: string) => {
-    if (e.target.files?.length) {
-      const file = e.target.files[0];
-      readAndSetFile(file, slotId);
-    }
-  };
-
-  const readAndSetFile = (file: File, slotId: string) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setDocs(prev => ({
-        ...prev,
-        [slotId]: {
-          name: file.name,
-          dataUrl: reader.result as string,
-          size: `${Math.round(file.size / 1024)} KB`
-        }
-      }));
+      await attachDocument(uid, docType, file, {
+        source, fileName, previous: docs[docType],
+        onProgress: (f) => setBusy((b) => ({ ...b, [docType]: f })),
+      });
       haptics.success();
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      haptics.heavy();
+      setCardError((e) => ({ ...e, [docType]: verificationErrorMessage(err) }));
+    } finally {
+      setBusy((b) => { const n = { ...b }; delete n[docType]; return n; });
+    }
   };
 
-  // Progress Calculation
-  const docSlots: DocumentSlot[] = [
-    { id: 'idProof', label: '1. Identity Document Scan', description: 'UK Passport, UK/EU National ID, or BRP Card', fileKey: 'idProof' },
-    { id: 'drivingLicense', label: '2. Driving License Front', description: 'Photocard UK Driving Licence', fileKey: 'drivingLicense' },
-    { id: 'vehicleRc', label: '3. Vehicle Logbook / RC', description: 'V5C Registration Certificate Document', fileKey: 'vehicleRc' },
-    { id: 'insurance', label: '4. Motor Insurance Document', description: 'Valid policy certificate with hire & reward', fileKey: 'insurance' }
-  ];
+  const remove = async (docType: VerificationDocType) => {
+    const rec = docs[docType];
+    if (!uid || !rec) return;
+    haptics.light();
+    setBusy((b) => ({ ...b, [docType]: 0 }));
+    try {
+      await removeDocument(uid, rec);
+    } catch (err) {
+      setCardError((e) => ({ ...e, [docType]: verificationErrorMessage(err) }));
+    } finally {
+      setBusy((b) => { const n = { ...b }; delete n[docType]; return n; });
+    }
+  };
 
-  const uploadedCount = Object.values(docs).filter(d => d.dataUrl !== null).length;
-  const progressPercent = Math.round((uploadedCount / docSlots.length) * 100);
+  const view = async (docType: VerificationDocType) => {
+    const rec = docs[docType];
+    if (!rec) return;
+    // Open the tab first so pop-up blockers allow it, then point it at the short-lived link.
+    const win = window.open('', '_blank');
+    if (win) win.opener = null;
+    try {
+      const url = await fileStore.viewUrl(rec);
+      if (win) win.location.href = url; else window.location.assign(url);
+    } catch (err) {
+      win?.close();
+      setCardError((e) => ({ ...e, [docType]: verificationErrorMessage(err) }));
+    }
+  };
 
-  const handleSubmitDocs = async () => {
-    if (uploadedCount < 4) {
-      alert("Please upload or capture photos for all 4 verification slots before submitting.");
+  const openCamera = async (docType: VerificationDocType) => {
+    haptics.light();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      captureInputs.current[docType]?.click();
       return;
     }
-    if (!profile?.uid) return;
-
-    setSubmitting(true);
-    haptics.heavy();
-
-    setTimeout(async () => {
-      try {
-        await updateDoc(doc(db, 'users', profile.uid), {
-          verificationStatus: 'pending',
-          verificationStep: 'Under Security Review',
-          hasUploadedDocs: true,
-          updatedAt: serverTimestamp()
-        });
-
-        localStorage.setItem('konnects_vehicle_proof_submitted', 'true');
-        localStorage.setItem('konnects_driver_licence', 'SMITH905204SM99');
-        localStorage.setItem('konnects_driver_rc', 'LV19 GDX');
-
-        setSuccessMessage("Your documents have been encrypted and submitted securely for verification. Status: Under Review.");
-        setSubmitting(false);
-        playTTS("Your identity and vehicle documents have been securely uploaded and are now under manual review by the Shoreditch licensing officer.");
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.uid}`);
-        setSubmitting(false);
-      }
-    }, 1500);
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+      setStream(s);
+      setCameraFor(docType);
+    } catch {
+      // No camera permission or no camera: fall back to the phone's own camera picker.
+      captureInputs.current[docType]?.click();
+    }
   };
 
+  const closeCamera = () => {
+    stream?.getTracks().forEach((t) => t.stop());
+    setStream(null);
+    setCameraFor(null);
+  };
+
+  const snap = () => {
+    const video = videoRef.current;
+    const docType = cameraFor;
+    if (!video || !docType || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')?.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      closeCamera();
+      if (blob) void attach(docType, blob, 'camera', `${docType}-photo.jpg`);
+    }, 'image/jpeg', 0.92);
+  };
+
+  const submit = async () => {
+    if (!uid || !progress.canSubmit) return;
+    haptics.heavy();
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await submitForVerification(uid, docs, alreadyVerified);
+      // The Rides screen still reads this flag to unlock its driver section.
+      localStorage.setItem('konnects_vehicle_proof_submitted', 'true');
+      setSubmitted(true);
+      haptics.success();
+      if (result.next === 'redirect' && result.redirectUrl) window.location.assign(result.redirectUrl);
+    } catch (err) {
+      setSubmitError(verificationErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const anyBusy = Object.keys(busy).length > 0;
+  const pendingCount = VERIFICATION_REQUIREMENTS.filter((r) => docs[r.id]?.status === 'pending_review').length;
+
   return (
-    <div className="bg-slate-50 dark:bg-slate-900 rounded-[32px] p-6 border border-slate-100 dark:border-slate-800 space-y-6 text-left relative overflow-hidden">
-      
+    <div className="relative space-y-5 overflow-hidden rounded-[28px] border border-slate-100 bg-slate-50 p-4 text-left sm:p-6 dark:border-slate-800 dark:bg-slate-900">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-150/40 dark:border-slate-800/80 pb-4">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-200/60 pb-4 dark:border-slate-800">
         <div>
-          <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">ID & Vehicle Verification</h2>
-          <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-0.5">Secure Document Upload & Capture</p>
+          <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">ID &amp; Vehicle Verification</h2>
+          <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+            Add 4 documents, then submit them for review. Only you and the KonnectS review team can see them.
+          </p>
         </div>
         {onBack && (
-          <button 
+          <button
+            type="button"
             onClick={onBack}
-            className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 rounded-xl transition-all cursor-pointer border-none font-bold text-xs"
+            aria-label="Close verification"
+            className="shrink-0 cursor-pointer rounded-xl border-none bg-slate-100 p-2 text-slate-500 transition-all hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
           >
-            ✕
+            <X size={16} />
           </button>
         )}
       </div>
 
-      {/* Progress Monitor */}
-      <div className="bg-white dark:bg-slate-950 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm space-y-2">
-        <div className="flex justify-between items-center text-xs">
-          <span className="font-extrabold text-slate-700 dark:text-slate-300">Documents Upload Progress</span>
-          <span className="font-mono font-black text-indigo-600 dark:text-indigo-400">{uploadedCount} of 4 ({progressPercent}%)</span>
+      {/* Progress */}
+      <div className="space-y-2 rounded-2xl border border-slate-100 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-extrabold text-slate-700 dark:text-slate-300">Documents upload progress</span>
+          <span className="font-mono font-black text-indigo-600 dark:text-indigo-400" aria-live="polite">
+            {progress.done} of {progress.total} ({progress.percent}%)
+          </span>
         </div>
-        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-          <div 
-            className="h-full bg-gradient-to-r from-indigo-500 to-brand transition-all duration-500"
-            style={{ width: `${progressPercent}%` }}
+        <div
+          className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+          role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}
+          aria-label="Documents upload progress"
+        >
+          <div
+            className={`h-full transition-all duration-500 ${progress.allVerified ? 'bg-emerald-500' : 'bg-gradient-to-r from-indigo-500 to-brand'}`}
+            style={{ width: `${progress.percent}%` }}
           />
         </div>
-        <p className="text-[9px] text-slate-400 leading-relaxed font-semibold">
-          * Rides and premium home services require all 4 verification documents under UK compliance codes.
+        <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+          Offering rides or deliveries needs all 4 documents. Personal ID is checked by our team or an approved
+          UK identity verification provider, not by HMRC.
         </p>
       </div>
 
-      {successMessage && (
-        <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300 rounded-2xl text-xs flex items-start space-x-2.5 shadow-sm animate-fade-in font-semibold">
-          <CheckCircle2 size={18} className="text-emerald-500 shrink-0 mt-0.5" />
-          <div>{successMessage}</div>
-        </div>
+      {progress.allVerified && (
+        <Banner tone="success" icon={ShieldCheck}>All your documents are verified. You’re good to go.</Banner>
       )}
+      {!progress.allVerified && pendingCount > 0 && !submitted && (
+        <Banner tone="info" icon={Clock}>
+          {pendingCount === 1 ? '1 document is' : `${pendingCount} documents are`} being reviewed. This usually takes 1 to 2 working days.
+        </Banner>
+      )}
+      {submitted && (
+        <Banner tone="success" icon={CheckCircle2}>
+          Submitted. Your documents are now pending review, usually 1 to 2 working days. We’ll notify you, and any document
+          we can’t accept will show “Needs re-upload” with the reason.
+        </Banner>
+      )}
+      {loadError && <Banner tone="error" icon={AlertCircle}>{loadError}</Banner>}
+      {!uid && <Banner tone="info" icon={Info}>Sign in to add your verification documents.</Banner>}
 
-      {/* Camera Panel Modal/View */}
-      {cameraActive && (
-        <div className="p-4 bg-slate-950 rounded-2xl border border-slate-800 text-center space-y-4">
-          <div className="flex justify-between items-center pb-2 border-b border-slate-850">
-            <span className="text-[10px] uppercase tracking-wider font-black text-indigo-400">Device Camera Active</span>
-            <button onClick={stopCamera} className="text-slate-400 hover:text-white bg-transparent border-none cursor-pointer">✕</button>
-          </div>
-          
-          <div className="bg-black rounded-xl overflow-hidden aspect-video border border-slate-800 relative flex items-center justify-center">
-            {cameraStream ? (
-              <video ref={videoRef} autoPlay playsInline className="w-full h-full object-cover" />
-            ) : (
-              <div className="text-center p-6 space-y-2">
-                <div className="w-10 h-10 bg-indigo-500/10 rounded-full flex items-center justify-center mx-auto border-2 border-indigo-500 animate-spin border-t-transparent" />
-                <p className="text-xs text-slate-400">Emulating secure capture environment...</p>
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-center gap-3">
-            <button
-              onClick={capturePhoto}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-wider rounded-xl cursor-pointer shadow-md"
-            >
-              Snap Document Photo
+      {/* Camera */}
+      {cameraFor && (
+        <div className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950 p-3 text-center">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-black uppercase tracking-wider text-indigo-300">
+              {VERIFICATION_REQUIREMENTS.find((r) => r.id === cameraFor)?.title}
+            </span>
+            <button type="button" onClick={closeCamera} aria-label="Close camera" className="cursor-pointer border-none bg-transparent text-slate-400 hover:text-white">
+              <X size={18} />
             </button>
-            <button
-              onClick={stopCamera}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-black uppercase tracking-wider rounded-xl cursor-pointer"
-            >
+          </div>
+          <div className="relative aspect-[4/3] overflow-hidden rounded-xl border border-slate-800 bg-black">
+            <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+            {/* Frame guide */}
+            <div className="pointer-events-none absolute inset-[8%] rounded-xl border-2 border-dashed border-white/60" />
+          </div>
+          <p className="text-[11px] text-slate-400">Fit the whole document inside the frame, flat and without glare.</p>
+          <div className="flex justify-center gap-2">
+            <button type="button" onClick={snap} className="flex cursor-pointer items-center gap-1.5 rounded-xl border-none bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-500">
+              <Camera size={14} /> Take photo
+            </button>
+            <button type="button" onClick={closeCamera} className="cursor-pointer rounded-xl border-none bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-300 hover:bg-slate-700">
               Cancel
             </button>
           </div>
         </div>
       )}
 
-      {/* 4 Document Slots list */}
-      <div className="space-y-3.5">
-        {docSlots.map(slot => {
-          const fileData = docs[slot.fileKey];
-          const hasFile = fileData && fileData.dataUrl !== null;
+      {/* Documents */}
+      <div className="space-y-3">
+        {VERIFICATION_REQUIREMENTS.map((req, i) => {
+          const rec = docs[req.id];
+          const badge = badgeFor(rec);
+          const BadgeIcon = BADGE_ICON[badge.kind];
+          const uploading = busy[req.id];
+          const isBusy = uploading !== undefined;
+          const editable = canChange(rec) && !!uid && !submitting;
+          const fileInputId = `verif-file-${req.id}`;
 
           return (
-            <div 
-              key={slot.id}
-              className={`p-4 rounded-2xl border transition-all ${
-                hasFile 
-                  ? 'bg-emerald-50/40 border-emerald-200/60 dark:bg-emerald-950/10 dark:border-emerald-900/40' 
-                  : dragActiveField === slot.id
-                  ? 'border-indigo-500 bg-indigo-50/30'
-                  : 'bg-white dark:bg-slate-950 border-slate-100 dark:border-slate-800'
+            <section
+              key={req.id}
+              aria-labelledby={`verif-title-${req.id}`}
+              className={`rounded-2xl border p-4 transition-colors ${
+                badge.kind === 'needs_reupload'
+                  ? 'border-rose-200 bg-white dark:border-rose-900/60 dark:bg-slate-950'
+                  : badge.kind === 'verified'
+                  ? 'border-emerald-200/70 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/10'
+                  : 'border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-950'
               }`}
-              onDragOver={(e) => handleDragOver(e, slot.id)}
-              onDragLeave={handleDragLeave}
-              onDrop={(e) => handleDrop(e, slot.id)}
             >
-              <div className="flex justify-between items-start mb-2">
-                <div>
-                  <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{slot.label}</h4>
-                  <p className="text-[10px] text-slate-500 font-semibold">{slot.description}</p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 id={`verif-title-${req.id}`} className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
+                    {i + 1}. {req.title}
+                  </h3>
+                  <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">{req.accepts}</p>
                 </div>
-                {hasFile && (
-                  <span className="px-2.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black uppercase tracking-widest flex items-center gap-1 shadow-sm">
-                    <Check size={10} />
-                    <span>Attached</span>
-                  </span>
-                )}
+                <span className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${BADGE_STYLE[badge.kind]}`}>
+                  <BadgeIcon size={11} aria-hidden="true" />
+                  {badge.label}
+                </span>
               </div>
 
-              {hasFile ? (
-                <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-3 border border-slate-150 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
-                  <div className="flex items-center space-x-2.5 truncate max-w-[200px]">
-                    <FileText size={16} className="text-indigo-600 dark:text-indigo-400" />
-                    <span className="truncate">{fileData.name}</span>
+              <ul className="mt-2 space-y-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {req.notes.map((n) => (
+                  <li key={n} className="flex gap-1.5"><span aria-hidden="true">•</span><span>{n}</span></li>
+                ))}
+                <li className="flex gap-1.5 text-slate-400 dark:text-slate-500">
+                  <Info size={11} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{req.check}</span>
+                </li>
+              </ul>
+
+              {rec?.status === 'needs_reupload' && rec.reviewNote && (
+                <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                  Reviewer: {rec.reviewNote}
+                </p>
+              )}
+
+              {/* Attached file */}
+              {rec && (
+                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText size={16} className="shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    <span className="truncate">{rec.fileName}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{formatSize(rec.size)}</span>
                   </div>
-                  <div className="flex items-center space-x-3 text-[10px]">
-                    <span className="text-slate-400 font-mono">{fileData.size}</span>
-                    <button 
-                      onClick={() => removeDoc(slot.fileKey)}
-                      className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-all border-none bg-transparent cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <IconButton label={`View ${req.title}`} onClick={() => view(req.id)}><Eye size={15} /></IconButton>
+                    {editable && (
+                      <IconButton label={`Remove ${req.title}`} onClick={() => remove(req.id)} disabled={isBusy} danger>
+                        <Trash2 size={15} />
+                      </IconButton>
+                    )}
                   </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 mt-2">
-                  <label className="border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-3 text-center cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors flex flex-col justify-center items-center relative">
-                    <input 
-                      type="file" 
-                      className="absolute inset-0 opacity-0 cursor-pointer" 
-                      accept="image/*,application/pdf"
-                      onChange={(e) => handleFileSelect(e, slot.fileKey)}
-                    />
-                    <Upload size={14} className="text-slate-400 mb-1" />
-                    <span className="text-[9px] font-black uppercase tracking-wider text-slate-500">Upload Doc</span>
-                  </label>
-                  
-                  <button
-                    onClick={() => startCamera(slot.id)}
-                    className="border border-indigo-100 dark:border-indigo-950/40 bg-indigo-50/20 dark:bg-indigo-950/10 rounded-xl p-3 text-center hover:bg-indigo-50/40 dark:hover:bg-indigo-950/20 transition-colors flex flex-col justify-center items-center cursor-pointer text-indigo-600 dark:text-indigo-400"
-                  >
-                    <Camera size={14} className="mb-1" />
-                    <span className="text-[9px] font-black uppercase tracking-wider">Snap Photo</span>
-                  </button>
                 </div>
               )}
-            </div>
+
+              {/* Upload progress */}
+              {isBusy && (
+                <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                  <Loader2 size={13} className="animate-spin" />
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div className="h-full bg-indigo-500 transition-all" style={{ width: `${Math.round((uploading ?? 0) * 100)}%` }} />
+                  </div>
+                  <span>{Math.round((uploading ?? 0) * 100)}%</span>
+                </div>
+              )}
+
+              {cardError[req.id] && (
+                <p role="alert" className="mt-2 flex items-start gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  <AlertCircle size={13} className="mt-px shrink-0" /> {cardError[req.id]}
+                </p>
+              )}
+
+              {/* Actions: shown while the document can still change */}
+              {editable && !isBusy && (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label
+                    htmlFor={fileInputId}
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-slate-200 px-2 py-2 text-[11px] font-black uppercase tracking-wider text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900"
+                  >
+                    <Upload size={14} />
+                    {rec ? 'Replace' : 'Upload doc'}
+                    <input
+                      id={fileInputId}
+                      type="file"
+                      className="sr-only"
+                      accept="image/jpeg,image/png,image/webp,image/heic,.heic,application/pdf"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void attach(req.id, f, 'upload');
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => openCamera(req.id)}
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/40 px-2 py-2 text-[11px] font-black uppercase tracking-wider text-indigo-600 transition-colors hover:bg-indigo-50 dark:border-indigo-900/60 dark:bg-indigo-950/20 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                  >
+                    <Camera size={14} />
+                    Snap photo
+                  </button>
+                  {/* Fallback when the in-page camera can't start: the phone's own camera */}
+                  <input
+                    ref={(el) => { captureInputs.current[req.id] = el; }}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void attach(req.id, f, 'camera');
+                    }}
+                  />
+                </div>
+              )}
+            </section>
           );
         })}
       </div>
 
-      {/* Actions */}
-      <div className="space-y-3 pt-2">
+      {/* Submit */}
+      <div className="space-y-2 pt-1">
+        {submitError && <Banner tone="error" icon={AlertCircle}>{submitError}</Banner>}
         <button
-          onClick={handleSubmitDocs}
-          disabled={submitting}
-          className="w-full bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 py-4 uppercase tracking-widest font-black text-xs rounded-2xl shadow-xl hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 border-none cursor-pointer disabled:opacity-40"
+          type="button"
+          onClick={submit}
+          disabled={!progress.canSubmit || submitting || anyBusy || loading}
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-none bg-slate-900 py-4 text-xs font-black uppercase tracking-widest text-white shadow-xl transition-all hover:bg-slate-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
         >
-          {submitting ? 'Encrypting Documents...' : 'Secure Submit for Verification'}
-          <ArrowRight size={14} />
+          {submitting ? (<><Loader2 size={14} className="animate-spin" /> Submitting…</>) : (<>Submit for verification <ArrowRight size={14} /></>)}
         </button>
-
+        {!progress.canSubmit && !progress.allVerified && (
+          <p className="text-center text-[11px] text-slate-500 dark:text-slate-400">
+            {progress.done < progress.total
+              ? `Add ${progress.total - progress.done} more document${progress.total - progress.done === 1 ? '' : 's'} to submit.`
+              : 'Nothing new to submit. We’ll let you know when the review is done.'}
+          </p>
+        )}
       </div>
+    </div>
+  );
+}
 
+function IconButton({ label, onClick, disabled, danger, children }: {
+  label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-slate-400 transition-all disabled:opacity-40 ${
+        danger ? 'hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-950/30' : 'hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-slate-800'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Banner({ tone, icon: Icon, children }: { tone: 'success' | 'info' | 'error'; icon: typeof Check; children: React.ReactNode }) {
+  const style = {
+    success: 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200',
+    info: 'border-indigo-100 bg-indigo-50 text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200',
+    error: 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200',
+  }[tone];
+  return (
+    <div role={tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-xs font-semibold ${style}`}>
+      <Icon size={16} className="mt-px shrink-0" />
+      <div>{children}</div>
     </div>
   );
 }

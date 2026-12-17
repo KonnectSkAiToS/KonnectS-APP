@@ -1016,6 +1016,43 @@ service cloud.firestore {
                     incoming().createdAt == request.time;
     }
 
+    // ID & vehicle verification documents (konnects/src/services/verificationService.ts).
+    // Private: only the owner and admins (and support agents, further down) can read them.
+    // The record holds a storage path, never a public link or the document's number.
+    // Owner: uploaded -> pending_review (submit). Replace or delete only while uploaded / needs_reupload.
+    // Reviewers (support portal, audited) move pending_review -> verified / needs_reupload.
+    match /users/{userId}/verification_documents/{docType} {
+      function verificationDocShapeOk() {
+        let d = incoming();
+        return d.keys().hasOnly(['docType', 'status', 'storage', 'path', 'fileName', 'contentType',
+                                 'size', 'source', 'uploadedAt', 'updatedAt']) &&
+          d.docType == docType &&
+          docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance'] &&
+          d.status == 'uploaded' &&
+          d.storage in ['firebase', 'aws'] &&
+          d.path is string && d.path.size() > 0 && d.path.size() <= 300 &&
+          (d.storage != 'firebase' ||
+            d.path.matches('verifications/' + userId + '/' + docType + '/[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)')) &&
+          d.fileName is string && d.fileName.size() > 0 && d.fileName.size() <= 200 &&
+          d.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'] &&
+          d.size is int && d.size > 0 && d.size <= 10 * 1024 * 1024 &&
+          d.source in ['upload', 'camera'] &&
+          d.uploadedAt == request.time && d.updatedAt == request.time;
+      }
+      allow get, list: if isOwner(userId) || isAdmin();
+      allow create: if isRealUser() && isOwner(userId) && verificationDocShapeOk();
+      allow update: if isRealUser() && isOwner(userId) && (
+        // Replace the file (full overwrite) before review, or after a reviewer asked for a new one
+        (existing().status in ['uploaded', 'needs_reupload'] && verificationDocShapeOk()) ||
+        // Submit for review
+        (existing().status == 'uploaded' &&
+          changed().hasOnly(['status', 'submittedAt', 'updatedAt']) &&
+          incoming().status == 'pending_review' &&
+          incoming().submittedAt == request.time && incoming().updatedAt == request.time)
+      );
+      allow delete: if isRealUser() && isOwner(userId) && existing().status in ['uploaded', 'needs_reupload'];
+    }
+
     // The old reels/posts/photos feed is retired (docs/SHOWCASE_SPEC.md):
     // its media never worked across devices. Locked; data is left in place.
     match /worker_reels/{reelId} { allow read, write: if false; }
@@ -1051,6 +1088,18 @@ service cloud.firestore {
         changed().hasOnly(['fullName', 'username', 'firstName', 'lastName', 'workerType', 'bio', 'lastSupportAuditId', 'updatedAt']) ||
         (isAdmin() && changed().hasOnly(['moderationStatus', 'lastSupportAuditId', 'updatedAt']) &&
           incoming().moderationStatus in ['active', 'temp_blocked', 'perm_blocked']));
+    }
+
+    // Reviewing verification documents: read them, and mark a submitted one verified or needing a new upload.
+    match /users/{userId}/verification_documents/{docType} {
+      allow get, list: if isSupport();
+      allow update: if isSupport() && audited(incoming().get('lastSupportAuditId', null)) &&
+        existing().status == 'pending_review' &&
+        changed().hasOnly(['status', 'reviewNote', 'reviewedBy', 'reviewedAt', 'lastSupportAuditId', 'updatedAt']) &&
+        incoming().status in ['verified', 'needs_reupload'] &&
+        incoming().reviewedBy == request.auth.uid && incoming().reviewedAt == request.time &&
+        (incoming().status == 'verified' ||
+          (incoming().reviewNote is string && incoming().reviewNote.size() > 0 && incoming().reviewNote.size() <= 500));
     }
 
     match /user_warnings/{id} {

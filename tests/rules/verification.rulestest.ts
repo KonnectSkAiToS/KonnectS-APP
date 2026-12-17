@@ -1,0 +1,194 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch,
+} from 'firebase/firestore';
+import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
+
+// ID & vehicle verification: users/{uid}/verification_documents/{docType} and the
+// verifications/ Storage path (konnects/src/services/verificationService.ts).
+// Run with: npm run test:rules
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: 'demo-konnects',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') },
+    storage: { rules: readFileSync('storage.rules', 'utf8') },
+  });
+});
+afterAll(async () => { await env?.cleanup(); });
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.clearStorage();
+  await seedUser('vic');
+  await seedUser('mallory');
+});
+
+const ctx = (uid: string, claims: Record<string, unknown> = {}) =>
+  env.authenticatedContext(uid, { email: `${uid}@example.com`, ...claims });
+const as = (uid: string, claims: Record<string, unknown> = {}) => ctx(uid, claims).firestore();
+const guest = () => env.authenticatedContext('vic', { firebase: { sign_in_provider: 'anonymous' } });
+const seed = (fn: (db: any) => Promise<unknown>) =>
+  env.withSecurityRulesDisabled(async (c) => { await fn(c.firestore()); });
+const seedUser = (uid: string, extra: Record<string, unknown> = {}) =>
+  seed((db) => setDoc(doc(db, 'users', uid), {
+    uid, email: `${uid}@example.com`, username: uid, createdAt: Timestamp.now(), rewardsPoints: 0, isWorker: true, ...extra,
+  }));
+
+const vdoc = (db: any, uid: string, type: string) => doc(db, 'users', uid, 'verification_documents', type);
+const record = (uid = 'vic', type = 'identity', extra: Record<string, unknown> = {}) => ({
+  docType: type, status: 'uploaded', storage: 'firebase', path: `verifications/${uid}/${type}/1765900000000.jpg`,
+  fileName: 'passport.jpg', contentType: 'image/jpeg', size: 120_000, source: 'upload',
+  uploadedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+});
+const seedDoc = (status: string, type = 'identity', extra: Record<string, unknown> = {}) =>
+  seed((db) => setDoc(vdoc(db, 'vic', type), {
+    ...record('vic', type), uploadedAt: Timestamp.now(), updatedAt: Timestamp.now(), status, ...extra,
+  }));
+const seedAgent = (uid: string) => seed((db) => setDoc(doc(db, 'support_agents', uid), { email: `${uid}@example.com` }));
+
+describe('verification_documents: owner', () => {
+  it('lets you add each of the 4 documents', async () => {
+    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance']) {
+      await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', t), record('vic', t)));
+    }
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'motorInsurance'), record('vic', 'motorInsurance', {
+      storage: 'aws', path: 'documents/vic/abc.pdf', contentType: 'application/pdf',
+    })));
+  });
+
+  it('blocks guests, other users, unknown types and bad shapes', async () => {
+    await assertFails(setDoc(vdoc(guest().firestore(), 'vic', 'identity'), record()));
+    await assertFails(setDoc(vdoc(as('mallory'), 'vic', 'identity'), record()));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'passport'), record('vic', 'passport')));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { status: 'verified' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { status: 'pending_review' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { docType: 'drivingLicence' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { path: 'verifications/mallory/identity/1.jpg' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { size: 11 * 1024 * 1024 })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { contentType: 'text/html' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { documentNumber: 'AB123' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { reviewNote: 'ok' })));
+  });
+
+  it('is private to the owner', async () => {
+    await seedDoc('uploaded');
+    await assertSucceeds(getDoc(vdoc(as('vic'), 'vic', 'identity')));
+    await assertSucceeds(getDocs(collection(as('vic'), 'users', 'vic', 'verification_documents')));
+    await assertFails(getDoc(vdoc(as('mallory'), 'vic', 'identity')));
+    await assertFails(getDocs(collection(as('mallory'), 'users', 'vic', 'verification_documents')));
+    await assertSucceeds(getDoc(vdoc(as('boss', { admin: true }), 'vic', 'identity')));
+  });
+
+  it('lets you replace or remove a document before review and after a re-upload request', async () => {
+    await seedDoc('uploaded');
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { fileName: 'new.jpg' })));
+    await seedDoc('needs_reupload', 'drivingLicence', { reviewNote: 'Blurry' });
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), record('vic', 'drivingLicence')));
+    await assertSucceeds(deleteDoc(vdoc(as('vic'), 'vic', 'identity')));
+  });
+
+  it('locks documents under review or verified', async () => {
+    await seedDoc('pending_review');
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record()));
+    await assertFails(deleteDoc(vdoc(as('vic'), 'vic', 'identity')));
+    await seedDoc('verified', 'drivingLicence');
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), record('vic', 'drivingLicence')));
+    await assertFails(deleteDoc(vdoc(as('vic'), 'vic', 'drivingLicence')));
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), { status: 'pending_review', updatedAt: serverTimestamp() }));
+  });
+
+  it('lets you submit (uploaded -> pending_review) and flag the account pending, but not approve yourself', async () => {
+    await seedDoc('uploaded');
+    const db = as('vic');
+    const batch = writeBatch(db);
+    batch.update(vdoc(db, 'vic', 'identity'), { status: 'pending_review', submittedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    batch.update(doc(db, 'users', 'vic'), { verificationStatus: 'pending', verificationStep: 'Documents under review', updatedAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
+
+    await seedDoc('uploaded', 'drivingLicence');
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), { status: 'verified', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), {
+      status: 'pending_review', submittedAt: serverTimestamp(), updatedAt: serverTimestamp(), path: 'x',
+    }));
+  });
+});
+
+describe('verification_documents: reviewers', () => {
+  it('lets a support agent read and decide a submitted document with an audit entry', async () => {
+    await seedAgent('nataraj');
+    await seedDoc('pending_review');
+    await seedDoc('pending_review', 'drivingLicence');
+    const db = as('nataraj');
+    await assertSucceeds(getDocs(collection(db, 'users', 'vic', 'verification_documents')));
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'support_audit_logs', 'log1'), {
+      agentId: 'nataraj', targetUserId: 'vic', actionTaken: 'verify_document', reason: 'Passport matches', timestamp: serverTimestamp(),
+    });
+    batch.update(vdoc(db, 'vic', 'identity'), {
+      status: 'verified', reviewedBy: 'nataraj', reviewedAt: serverTimestamp(), lastSupportAuditId: 'log1', updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+
+    const b2 = writeBatch(db);
+    b2.set(doc(db, 'support_audit_logs', 'log2'), {
+      agentId: 'nataraj', targetUserId: 'vic', actionTaken: 'reject_document', reason: 'Expired', timestamp: serverTimestamp(),
+    });
+    b2.update(vdoc(db, 'vic', 'drivingLicence'), {
+      status: 'needs_reupload', reviewNote: 'This licence has expired.', reviewedBy: 'nataraj', reviewedAt: serverTimestamp(),
+      lastSupportAuditId: 'log2', updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(b2.commit());
+  });
+
+  it('blocks a review without an audit entry, a reason, or a submitted document', async () => {
+    await seedAgent('nataraj');
+    await seedDoc('pending_review');
+    await assertFails(updateDoc(vdoc(as('nataraj'), 'vic', 'identity'), {
+      status: 'verified', reviewedBy: 'nataraj', reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    const db = as('nataraj');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'support_audit_logs', 'log1'), {
+      agentId: 'nataraj', targetUserId: 'vic', actionTaken: 'reject_document', reason: 'x', timestamp: serverTimestamp(),
+    });
+    batch.update(vdoc(db, 'vic', 'identity'), {
+      status: 'needs_reupload', reviewedBy: 'nataraj', reviewedAt: serverTimestamp(), lastSupportAuditId: 'log1', updatedAt: serverTimestamp(),
+    });
+    await assertFails(batch.commit());
+    await assertFails(getDocs(collection(as('mallory'), 'users', 'vic', 'verification_documents')));
+  });
+});
+
+describe('verifications/ storage', () => {
+  const file = (uid: string, type: string, name: string, c = ctx(uid)) => ref(c.storage(), `verifications/${uid}/${type}/${name}`);
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+  it('lets the owner upload, read and delete their own documents', async () => {
+    const r = file('vic', 'identity', '1765900000000.jpg');
+    await assertSucceeds(uploadBytes(r, jpg, { contentType: 'image/jpeg' }));
+    await assertSucceeds(getBytes(r));
+    await assertSucceeds(uploadBytes(file('vic', 'motorInsurance', '1765900000001.pdf'), jpg, { contentType: 'application/pdf' }));
+    await assertSucceeds(deleteObject(r));
+  });
+
+  it('keeps documents private and blocks bad uploads', async () => {
+    await assertSucceeds(uploadBytes(file('vic', 'identity', '1.jpg'), jpg, { contentType: 'image/jpeg' }));
+    await assertFails(getBytes(file('vic', 'identity', '1.jpg', ctx('mallory'))));
+    await assertSucceeds(getBytes(file('vic', 'identity', '1.jpg', ctx('boss', { admin: true }))));
+    await assertFails(uploadBytes(file('vic', 'identity', '2.jpg', ctx('mallory')), jpg, { contentType: 'image/jpeg' }));
+    await assertFails(uploadBytes(file('vic', 'identity', '3.jpg', guest()), jpg, { contentType: 'image/jpeg' }));
+    await assertFails(uploadBytes(file('vic', 'passport', '4.jpg'), jpg, { contentType: 'image/jpeg' }));
+    await assertFails(uploadBytes(file('vic', 'identity', '5.html'), jpg, { contentType: 'text/html' }));
+    await assertFails(uploadBytes(file('vic', 'identity', '1.jpg'), jpg, { contentType: 'image/jpeg' })); // no overwrite
+  });
+});
