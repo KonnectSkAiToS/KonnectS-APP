@@ -201,6 +201,13 @@ export function AddWorkSheet({ editing, linkedJob = null, onClose, onSaved }: Pr
       return;
     }
 
+    // The rules only let worker mode post (editing is allowed in either mode). Say so now,
+    // not after the photos have been prepared and the write has been refused.
+    if (!profile?.isWorkerMode) {
+      setSubmitError('Switch to worker mode to post work.');
+      return;
+    }
+
     const resolvedArea = area && area.outcode === district.trim().toUpperCase() ? area : await checkDistrict();
     // In before/after mode with neither photo chosen, extra photos alone still make a valid post.
     const usePair = mode === 'pair' && (before !== null || after !== null);
