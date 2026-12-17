@@ -46,6 +46,12 @@ function stripe() {
   return stripeClient;
 }
 
+// A payout record made with test keys is useless once live keys are in (and the other way round):
+// the Stripe account it points at does not exist in the other mode. Treat it as "not set up".
+function sameMode(data) {
+  return !!data?.stripeAccountId && (data.livemode === true) === (stripe().__mode === 'live');
+}
+
 function allowedOrigins() {
   const list = APP_ORIGINS.value().split(',').map(s => s.trim()).filter(Boolean);
   // Local development is only allowed while on test keys.
@@ -92,13 +98,13 @@ exports.createPayoutOnboardingLink = callable('createPayoutOnboardingLink', asyn
   // A transaction so a double tap cannot create two Stripe accounts for one worker.
   const account = await db.runTransaction(async tx => {
     const snap = await tx.get(payoutDoc(uid));
-    if (snap.exists && snap.data().stripeAccountId) {
+    if (snap.exists && sameMode(snap.data())) {
       return { id: snap.data().stripeAccountId, api: snap.data().accountsApi || 'v1' };
     }
     // Stripe Accounts v2 (POST /v2/core/accounts): Stripe no longer lets new platforms create v1 accounts.
     const account = await s.v2.core.accounts.create(
       v2AccountParams({ uid, email: req.auth.token.email, name: profile.fullName || profile.username }),
-      { idempotencyKey: `konnects-connect-account-v2-${uid}` },
+      { idempotencyKey: `konnects-connect-account-v2-${s.__mode}-${uid}` },
     );
     tx.set(payoutDoc(uid), {
       stripeAccountId: account.id,
@@ -136,6 +142,11 @@ exports.refreshPayoutStatus = callable('refreshPayoutStatus', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const snap = await payoutDoc(req.auth.uid).get();
   if (!snap.exists || !snap.data().stripeAccountId) return { status: 'none' };
+  if (!sameMode(snap.data())) {
+    // Left over from the other mode (e.g. test data after going live): clear it so the worker sets up again.
+    await payoutDoc(req.auth.uid).delete();
+    return { status: 'none' };
+  }
   const account = await stripe().accounts.retrieve(snap.data().stripeAccountId);
   await saveStatus(req.auth.uid, account);
   return payoutStatusFromAccount(account);
@@ -145,7 +156,7 @@ exports.refreshPayoutStatus = callable('refreshPayoutStatus', async req => {
 exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const snap = await payoutDoc(req.auth.uid).get();
-  if (!snap.exists || !snap.data().detailsSubmitted) {
+  if (!snap.exists || !sameMode(snap.data()) || !snap.data().detailsSubmitted) {
     throw new HttpsError('failed-precondition', 'Finish payout setup first.');
   }
   const link = await stripe().accounts.createLoginLink(snap.data().stripeAccountId);
@@ -174,7 +185,8 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
 
   const sellerSnap = await payoutDoc(bag.sellerId).get();
-  if (!sellerCanBePaid(sellerSnap.exists ? sellerSnap.data() : null)) {
+  const sellerPayout = sellerSnap.exists && sameMode(sellerSnap.data()) ? sellerSnap.data() : null;
+  if (!sellerCanBePaid(sellerPayout)) {
     throw new HttpsError('failed-precondition', 'This seller has not set up payouts yet, so they cannot take card payments.');
   }
   const origins = allowedOrigins();
