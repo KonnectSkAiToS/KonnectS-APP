@@ -1147,7 +1147,8 @@ service cloud.firestore {
     // their own payout status; nobody can write it from the app, so "payouts enabled" cannot be faked.
     // ---------- Ride requests (real dispatch) ----------
     // Rider creates a searching request; a worker-mode driver claims it and
-    // progresses it. Nobody can fake another rider/driver or delete history.
+    // progresses it, or hands it back before pickup. Nobody can fake another
+    // rider/driver or delete history. Client logic: konnects/src/features/rides/.
     // Offering rides: worker mode AND approved by staff (users.driverVerified, set only from the support portal
     // once the driver's ID, licence, V5C, insurance and right to work are verified).
     function isVerifiedDriver() {
@@ -1177,9 +1178,9 @@ service cloud.firestore {
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
-        // Rider cancels own ride while searching/accepted, nothing else.
+        // Rider cancels own ride until the trip starts, nothing else.
         (isOwner(existing().riderId) &&
-         existing().status in ['searching', 'accepted'] &&
+         existing().status in ['searching', 'accepted', 'driver_arriving'] &&
          changed().hasOnly(['status', 'updatedAt']) &&
          incoming().status == 'cancelled') ||
         // A verified driver in worker mode claims an unassigned searching ride (not their own request).
@@ -1196,7 +1197,14 @@ service cloud.firestore {
          changed().hasOnly(['status', 'updatedAt']) &&
          ((existing().status == 'accepted' && incoming().status == 'driver_arriving') ||
           (existing().status == 'driver_arriving' && incoming().status == 'in_progress') ||
-          (existing().status == 'in_progress' && incoming().status == 'completed')))
+          (existing().status == 'in_progress' && incoming().status == 'completed'))) ||
+        // Assigned driver hands the ride back before pickup: it is open to other drivers again.
+        (isOwner(existing().get('driverId', '')) &&
+         existing().status in ['accepted', 'driver_arriving'] &&
+         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         incoming().status == 'searching' &&
+         !('driverId' in incoming()) &&
+         !('driverName' in incoming()))
       );
       allow delete: if false;
     }

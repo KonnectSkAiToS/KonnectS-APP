@@ -47,21 +47,3 @@ export async function getQuickReplies(lastMessage: string): Promise<string[]> {
   }
 }
 
-export async function getReviewSummary(reviews: string[]): Promise<{ summary: string; highlights: string[] }> {
-  try {
-    const response = await fetch('/api/gemini/review-summary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reviews })
-    });
-    if (!response.ok) throw new Error('Failed to get review summary');
-    return await response.json();
-  } catch (error) {
-    console.warn("Review summary failed:", error);
-    return {
-      summary: "Highly rated local service provider with consistent praise for prompt communication and transparent pricing.",
-      highlights: ["Reliable", "Fair Pricing", "Responsive"]
-    };
-  }
-}
-

@@ -221,8 +221,10 @@ export function friendlyError(err: unknown, fallback = 'Something went wrong. Pl
   if (err instanceof FirebaseError) {
     switch (err.code) {
       case 'permission-denied':
-      case 'storage/unauthorized':
         return "You don't have permission to do that. Check you're signed in and in worker mode.";
+      // Storage does not look at worker mode, so the advice above would be wrong here.
+      case 'storage/unauthorized':
+        return 'Your photos could not be uploaded. Please try again later.';
       case 'unavailable':
       case 'deadline-exceeded':
       case 'storage/retry-limit-exceeded':

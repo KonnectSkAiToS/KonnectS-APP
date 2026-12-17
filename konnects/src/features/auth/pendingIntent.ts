@@ -22,7 +22,7 @@ export const APP_TABS = [
 export type AppTab = (typeof APP_TABS)[number];
 
 /** What the guest was trying to do. Add a kind here, then handle it with useResumeIntent. */
-export type IntentKind = 'chat' | 'book-service' | 'market-offer' | 'market-cart' | 'quote-request';
+export type IntentKind = 'chat' | 'book-service' | 'market-offer' | 'market-cart' | 'quote-request' | 'ride-request';
 
 export type IntentPayload = Record<string, string | number | null>;
 
@@ -41,7 +41,7 @@ export interface PendingIntent extends IntentInput {
 type ReadableStorage = Pick<Storage, 'getItem' | 'removeItem'>;
 type WritableStorage = Pick<Storage, 'setItem' | 'removeItem'>;
 
-const KINDS: readonly IntentKind[] = ['chat', 'book-service', 'market-offer', 'market-cart', 'quote-request'];
+const KINDS: readonly IntentKind[] = ['chat', 'book-service', 'market-offer', 'market-cart', 'quote-request', 'ride-request'];
 
 export function createIntent(input: IntentInput, now: number = Date.now()): PendingIntent {
   return { kind: input.kind, tab: input.tab, payload: input.payload ?? {}, createdAt: now };

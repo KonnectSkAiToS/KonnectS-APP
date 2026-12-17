@@ -4,6 +4,9 @@ import {
   authPath,
   chatPath,
   isKnownPath,
+  marketplacePath,
+  parseMarketplacePath,
+  type MarketplaceRoute,
   pathForTab,
   parseAdminPath,
   parseAuthPath,
@@ -81,6 +84,29 @@ describe('showcase', () => {
   });
   it('accepts case-insensitive screen names', () => {
     expect(parseShowcasePath('/Showcase/MINE/')).toEqual({ view: 'mine' });
+  });
+});
+
+describe('marketplace', () => {
+  it('round-trips every screen', () => {
+    const routes: MarketplaceRoute[] = [
+      { view: 'browse' }, { view: 'saved' }, { view: 'mine' }, { view: 'bag' }, { view: 'item', itemId: 'abc_123-X' },
+    ];
+    for (const route of routes) {
+      expect(parseMarketplacePath(marketplacePath(route))).toEqual(route);
+      expect(isKnownPath(marketplacePath(route))).toBe(true);
+    }
+  });
+  it('rejects unknown screens and bad ids', () => {
+    for (const path of ['/marketplace/x', '/marketplace/item', '/marketplace/item/a.b', '/marketplace/saved/x', '/marketplace/item/a/b']) {
+      expect(parseMarketplacePath(path)).toBeNull();
+      expect(isKnownPath(path)).toBe(false);
+    }
+  });
+  it('keeps the id as written and the tab as marketplace', () => {
+    expect(parseMarketplacePath('/Marketplace/ITEM/AbC')).toEqual({ view: 'item', itemId: 'AbC' });
+    expect(tabForPath('/marketplace/item/abc')).toBe('marketplace');
+    expect(parseMarketplacePath('/showcase')).toBeNull();
   });
 });
 

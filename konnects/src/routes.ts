@@ -2,7 +2,9 @@
  * URL map for the whole app. Pure functions only (no React), so they are easy to test.
  *
  *   /                         Home
- *   /marketplace /rides /workspace
+ *   /rides /workspace
+ *   /marketplace              Listings (?q=sofa searches), /marketplace/item/<id> = one listing
+ *   /marketplace/saved        Saved listings, /marketplace/mine = the seller's own, /marketplace/bag = the bag
  *   /showcase                 Local work grid (?trade=plumbing filters by trade)
  *   /showcase/item/<id>       One piece of work, /showcase/worker/<uid> = a worker's portfolio
  *   /showcase/mine            The signed-in worker's own portfolio, /showcase/saved = saved workers
@@ -167,6 +169,35 @@ export function showcasePath(route: ShowcaseRoute): string {
   }
 }
 
+export type MarketplaceRoute =
+  | { view: 'browse' }
+  | { view: 'saved' }
+  | { view: 'mine' }
+  | { view: 'bag' }
+  | { view: 'item'; itemId: string };
+
+/** The Marketplace screen for a path, or null if the path is not a Marketplace path. */
+export function parseMarketplacePath(pathname: string): MarketplaceRoute | null {
+  const [first, second, third, ...rest] = segments(pathname);
+  if (first?.toLowerCase() !== 'marketplace' || rest.length > 0) return null;
+  if (second === undefined) return { view: 'browse' };
+  const kind = second.toLowerCase();
+  if (third === undefined) {
+    if (kind === 'saved' || kind === 'mine' || kind === 'bag') return { view: kind };
+    return null;
+  }
+  if (kind === 'item' && ID_PATTERN.test(third)) return { view: 'item', itemId: third };
+  return null;
+}
+
+export function marketplacePath(route: MarketplaceRoute): string {
+  switch (route.view) {
+    case 'browse': return '/marketplace';
+    case 'item': return `/marketplace/item/${encodeURIComponent(route.itemId)}`;
+    default: return `/marketplace/${route.view}`;
+  }
+}
+
 /** `/chat` is the inbox (recipientId null), `/chat/<uid>` a direct conversation. */
 export function parseChatPath(pathname: string): { recipientId: string | null } | null {
   const [first, second] = segments(pathname);
@@ -207,6 +238,7 @@ export function isKnownPath(pathname: string): boolean {
   const first = parts[0].toLowerCase();
   if (parseAuthPath(pathname) || first === 'admin' || first === 'chat') return parts.length <= 2;
   if (first === 'showcase') return parseShowcasePath(pathname) !== null;
+  if (first === 'marketplace') return parseMarketplacePath(pathname) !== null;
   if (first === 'services') return parts.length === 1 || (parts.length === 2 && parts[1].toLowerCase() === 'browse');
   if (first === 'profile') {
     if (parts.length === 1) return true;

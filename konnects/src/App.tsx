@@ -10,9 +10,9 @@ import { LanguageProvider } from "./contexts/LanguageContext";
 import { Navigation } from "./components/Navigation";
 import { SplashScreen } from "./components/SplashScreen";
 import { HomeView } from "./components/HomeView";
-import { MarketplaceView } from "./components/MarketplaceView";
-import { ServicesView } from "./components/ServicesView";
-import { RidesView } from "./components/RidesView";
+import { MarketplaceView } from "./features/marketplace";
+import { ServicesView } from "./features/services";
+import { RidesView } from "./features/rides";
 import { ProfileView } from "./components/ProfileView";
 import { WorkspaceHub } from "./components/WorkspaceHub";
 import { LoginView } from "./components/LoginView";
@@ -30,7 +30,7 @@ import {
   startBookingNotificationListener,
   startJobPhotoNotificationListener,
   NotificationItem,
-  startScheduledRideNotificationChecker,
+  startRideNotificationListener,
   snoozeNotifications,
 } from "./services/notificationService";
 import { Bell, AlertCircle, Check, Bug } from "lucide-react";
@@ -59,6 +59,7 @@ import { payloadString } from "./features/auth/pendingIntent";
 import {
   chatPath,
   isKnownPath,
+  marketplacePath,
   parseChatPath,
   pathForTab,
   servicesModeForPath,
@@ -412,7 +413,7 @@ function AppContent() {
     localStorage.setItem("is_low_battery", "false");
   }, []);
 
-  // Hook up booking & ride status update listeners and 15m schedule checker in background
+  // Hook up booking and ride status update listeners in the background
   useEffect(() => {
     if (!user?.uid || user.isAnonymous) return;
 
@@ -424,13 +425,13 @@ function AppContent() {
 
     const unsubBookings = startBookingNotificationListener(user.uid);
     const unsubJobPhotos = startJobPhotoNotificationListener(user.uid);
-    const unsubScheduledChecker = startScheduledRideNotificationChecker();
+    const unsubRides = startRideNotificationListener(user.uid);
     const unsubDbSync = startRealtimeDbSync();
 
     return () => {
       unsubBookings();
       unsubJobPhotos();
-      unsubScheduledChecker();
+      unsubRides();
       unsubDbSync();
     };
   }, [user, isLowBattery]);
@@ -496,6 +497,11 @@ function AppContent() {
       setActiveTab(tab);
     };
     (window as any).__setGlobalSearchTerm = (tab: Tab, term: string) => {
+      // The marketplace keeps its search in the address bar.
+      if (tab === "marketplace") {
+        goTo(`${marketplacePath({ view: "browse" })}?q=${encodeURIComponent(term)}`);
+        return;
+      }
       (window as any).__globalSearchTerm = term;
       setActiveTab(tab);
       window.dispatchEvent(
@@ -642,17 +648,23 @@ function AppContent() {
         if (profile?.isWorkerMode) {
           return (
             <div>
-              <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 lg:pt-8 lg:pb-28">
-                <div className="flex bg-slate-100 rounded-2xl p-1.5 max-w-md">
+              <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+                <div className="flex bg-slate-100 p-1 rounded-xl max-w-sm" role="tablist" aria-label="Services">
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={servicesMode === "book"}
                     onClick={() => setServicesMode("book")}
-                    className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${servicesMode === "book" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500"}`}
+                    className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors border-none cursor-pointer ${servicesMode === "book" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500 hover:text-slate-700"}`}
                   >
                     Browse pros
                   </button>
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={servicesMode === "portfolio"}
                     onClick={() => setServicesMode("portfolio")}
-                    className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all border-none cursor-pointer ${servicesMode === "portfolio" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500"}`}
+                    className={`flex-1 py-2 text-sm font-medium rounded-lg transition-colors border-none cursor-pointer ${servicesMode === "portfolio" ? "bg-white text-slate-900 shadow-sm" : "bg-transparent text-slate-500 hover:text-slate-700"}`}
                   >
                     My portfolio
                   </button>
@@ -670,7 +682,7 @@ function AppContent() {
           <ServicesView onChat={openChat} />
         );
       case "rides":
-        return <RidesView />;
+        return <RidesView onChat={openChat} />;
       case "profile":
         if (isGuest) return guestAccountCta;
         return <ProfileView />;
