@@ -298,6 +298,13 @@ function OwnerActions({ listing, busyStatus, confirmDelete, onEdit, onStatus, on
   onCancelDelete: () => void;
   onShare: () => void;
 }) {
+  if (listing.status === 'deleted') {
+    return (
+      <p className="rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+        This listing was deleted, so buyers can't see it and it can't be changed. List the item again if you still want to sell it.
+      </p>
+    );
+  }
   if (listing.status === 'hidden') {
     return (
       <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">

@@ -101,9 +101,12 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
   // Bookings (one live query; active / latest / spend are derived from it)
   const [bookings, setBookings] = useState<ServiceBooking[]>([]);
 
+  // Guests have no bookings or rides, and the rules refuse those queries.
+  const ownUid = !isGuest && profile?.uid && profile.uid !== 'guest-user' ? profile.uid : null;
+
   useEffect(() => {
-    if (!profile?.uid) return;
-    const q = query(collection(db, 'bookings'), where('customerId', '==', profile.uid));
+    if (!ownUid) return;
+    const q = query(collection(db, 'bookings'), where('customerId', '==', ownUid));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -113,8 +116,11 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
         console.warn('Bookings listener failed', err);
       },
     );
-    return () => unsubscribe();
-  }, [profile?.uid]);
+    return () => {
+      unsubscribe();
+      setBookings([]); // don't show one account's bookings to the next
+    };
+  }, [ownUid]);
 
   const sortedBookings = useMemo(
     () =>
@@ -158,7 +164,7 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
 
   // The rider's ride in progress, live from Firestore
   const now = useNow();
-  const latestRide = useRiderRides(profile?.uid, 1).rides?.[0] ?? null;
+  const latestRide = useRiderRides(ownUid, 1).rides?.[0] ?? null;
   const activeRide = latestRide && isLive(latestRide) ? latestRide : null;
 
   // Recently viewed items stored on this device
@@ -475,7 +481,9 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
                 exit={{ opacity: 0, y: 12, scale: 0.95 }}
                 className="absolute bottom-16 right-0 flex flex-col items-end gap-2.5 z-40 min-w-[220px]"
               >
-                <div className="w-full flex justify-end" onClick={() => setQuickActionsOpen(false)}>
+                {/* Keep the menu open on SOS: closing it would unmount QuickSOS
+                    and its contact and countdown dialogs before they appear. */}
+                <div className="w-full flex justify-end">
                   <QuickSOS compact />
                 </div>
                 {[

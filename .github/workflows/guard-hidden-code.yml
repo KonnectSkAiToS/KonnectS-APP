@@ -13,7 +13,7 @@ jobs:
   hidden-code:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Fail on code hidden after a long run of spaces
         run: |
           hits=$(git grep -nIE '\S {40,}\S' -- . ':!*.md' ':!*.pdf' ':!package-lock.json' ':!*.lock' ':!*.svg' | cut -c1-160 || true)

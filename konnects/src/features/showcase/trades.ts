@@ -28,3 +28,19 @@ export const TRADE_LABELS: Record<Trade, string> = {
 export function isTrade(value: unknown): value is Trade {
   return typeof value === 'string' && (TRADES as readonly string[]).includes(value);
 }
+
+/**
+ * The trade a worker most likely posts, from their profile's worker type
+ * (e.g. 'plumber' -> 'plumbing'). Null when no trade fits, so the form asks.
+ */
+const TRADE_FOR_WORKER_TYPE: Record<string, Trade> = {
+  plumber: 'plumbing',
+  electrician: 'electrical',
+  cleaner: 'cleaning',
+  security: 'security',
+};
+
+export function tradeForWorkerType(workerType: unknown): Trade | null {
+  if (typeof workerType !== 'string' || !Object.hasOwn(TRADE_FOR_WORKER_TYPE, workerType)) return null;
+  return TRADE_FOR_WORKER_TYPE[workerType];
+}

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/firebase', () => ({ db: {} }));
 
-const { parsePublicProfile, publicProfileFields } = await import('./publicProfile');
+const { parsePublicProfile, publicProfileFields, publicProfileIsStale } = await import('./publicProfile');
 
 const ALLOWED = [
   'uid', 'username', 'fullName', 'avatarUrl', 'workerType', 'skills', 'hourlyRate',
@@ -42,5 +42,27 @@ describe('parsePublicProfile', () => {
   it('returns null without any name', () => {
     expect(parsePublicProfile('w1', {})).toBeNull();
     expect(parsePublicProfile('w1', null)).toBeNull();
+  });
+});
+
+describe('publicProfileIsStale', () => {
+  const fields = publicProfileFields('u1', { username: 'wanda', fullName: 'Wanda W', isWorker: true, hourlyRate: 30 });
+
+  it('is stale when there is no mirror yet', () => {
+    expect(publicProfileIsStale(null, fields)).toBe(true);
+  });
+
+  it('is fresh when every field matches, ignoring updatedAt', () => {
+    expect(publicProfileIsStale({ ...fields, updatedAt: 'x' }, fields)).toBe(false);
+  });
+
+  it('is stale when a field changed', () => {
+    expect(publicProfileIsStale({ ...fields, fullName: 'Old name' }, fields)).toBe(true);
+  });
+
+  it('is stale when the mirror still has a rate or photo the profile dropped', () => {
+    const noRate = publicProfileFields('u1', { username: 'wanda', fullName: 'Wanda W', isWorker: true });
+    expect(publicProfileIsStale({ ...noRate, hourlyRate: 30 }, noRate)).toBe(true);
+    expect(publicProfileIsStale({ ...noRate, avatarUrl: 'https://x/y.png' }, noRate)).toBe(true);
   });
 });

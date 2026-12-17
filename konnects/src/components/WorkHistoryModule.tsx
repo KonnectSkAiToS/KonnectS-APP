@@ -41,44 +41,28 @@ const AVAILABLE_SKILLS = [
 export function WorkHistoryModule({ onSave }: { onSave?: (history: WorkHistoryEntry[], skills: string[]) => void }) {
   const { profile } = useAuth();
   
-  // Work History State
-  const [history, setHistory] = useState<WorkHistoryEntry[]>(() => {
+  // Saved on this device per account, starting from what the profile already holds.
+  // A new worker starts empty: nothing here may be made up, since it can be saved to their profile.
+  const uid = profile?.uid ?? 'anon';
+  const fromProfile = (profile ?? {}) as Record<string, unknown>;
+  const load = <T,>(key: string, field: string, keep: (v: unknown) => v is T): T[] => {
     try {
-      const stored = localStorage.getItem('konnects_work_history');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [
-      { title: 'Senior Cleaner & Supervisor', employer: 'EcoClean Ltd, London', duration: '2 Years (2023 - 2025)', details: 'Supervised deep commercial and residential post-tenancy cleaning projects.' }
-    ];
-  });
+      const stored = localStorage.getItem(`${key}:${uid}`);
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed.filter(keep);
+      }
+    } catch { /* unreadable: fall back to the profile */ }
+    const value = fromProfile[field];
+    return Array.isArray(value) ? value.filter(keep) : [];
+  };
+  const isText = (v: unknown): v is string => typeof v === 'string';
+  const isObject = <T,>(v: unknown): v is T => !!v && typeof v === 'object';
 
-  // Past Projects State
-  const [projects, setProjects] = useState<ProjectEntry[]>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_past_projects');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [
-      { projectName: 'Commercial Office Renovation Clean', clientName: 'Innovate Workspace', completionDate: 'May 2025', projectCost: '£1,250', projectDetails: 'Post-construction heavy scrubbing of 3 floor office complex in central London.' }
-    ];
-  });
-
-  // Skills & Certifications State
-  const [selectedSkills, setSelectedSkills] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_specialized_skills');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return ["Deep Cleaning", "Standard Cleaning"];
-  });
-
-  const [certifications, setCertifications] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_certifications');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return ["City & Guilds Practical Cleaning Service Standards", "DBS Certified Clean Certificate"];
-  });
+  const [history, setHistory] = useState<WorkHistoryEntry[]>(() => load('konnects_work_history_module', 'workHistory', isObject<WorkHistoryEntry>));
+  const [projects, setProjects] = useState<ProjectEntry[]>(() => load('konnects_past_projects', 'pastProjects', isObject<ProjectEntry>));
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(() => load('konnects_specialized_skills', 'skills', isText));
+  const [certifications, setCertifications] = useState<string[]>(() => load('konnects_certifications', 'certifications', isText));
 
   // Form State for Adding New History
   const [newJob, setNewJob] = useState<WorkHistoryEntry>({
@@ -103,20 +87,20 @@ export function WorkHistoryModule({ onSave }: { onSave?: (history: WorkHistoryEn
 
   // Sync to localStorage
   useEffect(() => {
-    localStorage.setItem('konnects_work_history', JSON.stringify(history));
-  }, [history]);
+    try { localStorage.setItem(`konnects_work_history_module:${uid}`, JSON.stringify(history)); } catch { /* storage blocked */ }
+  }, [history, uid]);
 
   useEffect(() => {
-    localStorage.setItem('konnects_past_projects', JSON.stringify(projects));
-  }, [projects]);
+    try { localStorage.setItem(`konnects_past_projects:${uid}`, JSON.stringify(projects)); } catch { /* storage blocked */ }
+  }, [projects, uid]);
 
   useEffect(() => {
-    localStorage.setItem('konnects_specialized_skills', JSON.stringify(selectedSkills));
-  }, [selectedSkills]);
+    try { localStorage.setItem(`konnects_specialized_skills:${uid}`, JSON.stringify(selectedSkills)); } catch { /* storage blocked */ }
+  }, [selectedSkills, uid]);
 
   useEffect(() => {
-    localStorage.setItem('konnects_certifications', JSON.stringify(certifications));
-  }, [certifications]);
+    try { localStorage.setItem(`konnects_certifications:${uid}`, JSON.stringify(certifications)); } catch { /* storage blocked */ }
+  }, [certifications, uid]);
 
   // Methods
   const addHistoryEntry = () => {

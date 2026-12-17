@@ -9,6 +9,7 @@ import { useResumeIntent } from '../auth/useResumeIntent';
 import { useToast } from '../profile/useToast';
 import { ErrorPanel, panel, secondaryButton } from '../showcase/ui';
 import { BookRideForm } from './BookRideForm';
+import { DriverRegistration } from './DriverRegistration';
 import { EMPTY_DRAFT, loadDraft, saveDraft, type RideDraft } from './draft';
 import type { Place } from './geocode';
 import { isFinished, isLive, pickupPoint, type RideRequest, type RideStatus } from './model';
@@ -42,6 +43,9 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
   const uid = user?.uid ?? null;
   const workerMode = Boolean(profile?.isWorkerMode);
   const canDrive = Boolean(profile?.isWorker);
+  // Only staff set this, once the driver's documents and right to work are approved.
+  // firestore.rules show ride requests to approved drivers in worker mode only.
+  const driverVerified = profile?.driverVerified === true;
 
   const [retry, setRetry] = useState(0);
   const rider = useRiderRides(uid, HISTORY_SIZE, retry);
@@ -50,7 +54,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
 
   const riderLive = rider.rides?.find((r) => isLive(r)) ?? null;
   const driverLive = driver.rides?.find((r) => isLive(r)) ?? null;
-  const open = useOpenRequests(workerMode && !driverLive, retry);
+  const open = useOpenRequests(workerMode && driverVerified && !driverLive, retry);
 
   const [draft, setDraft] = useState<RideDraft>(loadDraft);
   useEffect(() => saveDraft(draft), [draft]);
@@ -179,7 +183,8 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
     main = (
       <>
         {trips}
-        {!driverLive && uid && (
+        {!driverLive && uid && !driverVerified && <DriverRegistration uid={uid} />}
+        {!driverLive && uid && driverVerified && (
           <RideRequestList
             driverId={uid}
             rides={open.rides}
@@ -280,7 +285,11 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
             ) : canDrive ? (
               <section className={`${panel} p-5`}>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white">Driving today?</h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Switch to worker mode to see ride requests from people nearby.</p>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  {driverVerified
+                    ? 'Switch to worker mode to see ride requests from people nearby.'
+                    : 'Switch to worker mode and register as a driver. Our team checks your documents first.'}
+                </p>
                 <button type="button" onClick={() => requireWorkerMode('ride')} className={`${secondaryButton} mt-3 w-full`}>
                   <Car size={16} aria-hidden="true" /> Start driving
                 </button>

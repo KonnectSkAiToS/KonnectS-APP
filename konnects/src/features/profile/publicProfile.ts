@@ -5,7 +5,7 @@
  * isPremiumWorker, featured, isWorker, isWorkerMode) to equal the owner's
  * real users doc, so other screens can show them without trusting the client.
  */
-import { collection, doc, documentId, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, deleteField, doc, documentId, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import type { UserProfile } from '../../types';
 
@@ -47,10 +47,38 @@ export function publicProfileFields(uid: string, profile: ProfileSource): Record
   return fields;
 }
 
+/** Optional fields that disappear from the mirror when the profile no longer has them. */
+const OPTIONAL_FIELDS = ['workerType', 'avatarUrl', 'hourlyRate'] as const;
+
 /** Mirrors the signed-in user's safe profile fields. Callers decide whether a failure matters. */
 export async function publishPublicProfile(uid: string, profile: ProfileSource): Promise<void> {
   if (!profile.username) throw new Error('Profile has no username yet');
-  await setDoc(doc(db, 'public_profiles', uid), { ...publicProfileFields(uid, profile), updatedAt: serverTimestamp() }, { merge: true });
+  const fields = publicProfileFields(uid, profile);
+  // A merge keeps old keys, so clear the optional ones the profile dropped
+  // (otherwise a removed hourly rate or photo stayed public).
+  const cleared = Object.fromEntries(OPTIONAL_FIELDS.filter((k) => !(k in fields)).map((k) => [k, deleteField()]));
+  await setDoc(doc(db, 'public_profiles', uid), { ...fields, ...cleared, updatedAt: serverTimestamp() }, { merge: true });
+  forgetPublicProfile(uid);
+}
+
+/** True when the stored mirror differs from what the profile would publish now. */
+export function publicProfileIsStale(stored: unknown, fields: Record<string, unknown>): boolean {
+  if (!stored || typeof stored !== 'object') return true;
+  const d = stored as Record<string, unknown>;
+  if (Object.entries(fields).some(([k, v]) => d[k] !== v)) return true;
+  return OPTIONAL_FIELDS.some((k) => !(k in fields) && d[k] !== undefined);
+}
+
+/**
+ * Publish the mirror only when it is out of date. Reads it first so an
+ * unchanged profile costs one read, not a write, on every app start.
+ */
+export async function syncPublicProfile(uid: string, profile: ProfileSource): Promise<boolean> {
+  if (!profile.username) return false;
+  const snap = await getDoc(doc(db, 'public_profiles', uid));
+  if (!publicProfileIsStale(snap.exists() ? snap.data() : null, publicProfileFields(uid, profile))) return false;
+  await publishPublicProfile(uid, profile);
+  return true;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);

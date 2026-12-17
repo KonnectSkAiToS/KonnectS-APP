@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import { WorkerCapabilityRadar } from './WorkerCapabilityRadar';
 import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp, getDocs, orderBy, limit, addDoc } from 'firebase/firestore';
@@ -21,6 +21,10 @@ import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
 import { profilePath } from '../routes';
+import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
+import { formatMoney } from '../features/quotes/model';
+import { roleLabel } from '../features/services/model';
+import { loadExperienceYears, loadServicesOffered, loadWorkHistory, savePortfolio, type WorkHistoryEntry } from '../features/services/portfolioStore';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
@@ -32,6 +36,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [showSettings, setShowSettings] = useState(false);
   const [showConfirmOnline, setShowConfirmOnline] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [hiddenJobs, setHiddenJobs] = useState<{ uid: string; ids: Set<string> } | null>(null);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [counterofferBooking, setCounterofferBooking] = useState<ServiceBooking | null>(null);
   const [counterPrice, setCounterPrice] = useState('');
@@ -51,29 +57,13 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [submittingRidesProof, setSubmittingRidesProof] = useState(false);
 
   // Job Services Setup and Skills / Work History (State & Handlers)
-  const [jobsCanDo, setJobsCanDo] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_jobs_can_do');
-      return stored ? JSON.parse(stored) : ['Cleaner', 'Handyman'];
-    } catch {
-      return ['Cleaner', 'Handyman'];
-    }
-  });
-  const [workHistory, setWorkHistory] = useState<Array<{ title: string; employer: string; duration: string; details: string }>>(() => {
-    try {
-      const stored = localStorage.getItem('konnects_work_history');
-      return stored ? JSON.parse(stored) : [
-        { title: 'Senior Cleaner', employer: 'EcoClean Ltd', duration: '2 Years', details: 'Managed deep cleaning operations for commercial premises.' }
-      ];
-    } catch {
-      return [
-        { title: 'Senior Cleaner', employer: 'EcoClean Ltd', duration: '2 Years', details: 'Managed deep cleaning operations for commercial premises.' }
-      ];
-    }
-  });
-  const [experienceYears, setExperienceYears] = useState(() => {
-    return localStorage.getItem('konnects_experience_years') || '3';
-  });
+  // The Services portfolio is saved on this device per account, starting from the profile.
+  const portfolioUid = profile?.uid;
+  const [jobsCanDo, setJobsCanDo] = useState<string[]>(() =>
+    loadServicesOffered(portfolioUid, profile?.workerType ? [roleLabel(profile.workerType)] : []));
+  const [workHistory, setWorkHistory] = useState<WorkHistoryEntry[]>(() =>
+    loadWorkHistory(portfolioUid, (profile as { workHistory?: unknown } | null)?.workHistory));
+  const [experienceYears, setExperienceYears] = useState(() => loadExperienceYears(portfolioUid));
   const [newJobTypeInput, setNewJobTypeInput] = useState('');
   const [newHistory, setNewHistory] = useState({
     title: '',
@@ -268,7 +258,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     const q = query(
       collection(db, 'bookings'),
       where('status', '==', 'pending'),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(100)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -595,8 +586,18 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     b.description.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const boardUid = profile?.uid ?? null;
+  // WorkerView re-renders every second (the clock), so read storage only when the account changes.
+  const hiddenIds = useMemo(() => {
+    if (!boardUid) return new Set<string>();
+    return hiddenJobs && hiddenJobs.uid === boardUid ? hiddenJobs.ids : readHiddenJobs(boardUid);
+  }, [boardUid, hiddenJobs]);
+  const openJobs = boardJobs(activeBookings, boardUid, hiddenIds);
+
   const handleAccept = async (booking: ServiceBooking) => {
+    if (acceptingId) return;
     setActionError(null);
+    setAcceptingId(booking.id);
     try {
       const docRef = doc(db, 'bookings', booking.id);
       await updateDoc(docRef, {
@@ -605,23 +606,22 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         updatedAt: serverTimestamp()
       });
     } catch (error) {
-       setActionError("Failed to accept booking. Please try again.");
+       setActionError("Couldn't accept this job. Another worker may have taken it. Please try again.");
        handleFirestoreError(error, OperationType.UPDATE, `bookings/${booking.id}`);
+    } finally {
+      setAcceptingId(null);
     }
   };
 
-  const handleReject = async (booking: ServiceBooking) => {
+  // "Not for me" only hides the job from this worker. It is the customer's job:
+  // other workers can still take it, and only the customer can cancel it.
+  const handleReject = (booking: ServiceBooking) => {
+    if (!boardUid) return;
     setActionError(null);
-     try {
-      const docRef = doc(db, 'bookings', booking.id);
-      await updateDoc(docRef, {
-        status: 'cancelled', // Or cycle to next
-        updatedAt: serverTimestamp()
-      });
-    } catch (error) {
-       setActionError("Failed to decline booking.");
-       handleFirestoreError(error, OperationType.UPDATE, `bookings/${booking.id}`);
-    }
+    const ids = new Set(hiddenIds);
+    ids.add(booking.id);
+    writeHiddenJobs(boardUid, ids);
+    setHiddenJobs({ uid: boardUid, ids });
   };
 
   const handleSendCounter = async () => {
@@ -629,6 +629,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     try {
       const docRef = doc(db, 'bookings', counterofferBooking.id);
       const updates: any = {
+        // The rules only let a worker counter an open job as themselves.
+        workerId: profile?.uid,
         status: 'negotiating',
         updatedAt: serverTimestamp()
       };
@@ -1250,7 +1252,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                 value={experienceYears}
                 onChange={e => {
                   setExperienceYears(e.target.value);
-                  localStorage.setItem('konnects_experience_years', e.target.value);
+                  savePortfolio('years', portfolioUid, e.target.value);
                 }}
                 className="flex-1 accent-indigo-600"
               />
@@ -1272,7 +1274,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                     onClick={() => {
                       const updated = jobsCanDo.filter((_, i) => i !== idx);
                       setJobsCanDo(updated);
-                      localStorage.setItem('konnects_jobs_can_do', JSON.stringify(updated));
+                      savePortfolio('services', portfolioUid, updated);
                       haptics.light();
                     }}
                     className="text-indigo-400 hover:text-indigo-800 transition-colors ml-1 font-black"
@@ -1300,7 +1302,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                   if (!newJobTypeInput.trim()) return;
                   const updated = [...jobsCanDo, newJobTypeInput.trim()];
                   setJobsCanDo(updated);
-                  localStorage.setItem('konnects_jobs_can_do', JSON.stringify(updated));
+                  savePortfolio('services', portfolioUid, updated);
                   setNewJobTypeInput('');
                   haptics.success();
                 }}
@@ -1323,7 +1325,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                     onClick={() => {
                       const updated = workHistory.filter((_, i) => i !== idx);
                       setWorkHistory(updated);
-                      localStorage.setItem('konnects_work_history', JSON.stringify(updated));
+                      savePortfolio('history', portfolioUid, updated);
                       haptics.light();
                     }}
                     className="absolute top-3 right-3 text-red-500 hover:text-red-700 text-xs font-black uppercase"
@@ -1381,7 +1383,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                   }
                   const updated = [...workHistory, newHistory];
                   setWorkHistory(updated);
-                  localStorage.setItem('konnects_work_history', JSON.stringify(updated));
+                  savePortfolio('history', portfolioUid, updated);
                   setNewHistory({ title: '', employer: '', duration: '', details: '' });
                   haptics.success();
                   playTTS("Employment record added successfully.");
@@ -1508,7 +1510,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
               <span className="text-[10px] font-black bg-emerald-500 text-white px-2 py-0.5 rounded uppercase tracking-widest animate-pulse">Live</span>
             </div>
 
-            {activeBookings.length === 0 ? (
+            {openJobs.length === 0 ? (
               <div className="p-12 text-center bg-white rounded-[40px] border border-slate-100 shadow-sm">
                 <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6">
                   <Search className="text-slate-300" size={32} />
@@ -1520,7 +1522,9 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
               </div>
             ) : (
               <div className="space-y-4">
-                {activeBookings.map((booking) => (
+                {openJobs.map((booking) => {
+                  const jobPrice = boardPrice(booking);
+                  return (
                   <div 
                     key={booking.id}
                     className="bg-white rounded-[32px] border border-slate-100 shadow-sm overflow-hidden"
@@ -1532,33 +1536,46 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                         </div>
                         <div>
                           <h4 className="font-bold text-sm text-slate-900 capitalize">{booking.serviceType}</h4>
-                          <div className="flex items-center space-x-2 text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
-                            <MapPin size={10} />
-                            <span>0.4 miles away</span>
-                          </div>
+                          {booking.outcode && (
+                            <div className="flex items-center space-x-2 text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
+                              <MapPin size={10} />
+                              <span>{booking.outcode}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-lg font-black text-slate-900">£{booking.price}</p>
-                        <p className="text-[10px] font-bold text-emerald-600 uppercase">Estimated</p>
+                        {jobPrice !== null ? (
+                          <>
+                            <p className="text-lg font-black text-slate-900">{formatMoney(jobPrice)}</p>
+                            <p className="text-[10px] font-bold text-emerald-600 uppercase">Budget</p>
+                          </>
+                        ) : (
+                          <p className="text-xs font-bold text-slate-500">Price to agree</p>
+                        )}
                       </div>
                     </div>
+                    {booking.description && (
+                      <p className="px-5 pb-4 text-sm text-slate-600 line-clamp-3 whitespace-pre-line">{booking.description}</p>
+                    )}
                     <div className="px-5 pb-5 grid grid-cols-2 gap-3">
                       <button 
                         onClick={() => handleReject(booking)}
                         className="py-3.5 bg-slate-50 text-slate-600 rounded-2xl text-xs font-bold uppercase tracking-widest active:scale-95 transition-all"
                       >
-                        Decline
+                        Not for me
                       </button>
                       <button 
-                        onClick={() => handleAccept(booking)}
-                        className="py-3.5 bg-brand text-white rounded-2xl text-xs font-bold uppercase tracking-widest shadow-lg shadow-brand/20 active:scale-95 transition-all"
+                        onClick={() => void handleAccept(booking)}
+                        disabled={acceptingId !== null}
+                        className="py-3.5 bg-brand text-white rounded-2xl text-xs font-bold uppercase tracking-widest shadow-lg shadow-brand/20 active:scale-95 transition-all disabled:opacity-60"
                       >
-                        Accept Job
+                        {acceptingId === booking.id ? 'Accepting…' : 'Accept Job'}
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

@@ -47,8 +47,10 @@ export function ItemCard({ item, worker, onOpen, showWorker = true, note = null 
         <h3 className="line-clamp-2 text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">{item.title}</h3>
         <p className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
           <MapPin size={12} aria-hidden="true" className="shrink-0" />
-          <span className="truncate">{distance ? `${item.area} · ${distance}` : item.area}</span>
+          <span className="truncate">{item.area}</span>
         </p>
+        {/* Its own line: on a phone's two-column grid it was cut off after the area. */}
+        {distance && <p className="-mt-1 pl-4 text-xs text-slate-500 dark:text-slate-400">{distance}</p>}
         {note && <p className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">{note}</p>}
         {showWorker && (
           <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
