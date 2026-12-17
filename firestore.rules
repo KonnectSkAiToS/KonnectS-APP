@@ -312,6 +312,9 @@ service cloud.firestore {
       // Only the seller may update, only whitelisted fields, always re-validated.
       allow update: if (
                       isOwner(existing().sellerId) &&
+                      // A listing support has hidden, or that was deleted (by its seller or
+                      // taken down by an admin), stays that way: the seller cannot bring it back.
+                      !(existing().status in ['hidden', 'deleted']) &&
                       changed().hasOnly(['title', 'description', 'price', 'isFree', 'status', 'images', 'location', 'updatedAt', 'category', 'condition']) &&
                       isValidItem(incoming()) &&
                       incoming().createdAt == existing().createdAt

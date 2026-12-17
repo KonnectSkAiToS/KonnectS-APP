@@ -516,6 +516,19 @@ describe('items', () => {
     await assertFails(updateDoc(doc(as('seller'), 'items', 'i1'), { sellerId: 'thief' }));
     await assertFails(updateDoc(doc(as('thief'), 'items', 'i1'), { price: 1 }));
   });
+  it('stops a seller bringing back a listing support hid or an admin took down', async () => {
+    await seed((db) => setDoc(doc(db, 'items', 'hidden1'), { ...item(), status: 'hidden', previousStatus: 'available' }));
+    await seed((db) => setDoc(doc(db, 'items', 'gone1'), { ...item(), status: 'deleted', moderatedBy: 'root' }));
+    await assertFails(updateDoc(doc(as('seller'), 'items', 'hidden1'), { status: 'available', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('seller'), 'items', 'gone1'), { status: 'available', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('seller'), 'items', 'gone1'), { title: 'Bike again', updatedAt: serverTimestamp() }));
+  });
+  it('still lets a seller reserve, sell, relist and delete their own listing', async () => {
+    await seed((db) => setDoc(doc(db, 'items', 'i2'), item()));
+    for (const status of ['pending_pickup', 'sold', 'available', 'deleted']) {
+      await assertSucceeds(updateDoc(doc(as('seller'), 'items', 'i2'), { status, updatedAt: serverTimestamp() }));
+    }
+  });
 });
 
 // ================= REVIEWS =================
