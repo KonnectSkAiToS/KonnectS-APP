@@ -27,9 +27,12 @@ function parseAll(docs: { id: string; data: () => unknown }[]): Listing[] {
   return docs.map((d) => parseListing(d.id, d.data())).filter((l): l is Listing => l !== null);
 }
 
-/** Live listings, newest first. Status is filtered here to avoid needing a composite index. */
+/**
+ * Live listings, newest first. Status is filtered in the query (index: items
+ * status + createdAt desc), so sold and deleted items don't use up the limit.
+ */
 export function subscribeBrowse(onData: (items: Listing[]) => void, onError: (err: unknown) => void): Unsubscribe {
-  const q = query(collection(db, 'items'), orderBy('createdAt', 'desc'), limit(BROWSE_LIMIT));
+  const q = query(collection(db, 'items'), where('status', '==', 'available'), orderBy('createdAt', 'desc'), limit(BROWSE_LIMIT));
   return onSnapshot(q, (snap) => onData(parseAll(snap.docs).filter((l) => l.status === 'available')), onError);
 }
 
