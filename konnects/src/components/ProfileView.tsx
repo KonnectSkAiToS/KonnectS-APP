@@ -95,10 +95,25 @@ import {
 } from "recharts";
 import { jsPDF } from "jspdf";
 import { useAdminStatus } from "../features/admin";
-import { useLocation, useNavigate } from "react-router";
-import { parseProfilePath, profilePath, type ProfileSubView } from "../routes";
 
-type SubView = ProfileSubView;
+type SubView =
+  | "main"
+  | "history"
+  | "receipts"
+  | "rewards"
+  | "verification"
+  | "settings"
+  | "invite"
+  | "edit"
+  | "saved"
+  | "worker_setup"
+  | "impact"
+  | "addresses"
+  | "appearance"
+  | "swap_dashboard"
+  | "financial"
+  | "systems_dashboard"
+  | "voice_logs";
 
 const generateUniqueExportId = () => "data-export-" + Date.now();
 
@@ -114,12 +129,7 @@ export function ProfileView() {
     requireUserMode,
   } = useAuth();
   const { language, setLanguage, t } = useLanguage();
-  // Which profile screen is open lives in the URL (/profile/saved, /profile/settings/security, ...).
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  const view: SubView = parseProfilePath(pathname).view;
-  const setView = (next: SubView, options?: { replace?: boolean }) =>
-    navigate(profilePath(next), options);
+  const [view, setView] = useState<SubView>("main");
   const [history, setHistory] = useState<ServiceBooking[]>([]);
 
   // Google Drive & Backup state integration
@@ -990,17 +1000,11 @@ Your transaction is secured with ISO-27001 standard.
   const handleUpdateWorkerType = async (type: WorkerType) => {
     if (!profile?.uid) return;
     try {
-      // Only a new or unverified account moves to "in progress". The rules never let an account leave
-      // "verified" on its own, a submitted one must stay in the review queue, and a rejected one keeps its reason.
-      const status = profile.verificationStatus;
-      const keepStatus = status === "verified" || status === "pending" || status === "rejected";
       await updateDoc(doc(db, "users", profile.uid), {
         workerType: type,
         isWorker: true,
-        ...(keepStatus ? {} : {
-          verificationStatus: "in_progress",
-          verificationStep: "Upload Identity Documents",
-        }),
+        verificationStatus: "in_progress",
+        verificationStep: "Upload Identity Documents",
       });
       setView("verification");
     } catch (e) {
@@ -1049,6 +1053,7 @@ Your transaction is secured with ISO-27001 standard.
         serviceType: booking.serviceType,
         description: `${booking.description} (Repeat Booking / Re-booked)`,
         price: booking.price || 40,
+        workerId: booking.workerId || "moderator",
         status: "pending",
         autoRenew: false,
         customerName: profile.username || "Resident Member",
@@ -3017,8 +3022,8 @@ Your transaction is secured with ISO-27001 standard.
                               new Event("appearance_theme_updated"),
                             );
                             // Force subview state visual update
-                            setView("main", { replace: true });
-                            setTimeout(() => setView("appearance", { replace: true }), 50);
+                            setView("main");
+                            setTimeout(() => setView("appearance"), 50);
                           }}
                           className={`py-4 px-2 rounded-2xl text-[10px] font-black uppercase tracking-widest text-center border cursor-pointer select-none transition-all ${
                             active
