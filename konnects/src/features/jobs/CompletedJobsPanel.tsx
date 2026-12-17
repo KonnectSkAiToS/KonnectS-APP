@@ -8,7 +8,7 @@ import { formatMoney } from '../quotes/model';
 import { AddWorkSheet } from '../showcase/AddWorkSheet';
 import { formatDate } from '../showcase/helpers';
 import { isVerifiedJob, statusNote, type PortfolioItem } from '../showcase/model';
-import { friendlyError, listMyItems } from '../showcase/portfolioService';
+import { friendlyLoadError, listMyItems } from '../showcase/portfolioService';
 import { useAsyncResource } from '../showcase/useAsyncResource';
 import { useProfiles } from '../showcase/useProfiles';
 import { Avatar, EmptyState, ErrorPanel, panel, secondaryButton, Stars, VerifiedJobBadge } from '../showcase/ui';
@@ -44,7 +44,7 @@ export function CompletedJobsPanel() {
   const [adding, setAdding] = useState<Job | null>(null);
 
   if (!uid) return null;
-  if (loadError) return <ErrorPanel message={friendlyError(loadError, "We couldn't load your completed jobs. Please try again.")} onRetry={reload} />;
+  if (loadError) return <ErrorPanel message={friendlyLoadError(loadError, "We couldn't load your completed jobs. Please try again.")} onRetry={reload} />;
   if (!data) {
     return <div className="space-y-3" aria-busy="true">{[0, 1].map((i) => <div key={i} className={`${panel} h-28 animate-pulse`} />)}</div>;
   }

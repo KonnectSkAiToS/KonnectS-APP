@@ -8,7 +8,7 @@ import type { ToastApi } from '../profile/useToast';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import { formatDate, useBack } from './helpers';
 import { isVerifiedJob, statusNote, type PortfolioItem } from './model';
-import { decideOnJobItem, friendlyError, getPortfolioItem, type CustomerDecision } from './portfolioService';
+import { decideOnJobItem, friendlyError, friendlyLoadError, getPortfolioItem, type CustomerDecision } from './portfolioService';
 import { TRADE_LABELS } from './trades';
 import { useAsyncResource } from './useAsyncResource';
 import { useProfiles } from './useProfiles';
@@ -37,7 +37,7 @@ export function ItemDetailScreen({ itemId, saved, toast, onChat, onRequestQuote 
   const { data, error: loadError, reload } = useAsyncResource(itemId, () => getPortfolioItem(itemId));
   useEffect(() => { if (loadError) console.error('[showcase] item failed to load', loadError); }, [loadError]);
   const item: PortfolioItem | null | undefined = data;
-  const error = loadError ? friendlyError(loadError, "We couldn't load this work. Please try again.") : null;
+  const error = loadError ? friendlyLoadError(loadError, "We couldn't load this work. Please try again.") : null;
 
   const { profiles } = useProfiles(item ? [item.workerId] : []);
   const worker = item ? profiles.get(item.workerId) ?? null : null;

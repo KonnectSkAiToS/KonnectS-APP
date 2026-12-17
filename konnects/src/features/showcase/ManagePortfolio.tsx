@@ -8,7 +8,7 @@ import { AddWorkSheet } from './AddWorkSheet';
 import { ItemCard } from './ItemCard';
 import { MAX_LIVE_ITEMS_PER_WORKER, statusNote, type PortfolioItem } from './model';
 import { useAsyncResource } from './useAsyncResource';
-import { deletePortfolioItem, friendlyError, listMyItems } from './portfolioService';
+import { deletePortfolioItem, friendlyError, friendlyLoadError, listMyItems } from './portfolioService';
 import { CardSkeleton, EmptyState, ErrorPanel, gridClass, primaryButton, secondaryButton } from './ui';
 
 interface Props {
@@ -26,7 +26,7 @@ export function ManagePortfolio({ toast: pageToast }: Props) {
   const { data, error: loadError, reload, mutate } = useAsyncResource(uid, () => listMyItems(uid as string));
   useEffect(() => { if (loadError) console.error('[showcase] my portfolio failed', loadError); }, [loadError]);
   const items: PortfolioItem[] | null = data ?? null;
-  const error = loadError ? friendlyError(loadError, "We couldn't load your portfolio. Please try again.") : null;
+  const error = loadError ? friendlyLoadError(loadError, "We couldn't load your portfolio. Please try again.") : null;
   const [sheet, setSheet] = useState<{ editing: PortfolioItem | null } | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);

@@ -6,7 +6,7 @@ import { servicesPath, showcasePath } from '../../routes';
 import { LocationControl } from './LocationControl';
 import { ItemCard } from './ItemCard';
 import { rankItems, type PortfolioItem } from './model';
-import { friendlyError, listNearby } from './portfolioService';
+import { friendlyLoadError, listNearby } from './portfolioService';
 import { isTrade, TRADE_LABELS, TRADES, type Trade } from './trades';
 import { useAsyncResource } from './useAsyncResource';
 import { useProfiles } from './useProfiles';
@@ -29,7 +29,7 @@ export function BrowseScreen() {
   );
   useEffect(() => { if (loadError) console.error('[showcase] browse failed', loadError); }, [loadError]);
   const items: PortfolioItem[] | null = data ?? null;
-  const error = loadError ? friendlyError(loadError, "We couldn't load local work. Please try again.") : null;
+  const error = loadError ? friendlyLoadError(loadError, "We couldn't load local work. Please try again.") : null;
 
   const ranked = useMemo(() => (items ? rankItems(items, location.center, radius) : []), [items, location.center, radius]);
   const workerIds = useMemo(() => ranked.map((i) => i.workerId), [ranked]);

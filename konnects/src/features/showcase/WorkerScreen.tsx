@@ -6,7 +6,7 @@ import { showcasePath } from '../../routes';
 import { useBack } from './helpers';
 import { ItemCard } from './ItemCard';
 import type { PortfolioItem } from './model';
-import { friendlyError, listWorkerItems } from './portfolioService';
+import { friendlyLoadError, listWorkerItems } from './portfolioService';
 import { useAsyncResource } from './useAsyncResource';
 import { useProfiles } from './useProfiles';
 import type { useSavedWorkers } from './useSavedWorkers';
@@ -27,7 +27,7 @@ export function WorkerScreen({ workerId, saved, onChat, onRequestQuote }: Props)
   const { data, error: loadError, reload } = useAsyncResource(workerId, () => listWorkerItems(workerId));
   useEffect(() => { if (loadError) console.error('[showcase] worker portfolio failed', loadError); }, [loadError]);
   const items: PortfolioItem[] | null = data ?? null;
-  const error = loadError ? friendlyError(loadError, "We couldn't load this portfolio. Please try again.") : null;
+  const error = loadError ? friendlyLoadError(loadError, "We couldn't load this portfolio. Please try again.") : null;
   const { profiles, loading: profileLoading } = useProfiles([workerId]);
   const worker = profiles.get(workerId) ?? null;
   const isSelf = Boolean(user && !user.isAnonymous && user.uid === workerId);
