@@ -25,6 +25,8 @@ export interface UserProfile {
   lastName?: string;
   fullName?: string;
   dateOfBirth?: string;
+  /** Set only by support staff once all 5 driver verification items are approved. Unlocks offering rides. */
+  driverVerified?: boolean;
   gender?: string;
   avatarUrl?: string;
   /** Profile picture download URL (Firebase Storage: profile_pictures/{uid}) */

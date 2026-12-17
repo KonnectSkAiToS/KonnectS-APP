@@ -5,7 +5,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const { onDocumentCreated, onDocumentUpdated, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const logger = require('firebase-functions/logger');
-const { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix } = require('./lib');
+const { isJobReview, ratingSummary, shouldPurgeMedia, mediaPrefix, verificationFilePath } = require('./lib');
 // admin.firestore() takes an app, not a database ID. getFirestore() is how you reach a named database.
 const DATABASE_ID = 'ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3';
 const db = getFirestore(DATABASE_ID), opts = { region: 'europe-west2' };
@@ -32,6 +32,25 @@ exports.setDisabled = onCall(opts, async req => {
   await admin.auth().updateUser(req.data.uid, { disabled: !!req.data.disabled });
   if (req.data.disabled) await admin.auth().revokeRefreshTokens(req.data.uid);
   return { ok: true };
+});
+
+// ---------- ID & vehicle verification ----------
+
+// Support staff open a user's verification document. Documents are private (storage.rules lets only
+// the owner and the admin claim read them), so staff get a 5-minute signed link to exactly the file
+// the user's record names. Every open is logged with the agent's UID.
+// Files on AWS S3 are opened in the portal through the storage signer instead (admin claim only).
+// Deploy note: the functions service account needs "Service Account Token Creator" to sign URLs.
+exports.getVerificationFileUrl = onCall(opts, async req => {
+  await isSuperAdmin(req); // throws unless admin or support agent
+  const { uid, docType } = req.data || {};
+  if (typeof uid !== 'string' || typeof docType !== 'string') throw new HttpsError('invalid-argument', 'uid and docType are required.');
+  const snap = await db.doc(`users/${uid}/verification_documents/${docType}`).get();
+  const path = verificationFilePath(uid, docType, snap.exists ? snap.data() : null);
+  if (!path) throw new HttpsError('not-found', 'No Firebase Storage file for that document.');
+  const [url] = await getStorage().bucket().file(path).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + 5 * 60 * 1000 });
+  logger.info('verification document opened', { agent: req.auth.uid, uid, docType });
+  return { url };
 });
 
 // ---------- Showcase (docs/SHOWCASE_SPEC.md, phase 3) ----------

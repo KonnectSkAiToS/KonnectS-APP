@@ -1,19 +1,28 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, collection, writeBatch, serverTimestamp, onSnapshot, Query, WriteBatch } from 'firebase/firestore';
-import { getFunctions } from 'firebase/functions';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, doc, collection, writeBatch, serverTimestamp, onSnapshot, Query, WriteBatch } from 'firebase/firestore';
+import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import { useEffect, useState } from 'react';
 import fallbackConfig from '../../firebase-applet-config.json';
 
 // Env vars take precedence when set (e.g. Vercel / CI secrets); otherwise use
 // the web-app config already in the repo so the portal can start without them.
+// Local emulators (dev builds only): `VITE_USE_FIREBASE_EMULATORS=true npm run dev`, same ports as the app.
+const useEmulators = import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || fallbackConfig.apiKey,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || fallbackConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId,
+  projectId: useEmulators ? 'demo-konnects' : import.meta.env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId,
   appId: import.meta.env.VITE_FIREBASE_APP_ID || fallbackConfig.appId,
 });
-export const auth = getAuth(app), db = getFirestore(app, import.meta.env.VITE_FIRESTORE_DATABASE_ID || (fallbackConfig as any).firestoreDatabaseId), fns = getFunctions(app, 'europe-west2');
+export const auth = getAuth(app), fns = getFunctions(app, 'europe-west2');
+export const db = useEmulators ? getFirestore(app)
+  : getFirestore(app, import.meta.env.VITE_FIRESTORE_DATABASE_ID || (fallbackConfig as any).firestoreDatabaseId);
+if (useEmulators) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8085);
+  connectFunctionsEmulator(fns, '127.0.0.1', 5001);
+}
 export type Agent = { uid: string; email: string; role: 'agent' | 'admin' };
 
 /** Atomic audit: the log entry and the target writes share ONE batch. Firestore rules (getAfter)

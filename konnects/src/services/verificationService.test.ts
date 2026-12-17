@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/firebase', () => ({ db: {}, storage: {}, auth: {} }));
 
 import {
+  normaliseShareCode, formatShareCode, validateRightToWork,
   badgeFor, canChange, validateVerificationFile, verificationContentType, verificationFileName,
   verificationProgress, type VerificationDocRecord, type VerificationDocs, type VerificationDocStatus,
 } from './verificationService';
@@ -14,30 +15,34 @@ const rec = (docType: VerificationDocRecord['docType'], status: VerificationDocS
 
 describe('verificationProgress', () => {
   it('counts nothing for a new user', () => {
-    expect(verificationProgress({})).toMatchObject({ done: 0, total: 4, percent: 0, canSubmit: false, allVerified: false });
+    expect(verificationProgress({})).toMatchObject({ done: 0, total: 5, percent: 0, canSubmit: false, allVerified: false });
   });
 
   it('counts attached documents and only allows submit once all 4 are in', () => {
     const docs: VerificationDocs = { identity: rec('identity', 'uploaded'), drivingLicence: rec('drivingLicence', 'uploaded') };
-    expect(verificationProgress(docs)).toMatchObject({ done: 2, percent: 50, canSubmit: false });
+    expect(verificationProgress(docs)).toMatchObject({ done: 2, percent: 40, canSubmit: false });
     docs.vehicleLogbook = rec('vehicleLogbook', 'uploaded');
     docs.motorInsurance = rec('motorInsurance', 'uploaded');
-    expect(verificationProgress(docs)).toMatchObject({ done: 4, percent: 100, canSubmit: true });
-    expect(verificationProgress(docs).readyToSubmit).toHaveLength(4);
+    expect(verificationProgress(docs)).toMatchObject({ done: 4, percent: 80, canSubmit: false });
+    docs.rightToWork = { docType: 'rightToWork', status: 'uploaded', route: 'british_irish', dateOfBirth: '1990-01-01' };
+    expect(verificationProgress(docs)).toMatchObject({ done: 5, percent: 100, canSubmit: true });
+    expect(verificationProgress(docs).readyToSubmit).toHaveLength(5);
   });
 
   it('does not count a document that needs re-upload', () => {
     const docs: VerificationDocs = {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'needs_reupload'),
       vehicleLogbook: rec('vehicleLogbook', 'pending_review'), motorInsurance: rec('motorInsurance', 'pending_review'),
+      rightToWork: rec('rightToWork', 'pending_review'),
     };
-    expect(verificationProgress(docs)).toMatchObject({ done: 3, percent: 75, canSubmit: false });
+    expect(verificationProgress(docs)).toMatchObject({ done: 4, percent: 80, canSubmit: false });
   });
 
   it('allows resubmitting just the replaced document', () => {
     const docs: VerificationDocs = {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'uploaded'),
       vehicleLogbook: rec('vehicleLogbook', 'pending_review'), motorInsurance: rec('motorInsurance', 'verified'),
+      rightToWork: rec('rightToWork', 'verified'),
     };
     const p = verificationProgress(docs);
     expect(p.canSubmit).toBe(true);
@@ -48,6 +53,7 @@ describe('verificationProgress', () => {
     const docs: VerificationDocs = {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'verified'),
       vehicleLogbook: rec('vehicleLogbook', 'verified'), motorInsurance: rec('motorInsurance', 'verified'),
+      rightToWork: rec('rightToWork', 'verified'),
     };
     expect(verificationProgress(docs)).toMatchObject({ allVerified: true, canSubmit: false, percent: 100 });
   });
@@ -88,5 +94,24 @@ describe('file checks', () => {
     expect(verificationContentType({ type: 'image/jpg' })).toBe('image/jpeg');
     expect(verificationFileName('application/pdf', 123)).toBe('123.pdf');
     expect(verificationFileName('image/jpeg', 5)).toMatch(/^[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)$/);
+  });
+});
+
+describe('right to work', () => {
+  const today = new Date(2026, 11, 17);
+  it('normalises and formats share codes', () => {
+    expect(normaliseShareCode('w12 345-678')).toBe('W12345678');
+    expect(normaliseShareCode('W12 345')).toBeNull();
+    expect(normaliseShareCode('W12 345 67!')).toBeNull();
+    expect(formatShareCode('W12345678')).toBe('W12 345 678');
+  });
+
+  it('needs a valid code (unless British or Irish) and an adult date of birth', () => {
+    expect(validateRightToWork({ route: 'share_code', shareCode: 'W12 345 678', dateOfBirth: '1990-05-01' }, today)).toBeNull();
+    expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '1990-05-01' }, today)).toBeNull();
+    expect(validateRightToWork({ route: 'share_code', shareCode: '123', dateOfBirth: '1990-05-01' }, today)).toMatch(/9 letters/);
+    expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '' }, today)).toMatch(/date of birth/);
+    expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '2010-01-01' }, today)).toMatch(/18/);
+    expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '2008-12-17' }, today)).toBeNull();
   });
 });

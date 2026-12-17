@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, Agent } from './lib';
-import { Dashboard, Verification, Users, Tickets, Listings, AuditLog } from './views';
+import { Dashboard, Users, Tickets, Listings, AuditLog } from './views';
+import { Verification } from './verification';
 
 const TABS = ['Dashboard', 'Verification', 'Users', 'Tickets', 'Listings', 'Audit log'] as const;
 
@@ -33,14 +34,20 @@ export default function App() {
 
   const tabs = TABS.filter(t => t !== 'Audit log' || agent.role === 'admin');
   return (
-    <div className="flex min-h-screen">
-      <aside className="w-56 shrink-0 space-y-1 border-r border-slate-200 bg-white p-4">
-        <h1 className="mb-4 font-display text-2xl italic text-brand">KonnectS</h1>
-        {tabs.map(t => <button key={t} onClick={() => setTab(t)} className={`block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold ${tab === t ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{t}</button>)}
-        <div className="pt-6 text-xs text-slate-500"><p className="truncate">{agent.email}</p><p className="font-semibold">{agent.role === 'admin' ? 'Super Admin' : 'Support Agent'}</p>
+    <div className="min-h-screen md:flex">
+      {/* Phones: a top bar with scrolling tabs. md and up: the sidebar. */}
+      <aside className="sticky top-0 z-10 border-b border-slate-200 bg-white p-3 md:static md:w-56 md:shrink-0 md:space-y-1 md:border-b-0 md:border-r md:p-4">
+        <div className="mb-2 flex items-center justify-between md:mb-4 md:block">
+          <h1 className="font-display text-2xl italic text-brand">KonnectS</h1>
+          <button className="text-xs text-slate-500 underline md:hidden" onClick={() => signOut(auth)}>Sign out</button>
+        </div>
+        <nav className="-mx-1 flex gap-1 overflow-x-auto md:mx-0 md:block md:space-y-1">
+          {tabs.map(t => <button key={t} onClick={() => setTab(t)} className={`shrink-0 rounded-xl px-3 py-2 text-left text-sm font-semibold md:block md:w-full ${tab === t ? 'bg-brand text-white' : 'text-slate-600 hover:bg-slate-100'}`}>{t}</button>)}
+        </nav>
+        <div className="hidden pt-6 text-xs text-slate-500 md:block"><p className="truncate">{agent.email}</p><p className="font-semibold">{agent.role === 'admin' ? 'Super Admin' : 'Support Agent'}</p>
           <button className="mt-2 underline" onClick={() => signOut(auth)}>Sign out</button></div>
       </aside>
-      <main className="flex-1 p-6">
+      <main className="min-w-0 flex-1 p-4 md:p-6">
         <h2 className="mb-4 text-xl font-bold">{tab}</h2>
         {tab === 'Dashboard' && <Dashboard agent={agent} />}
         {tab === 'Verification' && <Verification agent={agent} />}

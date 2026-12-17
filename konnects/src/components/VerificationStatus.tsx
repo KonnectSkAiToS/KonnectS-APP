@@ -8,7 +8,8 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   VERIFICATION_REQUIREMENTS, attachDocument, badgeFor, canChange, fileStore, removeDocument,
   submitForVerification, verificationErrorMessage, verificationProgress, watchVerificationDocs,
-  type BadgeKind, type VerificationDocs, type VerificationDocType,
+  isFileRecord, saveRightToWork, formatShareCode,
+  type BadgeKind, type VerificationDocRecord, type VerificationDocs, type VerificationDocType, type VerificationFileDocType,
 } from '../services/verificationService';
 
 const BADGE_STYLE: Record<BadgeKind, string> = {
@@ -40,10 +41,10 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
   const [submitted, setSubmitted] = useState(false);
 
   // Camera
-  const [cameraFor, setCameraFor] = useState<VerificationDocType | null>(null);
+  const [cameraFor, setCameraFor] = useState<VerificationFileDocType | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const captureInputs = useRef<Partial<Record<VerificationDocType, HTMLInputElement | null>>>({});
+  const captureInputs = useRef<Partial<Record<VerificationFileDocType, HTMLInputElement | null>>>({});
 
   useEffect(() => {
     if (!uid) return;
@@ -63,7 +64,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
   const progress = verificationProgress(docs);
   const alreadyVerified = profile?.verificationStatus === 'verified';
 
-  const attach = async (docType: VerificationDocType, file: Blob, source: 'upload' | 'camera', fileName?: string) => {
+  const attach = async (docType: VerificationFileDocType, file: Blob, source: 'upload' | 'camera', fileName?: string) => {
     if (!uid) return;
     setCardError((e) => ({ ...e, [docType]: undefined }));
     setSubmitError(null);
@@ -98,7 +99,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
 
   const view = async (docType: VerificationDocType) => {
     const rec = docs[docType];
-    if (!rec) return;
+    if (!rec || !isFileRecord(rec)) return;
     // Open the tab first so pop-up blockers allow it, then point it at the short-lived link.
     const win = window.open('', '_blank');
     if (win) win.opener = null;
@@ -111,7 +112,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
     }
   };
 
-  const openCamera = async (docType: VerificationDocType) => {
+  const openCamera = async (docType: VerificationFileDocType) => {
     haptics.light();
     if (!navigator.mediaDevices?.getUserMedia) {
       captureInputs.current[docType]?.click();
@@ -176,7 +177,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
         <div>
           <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">ID &amp; Vehicle Verification</h2>
           <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Add 4 documents, then submit them for review. Only you and the KonnectS review team can see them.
+            Add 4 documents and your right to work, then submit them for review. Only you and the KonnectS review team can see them.
           </p>
         </div>
         {onBack && (
@@ -210,7 +211,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
           />
         </div>
         <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Offering rides or deliveries needs all 4 documents. Personal ID is checked by our team or an approved
+          Driving for KonnectS needs all {progress.total} items, approved by our team. Personal ID is checked by our team or an approved
           UK identity verification provider, not by HMRC.
         </p>
       </div>
@@ -311,13 +312,27 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                 </p>
               )}
 
+              {req.kind === 'shareCode' && (
+                <RightToWork
+                  rec={rec}
+                  editable={editable}
+                  onSave={async (input) => {
+                    if (!uid) return;
+                    setCardError((e) => ({ ...e, [req.id]: undefined }));
+                    try { await saveRightToWork(uid, input, rec); haptics.success(); }
+                    catch (err) { setCardError((e) => ({ ...e, [req.id]: verificationErrorMessage(err) })); }
+                  }}
+                  onRemove={() => remove(req.id)}
+                />
+              )}
+
               {/* Attached file */}
-              {rec && (
+              {rec && isFileRecord(rec) && (
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
                   <div className="flex min-w-0 items-center gap-2">
                     <FileText size={16} className="shrink-0 text-indigo-600 dark:text-indigo-400" />
                     <span className="truncate">{rec.fileName}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{formatSize(rec.size)}</span>
+                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{formatSize(rec.size ?? 0)}</span>
                   </div>
                   <div className="flex shrink-0 items-center gap-0.5">
                     <IconButton label={`View ${req.title}`} onClick={() => view(req.id)}><Eye size={15} /></IconButton>
@@ -348,7 +363,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
               )}
 
               {/* Actions: shown while the document can still change */}
-              {editable && !isBusy && (
+              {editable && !isBusy && req.kind === 'file' && (
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <label
                     htmlFor={fileInputId}
@@ -364,13 +379,13 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         e.target.value = '';
-                        if (f) void attach(req.id, f, 'upload');
+                        if (f) void attach(req.id as VerificationFileDocType, f, 'upload');
                       }}
                     />
                   </label>
                   <button
                     type="button"
-                    onClick={() => openCamera(req.id)}
+                    onClick={() => openCamera(req.id as VerificationFileDocType)}
                     className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/40 px-2 py-2 text-[11px] font-black uppercase tracking-wider text-indigo-600 transition-colors hover:bg-indigo-50 dark:border-indigo-900/60 dark:bg-indigo-950/20 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
                   >
                     <Camera size={14} />
@@ -378,7 +393,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                   </button>
                   {/* Fallback when the in-page camera can't start: the phone's own camera */}
                   <input
-                    ref={(el) => { captureInputs.current[req.id] = el; }}
+                    ref={(el) => { captureInputs.current[req.id as VerificationFileDocType] = el; }}
                     type="file"
                     accept="image/*"
                     capture="environment"
@@ -388,7 +403,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       e.target.value = '';
-                      if (f) void attach(req.id, f, 'camera');
+                      if (f) void attach(req.id as VerificationFileDocType, f, 'camera');
                     }}
                   />
                 </div>
@@ -418,6 +433,92 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
         )}
       </div>
     </div>
+  );
+}
+
+type RightToWorkInput = { route: 'share_code' | 'british_irish'; shareCode?: string; dateOfBirth: string };
+
+/** The right to work item: a GOV.UK share code with date of birth, or "I'm a British or Irish citizen". */
+function RightToWork({ rec, editable, onSave, onRemove }: {
+  rec?: VerificationDocRecord; editable: boolean; onSave: (input: RightToWorkInput) => Promise<void>; onRemove: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [route, setRoute] = useState<'share_code' | 'british_irish'>(rec?.route ?? 'share_code');
+  const [code, setCode] = useState(rec?.shareCode ? formatShareCode(rec.shareCode) : '');
+  const [dob, setDob] = useState(rec?.dateOfBirth ?? '');
+  const [saving, setSaving] = useState(false);
+  const showForm = editable && (!rec || editing);
+
+  if (!showForm) {
+    if (!rec) return null;
+    return (
+      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+        <div className="min-w-0">
+          <p className="truncate">
+            {rec.route === 'british_irish' ? 'British or Irish citizen' : <>Share code <span className="font-mono">{formatShareCode(rec.shareCode || '')}</span></>}
+          </p>
+          <p className="text-[10px] font-medium text-slate-400">Date of birth {rec.dateOfBirth}</p>
+        </div>
+        {editable && (
+          <div className="flex shrink-0 gap-0.5">
+            <button type="button" onClick={() => setEditing(true)} className="cursor-pointer rounded-lg border-none bg-transparent px-2 py-1.5 text-[11px] font-bold text-indigo-600 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-slate-800">Change</button>
+            <IconButton label="Remove right to work" onClick={onRemove} danger><Trash2 size={15} /></IconButton>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const field = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+  return (
+    <form
+      className="mt-3 space-y-2.5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        await onSave({ route, shareCode: route === 'share_code' ? code : undefined, dateOfBirth: dob });
+        setSaving(false);
+        setEditing(false);
+      }}
+    >
+      <div role="radiogroup" aria-label="How you prove your right to work" className="grid grid-cols-2 gap-2">
+        {([['share_code', 'I have a share code'], ['british_irish', 'British or Irish citizen']] as const).map(([value, label]) => (
+          <button
+            key={value} type="button" role="radio" aria-checked={route === value} onClick={() => setRoute(value)}
+            className={`min-h-11 cursor-pointer rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+              route === value
+                ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-200'
+                : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {route === 'share_code' && (
+        <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+          Share code
+          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="W12 345 678" maxLength={11}
+            autoCapitalize="characters" autoComplete="off" spellCheck={false} className={`${field} mt-1 font-mono tracking-widest`} />
+        </label>
+      )}
+      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+        Date of birth
+        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className={`${field} mt-1`} />
+      </label>
+      <div className="flex gap-2">
+        <button type="submit" disabled={saving}
+          className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-none bg-indigo-600 px-3 text-[11px] font-black uppercase tracking-wider text-white hover:bg-indigo-500 disabled:opacity-50">
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save
+        </button>
+        {rec && (
+          <button type="button" onClick={() => setEditing(false)}
+            className="min-h-11 cursor-pointer rounded-xl border-none bg-slate-100 px-3 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
   );
 }
 

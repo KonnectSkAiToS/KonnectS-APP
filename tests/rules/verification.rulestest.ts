@@ -7,7 +7,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch,
+  collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
 
@@ -190,5 +190,99 @@ describe('verifications/ storage', () => {
     await assertFails(uploadBytes(file('vic', 'passport', '4.jpg'), jpg, { contentType: 'image/jpeg' }));
     await assertFails(uploadBytes(file('vic', 'identity', '5.html'), jpg, { contentType: 'text/html' }));
     await assertFails(uploadBytes(file('vic', 'identity', '1.jpg'), jpg, { contentType: 'image/jpeg' })); // no overwrite
+  });
+});
+
+describe('right to work', () => {
+  const rtw = (extra: Record<string, unknown> = {}) => ({
+    docType: 'rightToWork', status: 'uploaded', route: 'share_code', shareCode: 'W12345678', dateOfBirth: '1990-05-01',
+    uploadedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+
+  it('accepts a share code or a British/Irish citizen answer', async () => {
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), rtw()));
+    const { shareCode: _drop, ...citizen } = rtw({ route: 'british_irish' }); void _drop;
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), citizen));
+  });
+
+  it('rejects bad codes, files, extra fields and other users', async () => {
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), rtw({ shareCode: 'w12 345' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), rtw({ route: 'british_irish' }))); // code not allowed
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), rtw({ dateOfBirth: '1 May 1990' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), rtw({ status: 'verified' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'rightToWork'), { ...record('vic', 'rightToWork'), path: 'verifications/vic/rightToWork/1.jpg' }));
+    await assertFails(setDoc(vdoc(as('mallory'), 'vic', 'rightToWork'), rtw()));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), rtw({ docType: 'identity' })));
+  });
+});
+
+describe('review queue and driver approval', () => {
+  it('lets only support list submitted documents across users', async () => {
+    await seedAgent('nataraj');
+    await seedDoc('pending_review');
+    const q = (db: any) => query(collectionGroup(db, 'verification_documents'), where('status', '==', 'pending_review'));
+    await assertSucceeds(getDocs(q(as('nataraj'))));
+    await assertFails(getDocs(q(as('vic'))));
+  });
+
+  it('lets support set driverVerified with an audited decision, never the user', async () => {
+    await seedAgent('nataraj');
+    await assertFails(updateDoc(doc(as('vic'), 'users', 'vic'), { driverVerified: true }));
+    await assertFails(setDoc(doc(as('newbie'), 'users', 'newbie'), {
+      uid: 'newbie', email: 'newbie@example.com', username: 'newbie', createdAt: serverTimestamp(), driverVerified: true,
+    }));
+    const db = as('nataraj');
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'support_audit_logs', 'log9'), {
+      agentId: 'nataraj', targetUserId: 'vic', actionTaken: 'document_verified_rightToWork', reason: 'ok', timestamp: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', 'vic'), {
+      verificationStatus: 'verified', driverVerified: true, verificationNote: 'All documents verified',
+      verifiedBy: 'nataraj', verifiedAt: serverTimestamp(), lastSupportAuditId: 'log9', updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(batch.commit());
+  });
+});
+
+describe('ride_requests: only verified drivers in worker mode see and accept requests', () => {
+  const seedRide = () => seed((db) => setDoc(doc(db, 'ride_requests', 'r1'), {
+    riderId: 'rita', riderName: 'Rita', pickup: 'A', destination: 'B', vehicleClass: 'standard',
+    fareEstimatePence: 1200, status: 'searching', createdAt: Timestamp.now(),
+  }));
+  const accept = (uid: string) => updateDoc(doc(as(uid), 'ride_requests', 'r1'), {
+    driverId: uid, driverName: uid, status: 'accepted', updatedAt: serverTimestamp(),
+  });
+  const searching = (uid: string) => getDocs(query(collection(as(uid), 'ride_requests'), where('status', '==', 'searching')));
+
+  beforeEach(async () => {
+    await seedUser('rita', { isWorker: false });
+    await seedUser('dev', { isWorkerMode: true, driverVerified: true });     // verified driver, worker mode
+    await seedUser('una', { isWorkerMode: true });                          // worker mode, not verified
+    await seedUser('uma', { isWorkerMode: false, driverVerified: true });   // verified, but in user mode
+    await seedRide();
+  });
+
+  it('lets a verified driver in worker mode see and accept a request', async () => {
+    await assertSucceeds(searching('dev'));
+    await assertSucceeds(accept('dev'));
+  });
+
+  it('blocks unverified workers and verified drivers in user mode', async () => {
+    await assertFails(searching('una'));
+    await assertFails(accept('una'));
+    await assertFails(searching('uma'));
+    await assertFails(accept('uma'));
+  });
+
+  it('still lets a user-mode rider book and see their own ride', async () => {
+    await assertSucceeds(getDoc(doc(as('rita'), 'ride_requests', 'r1')));
+    await assertSucceeds(setDoc(doc(as('rita'), 'ride_requests', 'r2'), {
+      riderId: 'rita', pickup: 'A', destination: 'B', vehicleClass: 'standard', fareEstimatePence: 900,
+      status: 'searching', createdAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(as('dev'), 'ride_requests', 'r3'), {
+      riderId: 'dev', pickup: 'A', destination: 'B', vehicleClass: 'standard', fareEstimatePence: 900,
+      status: 'searching', createdAt: serverTimestamp(),
+    }));
   });
 });

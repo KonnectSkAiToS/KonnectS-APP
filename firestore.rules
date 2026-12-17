@@ -1039,11 +1039,25 @@ service cloud.firestore {
           d.source in ['upload', 'camera'] &&
           d.uploadedAt == request.time && d.updatedAt == request.time;
       }
+      // Right to work: no file. A GOV.UK share code (9 letters/digits) + date of birth, or British/Irish citizen.
+      function rightToWorkShapeOk() {
+        let d = incoming();
+        return docType == 'rightToWork' &&
+          d.keys().hasOnly(['docType', 'status', 'route', 'shareCode', 'dateOfBirth', 'uploadedAt', 'updatedAt']) &&
+          d.docType == docType &&
+          d.status == 'uploaded' &&
+          d.route in ['share_code', 'british_irish'] &&
+          (d.route == 'british_irish' ? !('shareCode' in d)
+                                      : (d.shareCode is string && d.shareCode.matches('[A-Z0-9]{9}'))) &&
+          d.dateOfBirth is string && d.dateOfBirth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          d.uploadedAt == request.time && d.updatedAt == request.time;
+      }
+      function newRecordOk() { return verificationDocShapeOk() || rightToWorkShapeOk(); }
       allow get, list: if isOwner(userId) || isAdmin();
-      allow create: if isRealUser() && isOwner(userId) && verificationDocShapeOk();
+      allow create: if isRealUser() && isOwner(userId) && newRecordOk();
       allow update: if isRealUser() && isOwner(userId) && (
         // Replace the file (full overwrite) before review, or after a reviewer asked for a new one
-        (existing().status in ['uploaded', 'needs_reupload'] && verificationDocShapeOk()) ||
+        (existing().status in ['uploaded', 'needs_reupload'] && newRecordOk()) ||
         // Submit for review
         (existing().status == 'uploaded' &&
           changed().hasOnly(['status', 'submittedAt', 'updatedAt']) &&
@@ -1083,11 +1097,18 @@ service cloud.firestore {
     match /users/{userId} {
       allow get, list: if isSupport();        // NOTE: exposes full profiles (email, phone, documents) to staff
       allow update: if isSupport() && audited(incoming().get('lastSupportAuditId', null)) && (
-        (changed().hasOnly(['verificationStatus', 'verificationNote', 'verifiedBy', 'verifiedAt', 'lastSupportAuditId', 'updatedAt']) &&
-          incoming().verificationStatus in ['verified', 'rejected', 'pending']) ||
+        (changed().hasOnly(['verificationStatus', 'verificationNote', 'verifiedBy', 'verifiedAt', 'driverVerified', 'lastSupportAuditId', 'updatedAt']) &&
+          incoming().verificationStatus in ['verified', 'rejected', 'pending'] &&
+          // driverVerified (unlocks offering rides) is only ever set by staff, together with a verification decision
+          (!('driverVerified' in incoming()) || incoming().driverVerified is bool)) ||
         changed().hasOnly(['fullName', 'username', 'firstName', 'lastName', 'workerType', 'bio', 'lastSupportAuditId', 'updatedAt']) ||
         (isAdmin() && changed().hasOnly(['moderationStatus', 'lastSupportAuditId', 'updatedAt']) &&
           incoming().moderationStatus in ['active', 'temp_blocked', 'perm_blocked']));
+    }
+
+    // The review queue: every submitted document across users (collection group query on status).
+    match /{path=**}/verification_documents/{docType} {
+      allow list: if isSupport();
     }
 
     // Reviewing verification documents: read them, and mark a submitted one verified or needing a new upload.
@@ -1127,6 +1148,13 @@ service cloud.firestore {
     // ---------- Ride requests (real dispatch) ----------
     // Rider creates a searching request; a worker-mode driver claims it and
     // progresses it. Nobody can fake another rider/driver or delete history.
+    // Offering rides: worker mode AND approved by staff (users.driverVerified, set only from the support portal
+    // once the driver's ID, licence, V5C, insurance and right to work are verified).
+    function isVerifiedDriver() {
+      return inWorkerMode() &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('driverVerified', false) == true;
+    }
+
     match /ride_requests/{rideId} {
       function isValidRideCreate(data) {
         return data.keys().hasOnly(['riderId', 'riderName', 'pickup', 'destination',
@@ -1145,7 +1173,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         resource.data.riderId == request.auth.uid ||
         resource.data.get('driverId', '') == request.auth.uid ||
-        (resource.data.status == 'searching' && (isWorkerUser() || inWorkerMode()))
+        (resource.data.status == 'searching' && isVerifiedDriver())
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
@@ -1154,8 +1182,8 @@ service cloud.firestore {
          existing().status in ['searching', 'accepted'] &&
          changed().hasOnly(['status', 'updatedAt']) &&
          incoming().status == 'cancelled') ||
-        // Driver claims an unassigned searching ride (not their own request).
-        ((isWorkerUser() || inWorkerMode()) &&
+        // A verified driver in worker mode claims an unassigned searching ride (not their own request).
+        (isVerifiedDriver() &&
          existing().status == 'searching' &&
          !('driverId' in existing()) &&
          existing().riderId != request.auth.uid &&

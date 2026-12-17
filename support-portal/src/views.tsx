@@ -18,30 +18,13 @@ export function Dashboard({ agent }: P) {
   const resolve = (a: any) => { const reason = ask('Resolution note'); if (reason) run(audited(agent, { targetUserId: a.userId, actionTaken: 'sos_resolved', reason },
     (b, id) => b.update(doc(db, 'sos_alerts', a.id), { status: 'resolved', resolvedBy: agent.uid, resolvedAt: serverTimestamp(), lastSupportAuditId: id }))); };
   return <div className="space-y-4">
-    <div className="grid grid-cols-3 gap-4">{([['Active SOS', sos.length], ['Open tickets', open.length], ['Pending verifications', ver.length]] as const).map(([l, n]) =>
+    <div className="grid gap-4 sm:grid-cols-3">{([['Active SOS', sos.length], ['Open tickets', open.length], ['Pending verifications', ver.length]] as const).map(([l, n]) =>
       <div key={l} className={card}><p className="text-sm text-slate-500">{l}</p><p className="text-3xl font-bold">{n}</p></div>)}</div>
     {sos.map(a => <div key={a.id} className={`${card} flex items-center justify-between border-rose-300 bg-rose-50`}>
       <div><p className="font-bold text-rose-700">🚨 SOS — {a.userName ?? a.userId}</p><p className="text-sm">{a.address} · contact {a.contactName} {a.contactPhone}</p>
         <p className="text-xs text-slate-500">{fmt(a.triggeredAt) || a.triggeredAt}</p></div>
       <button className={`${btn} bg-rose-600`} onClick={() => resolve(a)}>Resolve</button></div>)}
   </div>;
-}
-
-export function Verification({ agent }: P) {
-  const rows = useLive('ver', PENDING);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const decide = (u: any, status: 'verified' | 'rejected') => { const note = notes[u.id]?.trim();
-    if (!note) return alert('Feedback note is required.');
-    run(audited(agent, { targetUserId: u.id, actionTaken: `verification_${status}`, reason: note }, (b, id) => b.update(doc(db, 'users', u.id),
-      { verificationStatus: status, verificationNote: note, verifiedBy: agent.uid, verifiedAt: serverTimestamp(), updatedAt: serverTimestamp(), lastSupportAuditId: id }))); };
-  return <div className="space-y-3">{!rows.length && <p className="text-slate-500">Queue is empty 🎉</p>}
-    {rows.map(u => <div key={u.id} className={card}>
-      <p className="font-semibold">{u.fullName || u.username} <span className="text-xs text-slate-500">{u.workerType} · {u.email}</span></p>
-      <div className="my-2 flex flex-wrap gap-2 text-sm">{[...(u.documents ?? []), u.verificationPhoto].filter(Boolean).map((d: string, i: number) =>
-        /^https:/.test(d) ? <a key={i} className="text-brand underline" href={d} target="_blank" rel="noreferrer noopener">Document {i + 1}</a> : <span key={i}>{d}</span>)}</div>
-      <textarea placeholder="Feedback note (required)" value={notes[u.id] ?? ''} onChange={e => setNotes({ ...notes, [u.id]: e.target.value })} />
-      <div className="mt-2 flex gap-2"><button className={`${btn} bg-emerald-600`} onClick={() => decide(u, 'verified')}>Approve</button>
-        <button className={`${btn} bg-rose-600`} onClick={() => decide(u, 'rejected')}>Reject</button></div></div>)}</div>;
 }
 
 const EDIT = ['fullName', 'username', 'firstName', 'lastName', 'workerType'] as const;
