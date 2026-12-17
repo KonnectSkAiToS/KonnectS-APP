@@ -317,10 +317,10 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                   rec={rec}
                   editable={editable}
                   onSave={async (input) => {
-                    if (!uid) return;
+                    if (!uid) return false;
                     setCardError((e) => ({ ...e, [req.id]: undefined }));
-                    try { await saveRightToWork(uid, input, rec); haptics.success(); }
-                    catch (err) { setCardError((e) => ({ ...e, [req.id]: verificationErrorMessage(err) })); }
+                    try { await saveRightToWork(uid, input, rec); haptics.success(); return true; }
+                    catch (err) { setCardError((e) => ({ ...e, [req.id]: verificationErrorMessage(err) })); return false; }
                   }}
                   onRemove={() => remove(req.id)}
                 />
@@ -440,7 +440,7 @@ type RightToWorkInput = { route: 'share_code' | 'british_irish'; shareCode?: str
 
 /** The right to work item: a GOV.UK share code with date of birth, or "I'm a British or Irish citizen". */
 function RightToWork({ rec, editable, onSave, onRemove }: {
-  rec?: VerificationDocRecord; editable: boolean; onSave: (input: RightToWorkInput) => Promise<void>; onRemove: () => void;
+  rec?: VerificationDocRecord; editable: boolean; onSave: (input: RightToWorkInput) => Promise<boolean>; onRemove: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [route, setRoute] = useState<'share_code' | 'british_irish'>(rec?.route ?? 'share_code');
@@ -448,6 +448,14 @@ function RightToWork({ rec, editable, onSave, onRemove }: {
   const [dob, setDob] = useState(rec?.dateOfBirth ?? '');
   const [saving, setSaving] = useState(false);
   const showForm = editable && (!rec || editing);
+
+  // The saved answer arrives after the first render, so fill the form from it each time "Change" opens it.
+  const startEditing = () => {
+    setRoute(rec?.route ?? 'share_code');
+    setCode(rec?.shareCode ? formatShareCode(rec.shareCode) : '');
+    setDob(rec?.dateOfBirth ?? '');
+    setEditing(true);
+  };
 
   if (!showForm) {
     if (!rec) return null;
@@ -461,7 +469,7 @@ function RightToWork({ rec, editable, onSave, onRemove }: {
         </div>
         {editable && (
           <div className="flex shrink-0 gap-0.5">
-            <button type="button" onClick={() => setEditing(true)} className="cursor-pointer rounded-lg border-none bg-transparent px-2 py-1.5 text-[11px] font-bold text-indigo-600 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-slate-800">Change</button>
+            <button type="button" onClick={startEditing} className="cursor-pointer rounded-lg border-none bg-transparent px-2 py-1.5 text-[11px] font-bold text-indigo-600 hover:bg-slate-100 dark:text-indigo-300 dark:hover:bg-slate-800">Change</button>
             <IconButton label="Remove right to work" onClick={onRemove} danger><Trash2 size={15} /></IconButton>
           </div>
         )}
@@ -476,9 +484,10 @@ function RightToWork({ rec, editable, onSave, onRemove }: {
       onSubmit={async (e) => {
         e.preventDefault();
         setSaving(true);
-        await onSave({ route, shareCode: route === 'share_code' ? code : undefined, dateOfBirth: dob });
+        const saved = await onSave({ route, shareCode: route === 'share_code' ? code : undefined, dateOfBirth: dob });
         setSaving(false);
-        setEditing(false);
+        // Keep the form and what was typed if it wasn't saved; the error shows under the card.
+        if (saved) setEditing(false);
       }}
     >
       <div role="radiogroup" aria-label="How you prove your right to work" className="grid grid-cols-2 gap-2">
