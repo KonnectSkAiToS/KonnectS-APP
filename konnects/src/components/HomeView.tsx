@@ -452,7 +452,7 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
       </div>
 
       {/* Quick actions (includes the SOS flow) */}
-      <div className="fixed bottom-24 right-6 z-40">
+      <div className="fixed bottom-[128px] right-4 lg:bottom-24 lg:right-6 z-40">
         <AnimatePresence>
           {quickActionsOpen && (
             <>

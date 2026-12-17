@@ -128,6 +128,25 @@ describe('finishing a job', () => {
     await assertFails(addDoc(collection(as('cora'), 'bookings'), { ...base, status: 'pending', completedAt: serverTimestamp() }));
   });
 
+  it('lets the customer rebook a job as a new open booking (Profile > Rebook)', async () => {
+    await assertSucceeds(addDoc(collection(as('cora'), 'bookings'), {
+      customerId: 'cora', serviceType: 'Plumbing', description: 'New kitchen tap (Repeat Booking / Re-booked)',
+      price: 40, status: 'pending', autoRenew: false, customerName: 'cora',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('lets the customer switch auto-renew on a finished job, and nothing else with it', async () => {
+    await seedBooking('b1', 'completed');
+    await seedBooking('b2', 'work_done');
+    await assertSucceeds(updateDoc(booking(as('cora'), 'b1'), { autoRenew: true, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(booking(as('cora'), 'b2'), { autoRenew: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(booking(as('cora'), 'b1'), { autoRenew: 'yes', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(booking(as('cora'), 'b1'), { autoRenew: false, suggestedPrice: 1, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(booking(as('wanda'), 'b1'), { autoRenew: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(booking(as('dan'), 'b1'), { autoRenew: true, updatedAt: serverTimestamp() }));
+  });
+
   it('stops a worker taking their own job (which would let them confirm and review themselves)', async () => {
     await seed((db) => setDoc(doc(db, 'bookings', 'own'), {
       customerId: 'wanda', serviceType: 'Plumbing', status: 'pending', createdAt: Timestamp.now(),
