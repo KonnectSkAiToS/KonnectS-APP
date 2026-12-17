@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ArrowLeftRight } from 'lucide-react';
+import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ArrowLeftRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
@@ -256,7 +256,17 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                {isWorkerMode ? <Briefcase size={15} aria-hidden="true" /> : <User size={15} aria-hidden="true" />}
+                {/* Phones: a toggle-switch symbol. sm and up: person / briefcase icon. */}
+                {isWorkerMode ? (
+                  <ToggleRight size={18} aria-hidden="true" className="sm:hidden" />
+                ) : (
+                  <ToggleLeft size={18} aria-hidden="true" className="sm:hidden" />
+                )}
+                {isWorkerMode ? (
+                  <Briefcase size={15} aria-hidden="true" className="hidden sm:block" />
+                ) : (
+                  <User size={15} aria-hidden="true" className="hidden sm:block" />
+                )}
                 <span>{isWorkerMode ? 'Worker' : 'User'}</span>
                 <ArrowLeftRight
                   size={13}
