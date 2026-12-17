@@ -1172,9 +1172,9 @@ service cloud.firestore {
                (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100));
       }
       allow read: if isSignedIn() && (
-        resource.data.riderId == request.auth.uid ||
+        resource.data.get('riderId', '') == request.auth.uid ||
         resource.data.get('driverId', '') == request.auth.uid ||
-        (resource.data.status == 'searching' && isVerifiedDriver())
+        (resource.data.get('status', '') == 'searching' && isVerifiedDriver())
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
