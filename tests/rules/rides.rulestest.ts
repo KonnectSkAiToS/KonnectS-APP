@@ -63,6 +63,7 @@ beforeEach(async () => {
   await seedUser('dave', { isWorker: true, isWorkerMode: true, driverVerified: true }); // approved driver
   await seedUser('will', { isWorker: true, isWorkerMode: true, driverVerified: true }); // another approved driver
   await seedUser('wes', { isWorker: true, isWorkerMode: false }); // a worker in customer mode
+  await seedUser('vic', { isWorker: true, isWorkerMode: true }); // worker mode, driver not yet approved
 });
 
 describe('requesting a ride', () => {
@@ -119,7 +120,8 @@ describe('reading rides', () => {
       limit(30),
     );
     await assertSucceeds(getDocs(open(as('dave'))));
-    await assertSucceeds(getDocs(open(as('wes')))); // a worker, even in customer mode
+    await assertFails(getDocs(open(as('wes')))); // customer mode never sees the driver queue
+    await assertFails(getDocs(open(as('vic')))); // worker mode, but not an approved driver yet
     await assertFails(getDocs(open(as('nina'))));
     await assertFails(getDocs(open(asGuest())));
 
