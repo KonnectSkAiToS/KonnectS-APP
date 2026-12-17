@@ -131,15 +131,15 @@ export function CommunityPulse() {
     <div className="bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[36px] p-6 space-y-6 shadow-xs text-left">
       <div className="flex justify-between items-start">
         <div>
-          <h3 className="font-extrabold text-lg tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <span className="p-1 px-1.5 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg text-xs font-black">Pulse</span>
+          <h3 className="font-semibold text-lg tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+            <span className="p-1 px-1.5 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg text-xs font-semibold">Pulse</span>
             Community Pulse Feed
           </h3>
-          <p className="text-[9px] text-slate-400 font-extrabold uppercase tracking-widest mt-0.5">Neighbourhood Projects & Action items</p>
+          <p className="text-xs text-slate-400 font-semibold mt-0.5">Neighbourhood Projects & Action items</p>
         </div>
         <button
           onClick={() => setShowAddForm(!showAddForm)}
-          className="flex items-center space-x-1 p-2 bg-indigo-50 border-none hover:bg-indigo-100 text-indigo-600 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer"
+          className="flex items-center space-x-1 p-2 bg-indigo-50 border-none hover:bg-indigo-100 text-indigo-600 rounded-xl text-xs font-semibold cursor-pointer"
         >
           {showAddForm ? <X size={12} /> : <Plus size={12} />}
           <span>{showAddForm ? 'Close' : 'Post Update'}</span>
@@ -157,7 +157,7 @@ export function CommunityPulse() {
           >
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[8.5px] font-black uppercase text-slate-400 mb-1">Pulse Title</label>
+                <label className="block text-xs font-semibold text-slate-400 mb-1">Pulse Title</label>
                 <input
                   type="text"
                   placeholder="e.g., Solar collective panel assembly"
@@ -168,7 +168,7 @@ export function CommunityPulse() {
                 />
               </div>
               <div>
-                <label className="block text-[8.5px] font-black uppercase text-slate-400 mb-1">Pulse Category</label>
+                <label className="block text-xs font-semibold text-slate-400 mb-1">Pulse Category</label>
                 <select
                   value={newCategory}
                   onChange={(e: any) => setNewCategory(e.target.value)}
@@ -182,7 +182,7 @@ export function CommunityPulse() {
             </div>
 
             <div>
-              <label className="block text-[8.5px] font-black uppercase text-slate-400 mb-1">Initiative Description</label>
+              <label className="block text-xs font-semibold text-slate-400 mb-1">Initiative Description</label>
               <textarea
                 rows={2}
                 placeholder="What is going on? Write some specific call to action details."
@@ -195,7 +195,7 @@ export function CommunityPulse() {
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[8.5px] font-black uppercase text-slate-400 mb-1">Vibe/Coordinates</label>
+                <label className="block text-xs font-semibold text-slate-400 mb-1">Vibe/Coordinates</label>
                 <input
                   type="text"
                   placeholder="e.g. Shoreditch Library"
@@ -205,7 +205,7 @@ export function CommunityPulse() {
                 />
               </div>
               <div>
-                <label className="block text-[8.5px] font-black uppercase text-slate-400 mb-1">Time schedule or Replies</label>
+                <label className="block text-xs font-semibold text-slate-400 mb-1">Time schedule or Replies</label>
                 <input
                   type="text"
                   placeholder="e.g., Sunday 2pm"
@@ -219,7 +219,7 @@ export function CommunityPulse() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer border-none"
+              className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition-all cursor-pointer border-none"
             >
               {isSubmitting ? 'Posting...' : '🚀 Publish Community Pulse'}
             </button>
@@ -238,7 +238,7 @@ export function CommunityPulse() {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
-            className={`px-3 py-1.5 text-[9.5px] font-black uppercase tracking-wider rounded-full shrink-0 border-none transition-all cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-full shrink-0 border-none transition-all cursor-pointer ${
               activeTab === tab.id 
                 ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' 
                 : 'bg-slate-50 text-slate-500 hover:bg-slate-150 drak:bg-slate-900'
@@ -267,7 +267,7 @@ export function CommunityPulse() {
                 >
                   <div className="flex justify-between items-start">
                     <div className="space-y-1">
-                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[8px] font-black uppercase tracking-widest ${
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                         item.category === 'project' 
                           ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/20 dark:text-teal-400' 
                           : item.category === 'volunteer' 
@@ -279,11 +279,11 @@ export function CommunityPulse() {
                         {item.category === 'discussion' && <MessageSquare size={10} />}
                         {item.category}
                       </span>
-                      <h4 className="font-extrabold text-[#0f172a] dark:text-slate-100 text-sm">{item.title}</h4>
+                      <h4 className="font-semibold text-[#0f172a] dark:text-slate-100 text-sm">{item.title}</h4>
                     </div>
 
                     {item.pointsReward && item.pointsReward > 0 && (
-                      <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400 px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0 border border-emerald-100/50">
+                      <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400 px-2.5 py-1 rounded-full shrink-0 border border-emerald-100/50">
                         +{item.pointsReward} Points
                       </span>
                     )}
@@ -291,7 +291,7 @@ export function CommunityPulse() {
 
                   <p className="text-xs text-slate-500 leading-relaxed">{item.description}</p>
 
-                  <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 flex-wrap gap-2 pt-1 border-t border-dashed border-slate-200 dark:border-slate-850">
+                  <div className="flex justify-between items-center text-xs font-bold text-slate-400 flex-wrap gap-2 pt-1 border-t border-dashed border-slate-200 dark:border-slate-850">
                     <div className="flex items-center space-x-3.5 flex-wrap gap-1">
                       <span className="flex items-center gap-1.5"><MapPin size={11} className="text-indigo-400" />{item.location}</span>
                       <span className="flex items-center gap-1.5"><Calendar size={11} className="text-indigo-400" />{item.dateOrReplies}</span>
@@ -303,13 +303,13 @@ export function CommunityPulse() {
                         className="flex items-center gap-1 py-1 px-2.5 bg-slate-100 border-none dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-350 rounded-xl cursor-pointer"
                         title="Vouch for this project"
                       >
-                        👍 <span className="font-sans font-black">{item.supportersCount}</span>
+                        👍 <span className="font-sans font-semibold">{item.supportersCount}</span>
                       </button>
 
                       {item.category !== 'discussion' && (
                         <button
                           onClick={() => handleRsvp(item.id, item)}
-                          className={`flex items-center gap-1 py-1 px-3 border-none rounded-xl cursor-pointer font-black uppercase tracking-wider text-[9px] transition-colors ${
+                          className={`flex items-center gap-1 py-1 px-3 border-none rounded-xl cursor-pointer font-semibold text-xs transition-colors ${
                             isRsvped 
                               ? 'bg-emerald-600 text-white' 
                               : 'bg-indigo-600 hover:bg-indigo-700 text-white'

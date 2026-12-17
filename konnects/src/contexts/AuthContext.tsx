@@ -4,12 +4,15 @@
  */
 
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { onAuthStateChanged, User, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, OAuthProvider, GoogleAuthProvider, sendEmailVerification, signInAnonymously, sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, RecaptchaVerifier, signInWithPhoneNumber, linkWithPhoneNumber, ConfirmationResult } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
 import { ensureLoginIndex } from '../lib/loginIndex';
+import { IntentInput, PendingIntent, createIntent, loadIntent, saveIntent } from '../features/auth/pendingIntent';
+import { authPath, parseAuthPath } from '../routes';
 
 // Firestore rejects `undefined` field values, so drop them before writing.
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
@@ -147,6 +150,20 @@ const DEFAULT_GUEST_PROFILE: UserProfile = {
   createdAt: null,
 };
 
+// Only a profile that really is the guest placeholder may be reused as the guest profile.
+// (Older builds cached a signed-in user's profile under this key, which then showed up
+// for the next guest after a sign-out.)
+function loadGuestProfile(): UserProfile {
+  try {
+    const cached = localStorage.getItem('konnects_guest_profile');
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed?.uid === DEFAULT_GUEST_PROFILE.uid) return parsed as UserProfile;
+    }
+  } catch { /* fall through to the default */ }
+  return DEFAULT_GUEST_PROFILE;
+}
+
 interface AuthContextType {
   user: User | null;
   profile: UserProfile | null;
@@ -171,16 +188,20 @@ interface AuthContextType {
   // must complete a real sign-in before any action (create, chat, book...).
   isGuest: boolean;
   enterGuestMode: () => Promise<void>;
-  requireAccount: () => boolean;
+  requireAccount: (intent?: IntentInput) => boolean;
+  // What the guest was trying to do when they were asked to sign in. Views
+  // pick it up with useResumeIntent() once the account exists.
+  pendingIntent: PendingIntent | null;
+  clearPendingIntent: () => void;
   // Signed-in accounts are in one of two modes (users/{uid}.isWorkerMode).
   // A normal user (worker mode off) can view, buy and book. A worker (worker
-  // mode on) can sell, post reels/pics/posts and offer services or rides, but
+  // mode on) can sell, post portfolio work and offer services or rides, but
   // cannot buy or book. Call requireWorkerMode() before a sell/post/offer
   // action and requireUserMode() before a buy/book action: each returns true
   // when the account is in the right mode, otherwise it opens the "switch
   // mode" prompt and returns false. The Firestore rules enforce the same.
-  requireWorkerMode: (action?: WorkerOnlyAction) => boolean;
-  requireUserMode: (action?: UserOnlyAction) => boolean;
+  requireWorkerMode: (action?: WorkerOnlyAction, intent?: IntentInput) => boolean;
+  requireUserMode: (action?: UserOnlyAction, intent?: IntentInput) => boolean;
   modePrompt: ModePrompt | null;
   dismissModePrompt: () => void;
   signInPromptOpen: boolean;
@@ -208,7 +229,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
   const [modePrompt, setModePrompt] = useState<ModePrompt | null>(null);
-  const [authEntryMode, setAuthEntryMode] = useState<'signup' | 'login' | null>(null);
+  // The sign-in overlay is a URL (/login, /signup), so it can be linked to and the Back button closes it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const authEntryMode = parseAuthPath(location.pathname);
+  const routerRef = useRef({ navigate, location });
+  useEffect(() => {
+    routerRef.current = { navigate, location };
+  });
+  const leaveAuthRoute = () => {
+    const { navigate: go, location: here } = routerRef.current;
+    if (!parseAuthPath(here.pathname)) return;
+    // Opened from inside the app: step back to where the person was. Opened by typing the address: go Home.
+    if (here.key !== 'default') go(-1);
+    else go('/', { replace: true });
+  };
+  const [pendingIntent, setPendingIntent] = useState<PendingIntent | null>(() => loadIntent(sessionStorage));
+  // Set once Firebase refuses anonymous sign-in (not enabled in the Console): stop retrying.
+  const guestUnavailableRef = useRef(false);
 
   // Email-link sign-in completion (link opened from an email).
   const [emailLinkPending, setEmailLinkPending] = useState(false);
@@ -228,7 +266,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signInAnonymously(auth);
       // If the sign-in overlay is open (guest tapped Log in, then chose
       // guest browsing again), close it and return to the app.
-      setAuthEntryMode(null);
+      leaveAuthRoute();
     } catch (err: any) {
       if (err?.code === 'auth/operation-not-allowed') {
         throw new Error('Guest browsing is not switched on yet. Please create an account or log in.');
@@ -237,23 +275,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const requireAccount = (): boolean => {
+  const storeIntent = (intent: PendingIntent | null) => {
+    setPendingIntent(intent);
+    saveIntent(sessionStorage, intent);
+  };
+
+  const clearPendingIntent = () => storeIntent(null);
+
+  const requireAccount = (intent?: IntentInput): boolean => {
     if (user && !user.isAnonymous) return true;
+    // Browsing is free; this is the moment the guest is asked to sign in, so
+    // remember what they were about to do and take them back after sign-up.
+    storeIntent(intent ? createIntent(intent) : null);
     setSignInPromptOpen(true);
     return false;
   };
 
-  const dismissSignInPrompt = () => setSignInPromptOpen(false);
+  const dismissSignInPrompt = () => {
+    setSignInPromptOpen(false);
+    clearPendingIntent();
+  };
 
-  const requireWorkerMode = (action: WorkerOnlyAction = 'sell'): boolean => {
-    if (!requireAccount()) return false;
+  const requireWorkerMode = (action: WorkerOnlyAction = 'sell', intent?: IntentInput): boolean => {
+    if (!requireAccount(intent)) return false;
     if (profile?.isWorkerMode) return true;
     setModePrompt({ to: 'worker', action });
     return false;
   };
 
-  const requireUserMode = (action: UserOnlyAction = 'buy'): boolean => {
-    if (!requireAccount()) return false;
+  const requireUserMode = (action: UserOnlyAction = 'buy', intent?: IntentInput): boolean => {
+    if (!requireAccount(intent)) return false;
     if (!profile?.isWorkerMode) return true;
     setModePrompt({ to: 'user', action });
     return false;
@@ -263,21 +314,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const openAuth = (mode: 'signup' | 'login') => {
     setSignInPromptOpen(false);
-    setAuthEntryMode(mode);
+    if (parseAuthPath(location.pathname) === mode) return;
+    navigate(authPath(mode), { replace: parseAuthPath(location.pathname) !== null });
   };
 
-  const closeAuth = () => setAuthEntryMode(null);
+  // Closing the sign-in overlay without signing in abandons the action.
+  const closeAuth = () => {
+    leaveAuthRoute();
+    clearPendingIntent();
+  };
+
+  // A signed-in person has no use for /login or /signup (they opened it by hand, or just signed in).
+  useEffect(() => {
+    if (authEntryMode && user && !user.isAnonymous) leaveAuthRoute();
+  }, [authEntryMode, user]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | undefined;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      // A new session replaces the old one: drop the old profile listener first.
+      if (unsubscribeProfile) {
+        unsubscribeProfile();
+        unsubscribeProfile = undefined;
+      }
       setUser(user);
       if (user && !user.isAnonymous) {
-        setAuthEntryMode(null);
         setSignInPromptOpen(false);
       }
-      
+
+      // Guests are anonymous Firebase users with no profile document. They get the local
+      // placeholder profile and no Firestore profile reads, writes or offline-cache sync.
+      if (user?.isAnonymous) {
+        setProfile(loadGuestProfile());
+        setLoading(false);
+        return;
+      }
+
       if (user) {
         const docRef = doc(db, 'users', user.uid);
         
@@ -390,16 +463,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
 
       } else {
-        if (unsubscribeProfile) unsubscribeProfile();
-        const cachedGuest = localStorage.getItem('konnects_guest_profile');
-        if (cachedGuest) {
-          try {
-            setProfile(JSON.parse(cachedGuest));
-          } catch {
-            setProfile(DEFAULT_GUEST_PROFILE);
-          }
-        } else {
-          setProfile(DEFAULT_GUEST_PROFILE);
+        setProfile(loadGuestProfile());
+        // Browse first, like a shop: nobody is sent to a login wall. Start a guest session
+        // quietly and keep the splash up until it exists. (The email-link page signs the
+        // person in itself, so it does not need a guest session first.)
+        if (!guestUnavailableRef.current && !isSignInWithEmailLink(auth, window.location.href)) {
+          signInAnonymously(auth).catch((err: any) => {
+            // Anonymous sign-in is off or the network is down: fall back to the login screen.
+            guestUnavailableRef.current = true;
+            console.warn('[AuthContext] Guest browsing could not start:', err?.code || err);
+            setLoading(false);
+          });
+          return;
         }
       }
       setLoading(false);
@@ -419,7 +494,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const activeUid = profile?.uid || user?.uid;
     if (activeUid && activeUid !== 'guest-user') {
       localStorage.setItem(`konnects_profile_cache_${activeUid}`, JSON.stringify(updated));
-      localStorage.setItem('konnects_guest_profile', JSON.stringify(updated));
       try {
         await setDoc(doc(db, 'users', activeUid), updates, { merge: true });
       } catch (err) {
@@ -447,6 +521,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let provider: any = googleProvider;
       if (providerName === 'apple') {
         provider = new OAuthProvider('apple.com');
+        // Without these Apple returns no email or name, and the profile would be created blank.
+        provider.addScope('email');
+        provider.addScope('name');
       } else if (providerName === 'microsoft') {
         provider = new OAuthProvider('microsoft.com');
       }
@@ -757,7 +834,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     emailLinkUrlRef.current = window.location.href;
     // Take the one-time code out of the address bar/history straight away;
     // the captured link above is what a retry uses.
-    window.history.replaceState(null, '', window.location.pathname);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
     let stored: string | null = null;
     try { stored = localStorage.getItem(EMAIL_LINK_STORAGE_KEY); } catch { /* storage unavailable */ }
     if (stored) {
@@ -775,13 +852,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signOut(auth);
       setGoogleAccessToken(null);
+      clearPendingIntent();
     } catch (error: any) {
       // Logout errors are rare but should be handled gracefully
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendPhoneCode, confirmPhoneCode, sendEmailSignInLink, completeEmailLinkSignIn, emailLinkPending, emailLinkError, dismissEmailLink, logout, isGuest, enterGuestMode, requireAccount, requireWorkerMode, requireUserMode, modePrompt, dismissModePrompt, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
+    <AuthContext.Provider value={{ user, profile, loading, googleAccessToken, updateProfile, toggleWorkerMode, signIn, simulateOAuthSignIn, emailSignIn, emailSignUp, resetPassword, sendPhoneCode, confirmPhoneCode, sendEmailSignInLink, completeEmailLinkSignIn, emailLinkPending, emailLinkError, dismissEmailLink, logout, isGuest, enterGuestMode, requireAccount, pendingIntent, clearPendingIntent, requireWorkerMode, requireUserMode, modePrompt, dismissModePrompt, signInPromptOpen, dismissSignInPrompt, authEntryMode, openAuth, closeAuth }}>
       {children}
       {(emailLinkPending || emailLinkError) && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Finish email sign-in">

@@ -125,8 +125,23 @@ export interface ServiceBooking {
   customerId: string;
   workerId?: string;
   serviceType: string;
-  status: 'pending' | 'accepted' | 'completed' | 'cancelled' | 'timed_out' | 'negotiating';
+  /**
+   * 'requested' and 'declined' are direct quote requests from Showcase (see features/quotes).
+   * 'work_done' means the worker marked the job done and the customer has not confirmed yet;
+   * only the customer's confirmation makes it 'completed' (see features/jobs).
+   */
+  status: 'pending' | 'accepted' | 'completed' | 'cancelled' | 'timed_out' | 'negotiating' | 'requested' | 'declined' | 'work_done';
+  workDoneAt?: any;
+  completedAt?: any;
   description: string;
+  /** Direct quote request: the one worker asked, until accepted or reposted to the job board. */
+  requestedWorkerId?: string;
+  requestExpiresAt?: any;
+  origin?: 'showcase';
+  sourceItemId?: string;
+  outcode?: string;
+  timing?: 'asap' | 'week' | 'month' | 'flexible';
+  declineReason?: string;
   location?: {
     lat: number;
     lng: number;

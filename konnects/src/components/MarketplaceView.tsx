@@ -7,6 +7,8 @@ import { collection, query, where, getDocs, orderBy, limit, onSnapshot, doc, upd
 import { db, functions, handleFirestoreError, OperationType } from '../lib/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { useAuth } from '../contexts/AuthContext';
+import { useResumeIntent } from '../features/auth/useResumeIntent';
+import { payloadString } from '../features/auth/pendingIntent';
 import { MarketplaceItem, ItemStatus, UserProfile, ItemCondition } from '../types';
 import { haptics } from '../utils/haptics';
 import { useVoiceAction } from '../voice/voiceActions';
@@ -159,7 +161,7 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
     const result = url.searchParams.get('checkout');
     if (!result) return;
     url.searchParams.delete('checkout');
-    window.history.replaceState(null, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     const saved = sessionStorage.getItem(PENDING_ORDER_KEY);
     sessionStorage.removeItem(PENDING_ORDER_KEY);
     if (result === 'done' && saved) {
@@ -986,10 +988,23 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
   };
 
   const addToCart = (item: MarketplaceItem) => {
-    if (!requireUserMode('buy')) return;
+    if (!requireUserMode('buy', { kind: 'market-cart', tab: 'marketplace', payload: { itemId: item.id } })) return;
     if (cart.find(i => i.id === item.id)) return;
     setCart(prev => [...prev, item]);
   };
+
+  // A guest who tapped "Add to cart" or "Make offer" and then signed in lands back on that item.
+  // Returns false while the listings are still loading so the action is retried when they arrive.
+  useResumeIntent('market-cart', (p) => {
+    const item = items.find(i => i.id === payloadString(p, 'itemId'));
+    if (!item) return false;
+    if (requireUserMode('buy')) setCart(prev => (prev.some(i => i.id === item.id) ? prev : [...prev, item]));
+  }, [items]);
+  useResumeIntent('market-offer', (p) => {
+    const item = items.find(i => i.id === payloadString(p, 'itemId'));
+    if (!item) return false;
+    if (requireUserMode('buy')) setOfferModalItem(item);
+  }, [items]);
 
   const updateStatus = async (itemId: string, newStatus: ItemStatus) => {
     try {
@@ -1806,7 +1821,7 @@ export function MarketplaceView({ onChat }: { onChat?: (id: string, name: string
                     isSaved={profile?.savedItems?.includes(item.id)}
                     onSave={() => toggleSave(item.id)}
                     onAddToCart={() => addToCart(item)}
-                    onMakeOffer={() => { if (requireUserMode('buy')) setOfferModalItem(item); }}
+                    onMakeOffer={() => { if (requireUserMode('buy', { kind: 'market-offer', tab: 'marketplace', payload: { itemId: item.id } })) setOfferModalItem(item); }}
                     onChatSeller={onChat ? () => onChat(item.sellerId, sellerProfiles[item.sellerId]?.fullName || sellerProfiles[item.sellerId]?.username || 'Seller') : undefined}
                     onUpdateStatus={(st: any) => updateStatus(item.id, st)}
                     onAddPhoto={() => handleUpdateImages(item.id)}

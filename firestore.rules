@@ -59,7 +59,7 @@ service cloud.firestore {
 
     // Signed-in users switch between two modes with users/{uid}.isWorkerMode.
     // A normal user (off) can view, buy and book. A worker (on) can sell
-    // items, post reels/posts/work photos and take service jobs, but cannot
+    // items, post portfolio work and take service jobs, but cannot
     // buy (make offers) or book services/rides until they switch back.
     function inWorkerMode() {
       return isSignedIn() &&
@@ -533,40 +533,145 @@ service cloud.firestore {
         return data.keys().hasAll(['customerId', 'serviceType', 'status', 'createdAt']) &&
                data.customerId is string &&
                data.serviceType is string && data.serviceType.size() <= 100 &&
-               data.status in ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating'] &&
+               data.status in ['pending', 'accepted', 'completed', 'cancelled', 'timed_out', 'negotiating',
+                               'requested', 'declined', 'work_done'] &&
                (data.createdAt is timestamp || data.createdAt is string) &&
                (!('suggestedPrice' in data) || data.suggestedPrice is number) &&
-               (!('estimatedCompletionTime' in data) || data.estimatedCompletionTime is string);
+               (!('workDoneAt' in data) || data.workDoneAt is timestamp) &&
+               (!('completedAt' in data) || data.completedAt is timestamp) &&
+               (!('estimatedCompletionTime' in data) || data.estimatedCompletionTime is string) &&
+               // Direct quote requests from Showcase (docs/SHOWCASE_SPEC.md, phase 2)
+               (!('requestedWorkerId' in data) || data.requestedWorkerId is string) &&
+               (!('requestExpiresAt' in data) || data.requestExpiresAt is timestamp) &&
+               (!('sourceItemId' in data) || (data.sourceItemId is string && data.sourceItemId.size() <= 128)) &&
+               (!('origin' in data) || data.origin == 'showcase') &&
+               (!('trade' in data) || isValidTrade(data.trade)) &&
+               (!('outcode' in data) || (data.outcode is string && data.outcode.matches('[A-Z]{1,2}[0-9][A-Z0-9]?'))) &&
+               (!('timing' in data) || data.timing in ['asap', 'week', 'month', 'flexible']) &&
+               (!('declineReason' in data) || (data.declineReason is string && data.declineReason.size() <= 300));
+      }
+
+      // A quote request sent from Showcase to one worker. Only the customer,
+      // that worker and admins see it until it is accepted or reposted.
+      function isDirectRequest(data) {
+        return data.status in ['requested', 'declined'];
+      }
+
+      // Finishing a job takes both sides (docs/SHOWCASE_SPEC.md, phase 3): the
+      // assigned worker marks it 'work_done', then the customer confirms it,
+      // which makes it 'completed'. Worker reviews and "Verified job" photos
+      // rely on 'completed', so no one can reach it alone.
+      function isFinishing(data) {
+        return data.status in ['work_done', 'completed'];
+      }
+
+      function isValidNewRequest(data) {
+        return data.keys().hasOnly(['customerId', 'serviceType', 'trade', 'status', 'description',
+                                    'requestedWorkerId', 'sourceItemId', 'origin', 'outcode', 'timing',
+                                    'suggestedPrice', 'requestExpiresAt', 'createdAt']) &&
+               data.keys().hasAll(['requestedWorkerId', 'description', 'outcode', 'timing', 'trade',
+                                   'origin', 'requestExpiresAt']) &&
+               data.status == 'requested' &&
+               data.origin == 'showcase' &&
+               data.requestedWorkerId != request.auth.uid &&
+               data.description is string && data.description.size() >= 10 && data.description.size() <= 1000 &&
+               (!('suggestedPrice' in data) || (data.suggestedPrice > 0 && data.suggestedPrice <= 100000)) &&
+               // 48 hours to reply, allowing an hour of clock difference either way.
+               data.requestExpiresAt > request.time + duration.value(47, 'h') &&
+               data.requestExpiresAt < request.time + duration.value(49, 'h') &&
+               // Only workers can be asked for a quote...
+               get(/databases/$(database)/documents/users/$(data.requestedWorkerId)).data.get('isWorker', false) == true &&
+               // ...and a linked portfolio item must be theirs.
+               (!('sourceItemId' in data) ||
+                get(/databases/$(database)/documents/portfolio_items/$(data.sourceItemId)).data.workerId == data.requestedWorkerId);
       }
 
       // Customers see their own bookings, assigned workers see theirs, and
-      // worker accounts can browse the job board. Other customers cannot read them.
+      // worker accounts can browse the job board. Other customers cannot read
+      // them, and direct quote requests are hidden from other workers.
       allow read: if isOwner(resource.data.customerId) ||
                      isOwner(resource.data.get('workerId', '')) ||
-                     isWorkerUser();
+                     isOwner(resource.data.get('requestedWorkerId', '')) ||
+                     (isWorkerUser() && !isDirectRequest(resource.data)) ||
+                     isAdmin();
 
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() &&
                     incoming().customerId == request.auth.uid &&
                     isValidBooking(incoming()) &&
-                    incoming().createdAt == request.time;
+                    incoming().createdAt == request.time &&
+                    // A new booking is an open job or a direct request. It has no worker yet
+                    // and cannot start out finished.
+                    incoming().status in ['pending', 'requested'] &&
+                    !incoming().keys().hasAny(['workerId', 'workDoneAt', 'completedAt']) &&
+                    // ...and never half of each.
+                    (incoming().status == 'requested') == ('requestedWorkerId' in incoming()) &&
+                    (incoming().status != 'requested' || isValidNewRequest(incoming()));
 
       allow update: if isRealUser() &&
                     isValidBooking(incoming()) &&
                     incoming().customerId == existing().customerId &&
                     (
-                      // Customer actions
+                      // Customer actions on an ordinary booking (never turning it into a direct request)
                       (isOwner(existing().customerId) &&
+                       !isDirectRequest(existing()) && !isDirectRequest(incoming()) &&
+                       !isFinishing(existing()) && !isFinishing(incoming()) &&
                        changed().hasOnly(['status', 'description', 'updatedAt', 'suggestedPrice', 'autoRenew', 'createdAt'])) ||
-                      // A worker claiming an unassigned job (accept or counter-offer)
+                      // Customer switches auto-renew (repeat booking) on any of their bookings,
+                      // finished ones included: it changes nothing else.
+                      (isOwner(existing().customerId) &&
+                       changed().hasOnly(['autoRenew', 'updatedAt']) &&
+                       incoming().autoRenew is bool) ||
+                      // Customer cancels a direct request
+                      (isOwner(existing().customerId) && isDirectRequest(existing()) &&
+                       changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'cancelled') ||
+                      // Customer reposts a declined or unanswered request to the open job board
+                      (isOwner(existing().customerId) &&
+                       (existing().status == 'declined' ||
+                        (existing().status == 'requested' && request.time >= existing().requestExpiresAt)) &&
+                       changed().hasOnly(['status', 'requestedWorkerId', 'requestExpiresAt', 'declineReason', 'updatedAt']) &&
+                       incoming().status == 'pending' &&
+                       !('requestedWorkerId' in incoming()) && !('requestExpiresAt' in incoming())) ||
+                      // The requested worker accepts or counters (worker mode, before the request expires)
+                      (isOwner(existing().get('requestedWorkerId', '')) && isWorkerUser() && inWorkerMode() &&
+                       existing().status == 'requested' && request.time < existing().requestExpiresAt &&
+                       changed().hasOnly(['workerId', 'status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']) &&
+                       incoming().workerId == request.auth.uid &&
+                       incoming().status in ['accepted', 'negotiating'] &&
+                       (incoming().status == 'accepted' ||
+                        (incoming().suggestedPrice is number && incoming().suggestedPrice > 0))) ||
+                      // The requested worker declines (any mode, any time while it is still a request)
+                      (isOwner(existing().get('requestedWorkerId', '')) &&
+                       existing().status == 'requested' &&
+                       changed().hasOnly(['status', 'declineReason', 'updatedAt']) &&
+                       incoming().status == 'declined') ||
+                      // A worker claiming an unassigned job (accept or counter-offer), never their own
                       (isWorkerUser() && inWorkerMode() &&
+                       existing().customerId != request.auth.uid &&
                        existing().get('workerId', null) == null &&
                        existing().status in ['pending', 'negotiating'] &&
                        changed().hasOnly(['workerId', 'status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']) &&
                        incoming().workerId == request.auth.uid &&
                        incoming().status in ['accepted', 'negotiating']) ||
-                      // The assigned worker progressing their own job
+                      // The assigned worker progressing their own job (finishing it is below)
                       (isOwner(existing().get('workerId', '')) &&
-                       changed().hasOnly(['status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt']))
+                       !isDirectRequest(incoming()) &&
+                       !isFinishing(existing()) && !isFinishing(incoming()) &&
+                       changed().hasOnly(['status', 'suggestedPrice', 'estimatedCompletionTime', 'updatedAt'])) ||
+                      // The assigned worker marks an accepted job as done
+                      (isOwner(existing().get('workerId', '')) &&
+                       existing().status == 'accepted' && incoming().status == 'work_done' &&
+                       changed().hasOnly(['status', 'workDoneAt', 'updatedAt']) &&
+                       incoming().workDoneAt == request.time) ||
+                      // Either side says it isn't finished after all: back to accepted
+                      ((isOwner(existing().get('workerId', '')) || isOwner(existing().customerId)) &&
+                       existing().status == 'work_done' && incoming().status == 'accepted' &&
+                       changed().hasOnly(['status', 'workDoneAt', 'updatedAt']) &&
+                       !('workDoneAt' in incoming())) ||
+                      // The customer confirms the job is done
+                      (isOwner(existing().customerId) &&
+                       existing().status == 'work_done' && incoming().status == 'completed' &&
+                       changed().hasOnly(['status', 'completedAt', 'updatedAt']) &&
+                       incoming().completedAt == request.time)
                     );
     }
 
@@ -621,16 +726,34 @@ service cloud.firestore {
     }
 
     // ---------- 8. Reviews ----------
+    // Product reviews are open to any real account. A worker review must come
+    // from the customer of a completed booking with that worker, once per
+    // booking: its document ID is the booking's ID (docs/SHOWCASE_SPEC.md,
+    // phase 3). A Cloud Function (support-portal/functions) recalculates the
+    // worker's rating and reviewCount from these; clients can never write them.
     match /reviews/{reviewId} {
+      function isValidReviewBody(data) {
+        return data.userId == request.auth.uid &&
+               data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+               data.comment is string && data.comment.size() <= 1000 &&
+               (!('reviewerName' in data) || (data.reviewerName is string && data.reviewerName.size() <= 40)) &&
+               data.createdAt == request.time;
+      }
+      function isReviewableJob(bookingId, providerId) {
+        let b = get(/databases/$(database)/documents/bookings/$(bookingId)).data;
+        return b.status == 'completed' && b.customerId == request.auth.uid && b.get('workerId', '') == providerId;
+      }
+
       allow read: if isSignedIn();
-      allow create: if isRealUser() &&
-                    incoming().userId == request.auth.uid &&
-                    incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
-                    incoming().comment is string && incoming().comment.size() <= 1000 &&
-                    incoming().createdAt == request.time &&
-                    (('productId' in incoming()) || ('providerId' in incoming())) &&
-                    // no reviewing yourself
-                    (!('providerId' in incoming()) || incoming().providerId != request.auth.uid);
+      allow create: if isRealUser() && isValidReviewBody(incoming()) &&
+                    incoming().keys().hasOnly(['userId', 'productId', 'reviewerName', 'rating', 'comment', 'createdAt']) &&
+                    incoming().get('productId', null) is string && incoming().productId.size() <= 128;
+      allow create: if isRealUser() && isValidReviewBody(incoming()) &&
+                    incoming().keys().hasOnly(['userId', 'providerId', 'bookingId', 'reviewerName', 'rating', 'comment', 'createdAt']) &&
+                    incoming().keys().hasAll(['providerId', 'bookingId']) &&
+                    reviewId == incoming().bookingId &&
+                    incoming().providerId != request.auth.uid &&
+                    isReviewableJob(incoming().bookingId, incoming().providerId);
       allow update, delete: if false;
     }
 
@@ -780,44 +903,124 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // ---------- 23. Worker showcase: reels, posts & work photos ----------
-    // The Showcase tab and WorkerView reels read and write these. Anyone
-    // signed in may view them; only worker mode may post new ones. Writes are
-    // owner-scoped (workerId must be the caller's uid); anyone signed in may
-    // add or remove exactly one like on a reel.
-    match /worker_reels/{reelId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
+    // ---------- 23. Showcase: worker portfolios ----------
+    // Showcase is a portfolio of real work that helps customers choose a
+    // worker (docs/SHOWCASE_SPEC.md). Items hold photos stored in Storage at
+    // portfolio/{workerId}/{itemId}/, a trade, text, and a coarse area
+    // (postcode district + 5-character geohash). They never hold the worker's
+    // name, rating or badges: clients read those from public_profiles.
+    // Anyone signed in (guests included) may read live items. Only a real
+    // account in worker mode may post, and only as itself.
+    //
+    // A "KonnectS job" item (phase 3) links a completed booking. Its ID is the
+    // booking's ID, so there is one per job. It starts as 'pending_consent'
+    // and goes live only when that booking's customer approves it; they can
+    // decline it or remove it later. A Cloud Function then deletes its photos.
+    function isValidTrade(t) {
+      return t in ['plumbing', 'electrical', 'carpentry', 'painting', 'cleaning',
+                   'handyman', 'hvac', 'security', 'other'];
+    }
+    function isPortfolioPhoto(p, workerId, itemId) {
+      return p is map &&
+             p.keys().hasOnly(['path', 'url']) && p.keys().hasAll(['path', 'url']) &&
+             p.path is string &&
+             p.path.matches('portfolio/' + workerId + '/' + itemId + '/[A-Za-z0-9_-]{1,40}[.](jpg|webp)') &&
+             p.url is string && p.url.size() <= 2048 &&
+             p.url.matches('(https://firebasestorage[.]googleapis[.]com|http://(127[.]0[.]0[.]1|localhost):9199)/.+');
+    }
+    function optionalPhotoAt(list, i, workerId, itemId) {
+      return list.size() <= i || isPortfolioPhoto(list[i], workerId, itemId);
+    }
+    function isOptionalText(data, field, max) {
+      return !(field in data) || (data[field] is string && data[field].size() <= max);
+    }
+    function isValidPortfolioItem(data, itemId) {
+      let photos = data.photos;
+      let hasPair = ('before' in data) && ('after' in data);
+      return data.keys().hasOnly(['workerId', 'trade', 'title', 'caption', 'photos', 'before', 'after',
+                                  'area', 'outcode', 'geohash5', 'geo4', 'geo3', 'timeTaken',
+                                  'priceRange', 'bookingId', 'customerId', 'status', 'createdAt', 'updatedAt']) &&
+             data.keys().hasAll(['workerId', 'trade', 'title', 'photos', 'area', 'outcode',
+                                 'geohash5', 'geo4', 'geo3', 'status', 'createdAt']) &&
+             data.workerId is string &&
+             isValidTrade(data.trade) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             isOptionalText(data, 'caption', 500) &&
+             isOptionalText(data, 'timeTaken', 40) &&
+             isOptionalText(data, 'priceRange', 40) &&
+             data.area is string && data.area.size() >= 2 && data.area.size() <= 40 &&
+             data.outcode is string && data.outcode.matches('[A-Z]{1,2}[0-9][A-Z0-9]?') &&
+             data.geo3 is string && data.geo3.matches('[0-9b-hjkmnp-z]{3}') &&
+             data.geo4 is string && data.geo4.matches(data.geo3 + '[0-9b-hjkmnp-z]') &&
+             data.geohash5 is string && data.geohash5.matches(data.geo4 + '[0-9b-hjkmnp-z]') &&
+             // Media: 1-6 photos, or a before/after pair plus up to 4 photos.
+             ('before' in data) == ('after' in data) &&
+             (!hasPair || (isPortfolioPhoto(data.before, data.workerId, itemId) &&
+                           isPortfolioPhoto(data.after, data.workerId, itemId))) &&
+             photos is list &&
+             (hasPair ? photos.size() <= 4 : (photos.size() >= 1 && photos.size() <= 6)) &&
+             optionalPhotoAt(photos, 0, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 1, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 2, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 3, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 4, data.workerId, itemId) &&
+             optionalPhotoAt(photos, 5, data.workerId, itemId) &&
+             // A KonnectS job names its booking (as the item ID) and that booking's customer.
+             ('bookingId' in data) == ('customerId' in data) &&
+             (!('bookingId' in data) ||
+              (data.bookingId == itemId && data.customerId is string && data.customerId != data.workerId));
+    }
+    // The caller was the worker on this booking and its customer confirmed it was done.
+    function isConfirmedJobOf(data) {
+      let b = get(/databases/$(database)/documents/bookings/$(data.bookingId)).data;
+      return b.status == 'completed' && b.get('workerId', '') == request.auth.uid && b.customerId == data.customerId;
+    }
+
+    match /portfolio_items/{itemId} {
+      // Queries must ask for status == 'live' unless they are the owner's or the job's customer's own.
+      allow read: if isSignedIn() &&
+                  (resource.data.status == 'live' || isOwner(resource.data.workerId) ||
+                   isOwner(resource.data.get('customerId', '')) || isAdmin());
+      allow create: if isRealUser() && inWorkerMode() && notBlocked() &&
                     incoming().workerId == request.auth.uid &&
+                    isValidPortfolioItem(incoming(), itemId) &&
                     incoming().createdAt == request.time &&
-                    (!('title' in incoming()) || incoming().title is string) &&
-                    (!('description' in incoming()) || incoming().description is string);
-      allow update: if (isOwner(resource.data.workerId) &&
-                    changed().hasOnly(['title', 'description', 'mediaUrl', 'thumbnailUrl', 'beforeImageUrl', 'afterImageUrl', 'location', 'durationMinutes', 'clientSavings', 'toolsUsed', 'tags', 'viewsCount', 'likesCount', 'bookmarksCount', 'tradeCategory', 'mediaType', 'updatedAt'])) ||
-                    (isRealUser() && changed().hasOnly(['likesCount']) &&
-                     incoming().likesCount is number &&
-                     (incoming().likesCount - existing().get('likesCount', 0) == 1 ||
-                      incoming().likesCount - existing().get('likesCount', 0) == -1));
-      allow delete: if isOwner(resource.data.workerId);
+                    (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
+                    (('bookingId' in incoming())
+                      ? (incoming().status == 'pending_consent' && isConfirmedJobOf(incoming()))
+                      : incoming().status == 'live');
+      // The owner may edit content but never who it belongs to, its status or when it was made.
+      // A KonnectS job can be edited only until its customer approves it: they approved what they saw.
+      allow update: if isRealUser() && isOwner(existing().workerId) &&
+                    ((existing().status == 'live' && !('bookingId' in existing())) ||
+                     existing().status == 'pending_consent') &&
+                    changed().hasOnly(['trade', 'title', 'caption', 'photos', 'before', 'after',
+                                       'area', 'outcode', 'geohash5', 'geo4', 'geo3', 'timeTaken',
+                                       'priceRange', 'updatedAt']) &&
+                    isValidPortfolioItem(incoming(), itemId) &&
+                    incoming().updatedAt == request.time;
+      // The job's customer approves or declines it, and can remove it at any time after.
+      allow update: if isRealUser() && isOwner(existing().get('customerId', '')) &&
+                    changed().hasOnly(['status', 'updatedAt']) &&
+                    incoming().updatedAt == request.time &&
+                    ((existing().status == 'pending_consent' && incoming().status in ['live', 'declined_by_customer']) ||
+                     (existing().status == 'live' && incoming().status == 'removed_by_customer'));
+      allow delete: if isOwner(existing().workerId) || isAdmin();
     }
 
-    match /worker_posts/{postId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
-                    incoming().workerId == request.auth.uid &&
+    // Workers a customer has saved to compare later. Private to that customer.
+    match /users/{userId}/saved_workers/{workerId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isRealUser() && isOwner(userId) && workerId != userId &&
+                    incoming().keys().hasOnly(['createdAt']) &&
                     incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
     }
 
-    match /work_photos/{photoId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() && inWorkerMode() &&
-                    incoming().workerId == request.auth.uid &&
-                    incoming().createdAt == request.time;
-      allow update: if isOwner(resource.data.workerId);
-      allow delete: if isOwner(resource.data.workerId);
-    }
+    // The old reels/posts/photos feed is retired (docs/SHOWCASE_SPEC.md):
+    // its media never worked across devices. Locked; data is left in place.
+    match /worker_reels/{reelId} { allow read, write: if false; }
+    match /worker_posts/{postId} { allow read, write: if false; }
+    match /work_photos/{photoId} { allow read, write: if false; }
     match /admin/{docId} {
       allow read, write: if isAdmin();
     }

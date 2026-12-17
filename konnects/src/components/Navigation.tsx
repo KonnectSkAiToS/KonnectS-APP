@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Cloud, Film } from 'lucide-react';
+import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ChevronRight, ArrowLeftRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
@@ -11,6 +11,10 @@ import { haptics } from '../utils/haptics';
 import { useAuth } from '../contexts/AuthContext';
 import { db } from '../lib/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { GlobalSearch } from './GlobalSearch';
+import { NotificationsDrawer } from './NotificationsDrawer';
+import { useNotifications } from '../hooks/useNotifications';
+import { UserAvatar } from './UserAvatar';
 
 type Tab = 'home' | 'showcase' | 'marketplace' | 'services' | 'rides' | 'profile' | 'workspace';
 
@@ -21,7 +25,41 @@ interface NavigationProps {
 
 export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
   const { t } = useLanguage();
-  const { profile, requireAccount } = useAuth();
+  const { profile, requireAccount, isGuest, openAuth, toggleWorkerMode } = useAuth();
+  const { unreadCount } = useNotifications();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const displayName =
+    profile?.fullName ||
+    (profile?.firstName ? `${profile.firstName} ${profile.lastName || ''}`.trim() : profile?.username || 'Your account');
+  const switchMode = async () => {
+    setMenuOpen(false);
+    try {
+      await toggleWorkerMode();
+    } catch (error) {
+      console.warn('Worker mode toggle error:', error);
+    }
+  };
   const [syncStatus, setSyncStatus] = useState<'on' | 'syncing' | 'offline'>('on');
   
   // Real-time Cloud Sync & SOS long press states
@@ -120,7 +158,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   const tabs: { id: Tab; icon: any; label: string }[] = [
     { id: 'home', icon: profile?.isWorkerMode ? Briefcase : Home, label: profile?.isWorkerMode ? 'Worker Pro' : t('nav.home') },
-    { id: 'showcase', icon: Film, label: 'Showcase' },
+    { id: 'showcase', icon: Images, label: 'Showcase' },
     { id: 'marketplace', icon: ShoppingBag, label: t('nav.marketplace') },
     { id: 'services', icon: Briefcase, label: t('nav.services') },
     { id: 'rides', icon: Car, label: t('nav.rides') },
@@ -134,17 +172,17 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
       onMouseLeave={cancelSosTimer}
       onTouchStart={startSosTimer}
       onTouchEnd={cancelSosTimer}
-      className={`h-9 px-3 rounded-full flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider shadow-lg transition-all border outline-none cursor-pointer ${
+      className={`h-10 px-3 rounded-full flex items-center gap-1.5 text-sm font-semibold transition-all border outline-none cursor-pointer ${
         isPressingSOS 
           ? 'bg-rose-600 border-rose-700 text-white animate-pulse scale-95 ring-4 ring-rose-400/30' 
           : sosTriggered 
           ? 'bg-rose-700 border-rose-800 text-white' 
-          : 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+          : 'bg-white text-rose-600 border-rose-200 hover:bg-rose-50'
       }`}
       title="Long-press for 1.2s to record an SOS alert with your location"
     >
       <ShieldAlert size={14} className={isPressingSOS ? 'animate-spin text-white' : 'text-rose-500'} />
-      <span>{isPressingSOS ? 'Holding...' : sosTriggered ? 'SOS Active' : 'SOS'}</span>
+      <span className={isPressingSOS || sosTriggered ? '' : 'hidden sm:inline'}>{isPressingSOS ? 'Holding...' : sosTriggered ? 'SOS active' : 'SOS'}</span>
       {isPressingSOS && (
         <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
       )}
@@ -153,12 +191,12 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
 
   return (
     <>
-      {/* Top header on every screen size: logo + KonnectS name on the left, SOS on the right */}
+      {/* One top bar on every screen: brand, search + filters, notifications, SOS, account */}
       <header className="fixed top-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-b border-slate-200/80 dark:border-slate-800/80 shadow-sm select-none">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 sm:gap-4 px-3 sm:px-6">
           <button
             onClick={() => { haptics.light(); setActiveTab('home'); }}
-            className="flex items-center gap-2.5 border-0 bg-transparent p-0 text-left cursor-pointer outline-none"
+            className="flex shrink-0 items-center gap-2.5 border-0 bg-transparent p-0 text-left cursor-pointer outline-none"
             aria-label="KonnectS home"
           >
             {/* Whole logo, tagline included: object-contain so nothing is cropped */}
@@ -168,13 +206,95 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
               aria-hidden="true"
               width={48}
               height={48}
-              className="h-12 w-12 shrink-0 rounded-xl bg-[#fdf9f6] object-contain"
+              className="h-11 w-11 shrink-0 rounded-xl bg-[#fdf9f6] object-contain"
             />
-            <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">KonnectS</span>
+            <span className="hidden md:inline text-lg font-semibold tracking-tight text-slate-900 dark:text-white">KonnectS</span>
           </button>
-          <div className="shrink-0">{sosButton}</div>
+
+          <div className="flex-1 min-w-0 mx-auto max-w-2xl">
+            <GlobalSearch />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => { haptics.light(); setNotificationsOpen(true); }}
+              aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+              className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer transition-colors"
+            >
+              <Bell size={18} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-xs font-semibold leading-none text-white border-2 border-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {!isGuest && sosButton}
+
+            {isGuest ? (
+              <button
+                type="button"
+                onClick={() => { haptics.light(); openAuth('login'); }}
+                className="cursor-pointer rounded-full border-none bg-brand px-4 h-10 text-sm font-semibold text-white shadow-sm transition-all active:scale-95"
+              >
+                Sign in
+              </button>
+            ) : (
+              <div ref={menuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((o) => !o)}
+                  aria-label="Account menu"
+                  aria-expanded={menuOpen}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border-none bg-transparent p-0 cursor-pointer"
+                >
+                  <UserAvatar
+                    avatarUrl={profile?.avatarUrl || profile?.photoURL}
+                    firstName={profile?.firstName}
+                    lastName={profile?.lastName}
+                    fullName={displayName}
+                    username={profile?.username}
+                    className="h-10 w-10 rounded-full border border-slate-200"
+                    badgeClassName="text-sm font-semibold"
+                  />
+                </button>
+
+                {menuOpen && (
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-xl">
+                    <div className="border-b border-slate-100 px-4 py-3">
+                      <p className="truncate text-sm font-semibold text-slate-900">{displayName}</p>
+                      <p className="text-xs text-slate-500">
+                        {profile?.isWorkerMode ? 'Worker mode' : 'Resident mode'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setMenuOpen(false); setActiveTab('profile'); }}
+                      className="flex w-full items-center justify-between gap-2 border-none bg-transparent px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5"><User size={16} className="text-slate-400" />View profile</span>
+                      <ChevronRight size={15} className="text-slate-300" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={switchMode}
+                      className="flex w-full items-center justify-between gap-2 border-none border-t border-slate-100 bg-transparent px-4 py-3 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <ArrowLeftRight size={16} className="text-slate-400" />
+                        {profile?.isWorkerMode ? 'Switch to Resident mode' : 'Switch to Worker mode'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </header>
+
+      <NotificationsDrawer open={notificationsOpen} onClose={() => setNotificationsOpen(false)} />
 
       {/* Laptop footer navigation (lg and up): the six tabs */}
       <nav aria-label="Main navigation" className="fixed bottom-4 inset-x-0 z-40 hidden lg:flex justify-center select-none pointer-events-none">
@@ -195,9 +315,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
               >
                 <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
                 <span>{tab.label}</span>
-                {tab.id === 'showcase' && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-                )}
               </button>
             );
           })}
@@ -231,9 +348,6 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                   >
                     <Icon size={20} strokeWidth={isActive ? 2.5 : 2} />
                   </motion.div>
-                  {tab.id === 'showcase' && (
-                    <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-                  )}
                 </div>
 
                 <span className={`text-[9.5px] md:text-[11px] font-bold tracking-tight transition-all ${

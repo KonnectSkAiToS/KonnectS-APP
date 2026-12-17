@@ -3,15 +3,17 @@ import { Star, Shield, Check, MessageSquare, Award, ArrowRight, User } from 'luc
 import { collection, query, where, getDocs, addDoc, serverTimestamp, orderBy } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { reviewerFirstName } from '../features/jobs/model';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export interface Review {
   id?: string;
   providerId?: string;
-  reviewerName: string;
+  /** Set on worker reviews written after a completed KonnectS job (the only kind accepted now). */
+  bookingId?: string;
+  reviewerName?: string;
   rating: number;
   comment: string;
-  isVerified: boolean;
   createdAt?: any;
 }
 
@@ -26,7 +28,10 @@ interface TestimonialsProps {
 }
 
 export function Testimonials({ providerId, providerName, productId, productName, onReviewAdded }: TestimonialsProps) {
-  const { profile, requireAccount } = useAuth();
+  const { user, profile, requireAccount } = useAuth();
+  // Worker reviews can only be written by the customer of a completed job (from Home or
+  // My quote requests), so for a worker this list is read-only.
+  const canWrite = Boolean(productId);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [rating, setRating] = useState(5);
@@ -76,28 +81,20 @@ export function Testimonials({ providerId, providerName, productId, productName,
   }, [fetchReviews]);
 
   const handleSubmitReview = async (e: React.FormEvent) => {
-    if (!requireAccount()) return;
     e.preventDefault();
+    if (!canWrite || !requireAccount() || !user || user.isAnonymous) return;
     if (!comment.trim()) return;
 
     setSubmitting(true);
     try {
-      const reviewData: any = {
-        reviewerName: profile?.username || 'Verified Resident',
+      const name = reviewerFirstName(profile);
+      await addDoc(collection(db, 'reviews'), {
+        userId: user.uid,
+        productId,
         rating,
         comment: comment.trim(),
-        isVerified: true,
-      };
-
-      if (productId) {
-        reviewData.productId = productId;
-      } else {
-        reviewData.providerId = providerId || 'spro-general';
-      }
-
-      await addDoc(collection(db, 'reviews'), {
-        ...reviewData,
-        createdAt: serverTimestamp()
+        ...(name ? { reviewerName: name } : {}),
+        createdAt: serverTimestamp(),
       });
 
       setComment('');
@@ -128,9 +125,9 @@ export function Testimonials({ providerId, providerName, productId, productName,
     }
   };
 
-  const averageRating = reviews.length > 0 
+  const averageRating = reviews.length > 0
     ? (reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1)
-    : '5.0';
+    : '–';
 
   return (
     <div className="space-y-6 pt-5 mt-6 border-t border-slate-100">
@@ -138,7 +135,7 @@ export function Testimonials({ providerId, providerName, productId, productName,
         <div>
           <h4 className="text-xs font-black text-slate-900 uppercase tracking-widest flex items-center space-x-1.5">
             <Award size={14} className="text-indigo-600" />
-            <span>Verified Testimonials</span>
+            <span>Reviews</span>
           </h4>
           <p className="text-[10px] text-slate-400 font-bold uppercase mt-1 leading-none">Trust-score for {displayTargetName}</p>
         </div>
@@ -155,7 +152,9 @@ export function Testimonials({ providerId, providerName, productId, productName,
       ) : reviews.length === 0 ? (
         <div className="p-5 text-center bg-slate-50 border border-transparent rounded-2xl">
           <p className="text-[10px] text-slate-450 font-bold uppercase tracking-wider">No customer feedback posted yet.</p>
-          <p className="text-[9px] text-slate-400 mt-0.5 font-medium">Be the first client to post a recommendation!</p>
+          <p className="text-[9px] text-slate-400 mt-0.5 font-medium">
+            {canWrite ? 'Be the first to review it.' : 'Reviews come from customers who finished a job through KonnectS.'}
+          </p>
         </div>
       ) : (
         <div className="space-y-3 max-h-[250px] overflow-y-auto no-scrollbar pr-1">
@@ -164,12 +163,12 @@ export function Testimonials({ providerId, providerName, productId, productName,
               <div className="flex justify-between items-center">
                 <div className="flex items-center space-x-1.5">
                   <div className="w-5 h-5 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 text-[9px] font-black uppercase">
-                    {rev.reviewerName.charAt(0)}
+                    {(rev.reviewerName || 'C').charAt(0)}
                   </div>
-                  <span className="text-[11px] font-black text-slate-800">{rev.reviewerName}</span>
-                  {rev.isVerified && (
+                  <span className="text-[11px] font-black text-slate-800">{rev.reviewerName || 'Customer'}</span>
+                  {rev.bookingId && (
                     <span className="inline-flex items-center text-[7px] font-black uppercase tracking-wider px-1 py-0.5 rounded bg-emerald-50 text-emerald-600 border border-emerald-100">
-                      <Check size={8} className="mr-0.5 stroke-[3]" /> Verified
+                      <Check size={8} className="mr-0.5 stroke-[3]" /> Verified job
                     </span>
                   )}
                 </div>
@@ -191,8 +190,14 @@ export function Testimonials({ providerId, providerName, productId, productName,
         </div>
       )}
 
-      {/* Add new review form */}
-      <form onSubmit={(e) => { handleSubmitReview(e); speakReviewConfirmation(); }} className="p-4 bg-indigo-50/30 border border-indigo-150/45 rounded-2xl space-y-3.5">
+      {!canWrite && (
+        <p className="text-[10px] text-slate-500 font-medium">
+          Hired them through KonnectS? Once you confirm the job is done, you can review them from Home.
+        </p>
+      )}
+
+      {/* Add new review form (products only) */}
+      {canWrite && <form onSubmit={(e) => { handleSubmitReview(e); speakReviewConfirmation(); }} className="p-4 bg-indigo-50/30 border border-indigo-150/45 rounded-2xl space-y-3.5">
         <span className="text-[9px] font-black uppercase tracking-widest text-indigo-650 block">Share a Verified Recommendation</span>
         
         {/* Star Selection */}
@@ -238,7 +243,7 @@ export function Testimonials({ providerId, providerName, productId, productName,
             <ArrowRight size={14} />
           </button>
         </div>
-      </form>
+      </form>}
     </div>
   );
 }

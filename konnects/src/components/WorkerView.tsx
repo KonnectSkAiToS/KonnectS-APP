@@ -14,7 +14,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, Clock, MapPin, PoundSterling, Bell, MessageSquare, ToggleLeft, ToggleRight, Search, Settings, AlertCircle, User, Shield, Wrench, CreditCard, Users, ShieldCheck, TrendingUp, CheckCircle2, Star, Zap, Package, ArrowRight, Briefcase, ScanFace, FileText, Award, DollarSign, Calendar, Sparkles, Plus, Image } from 'lucide-react';
 import { VerificationStatus } from './VerificationStatus';
 import { WorkHistoryModule } from './WorkHistoryModule';
-import { WorkerReelsModule } from './WorkerReelsModule';
+import { ManagePortfolio } from '../features/showcase';
+import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
+import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
+import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
 
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
@@ -89,7 +92,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
 
   // Subtabbing and Pro Toolkit states
-  const [subTab, setSubTab] = useState<'requests' | 'history' | 'reels' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax'>('requests');
+  const [subTab, setSubTab] = useState<'requests' | 'history' | 'portfolio' | 'bills' | 'toolkit' | 'crm' | 'earnings_tax'>('requests');
   const [quoteDistance, setQuoteDistance] = useState<number>(5);
   const [quoteHours, setQuoteHours] = useState<number>(2);
   const [quoteIsFreeNear, setQuoteIsFreeNear] = useState<boolean>(false);
@@ -257,10 +260,11 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   useEffect(() => {
     if (!profile?.uid) return;
 
-    // Listen for bookings that are 'pending' or assigned to this worker
+    // Open jobs on the job board. Jobs this worker has taken are in "Your jobs" (WorkerJobsPanel);
+    // other workers' accepted jobs are not shown.
     const q = query(
       collection(db, 'bookings'),
-      where('status', 'in', ['pending', 'accepted']),
+      where('status', '==', 'pending'),
       orderBy('createdAt', 'desc')
     );
 
@@ -1495,7 +1499,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
         {[
           { id: 'requests', label: 'Orders' },
           { id: 'history', label: 'Work' },
-          { id: 'reels', label: 'Reels 🎬' },
+          { id: 'portfolio', label: 'Portfolio' },
           { id: 'bills', label: 'Bills' },
           { id: 'crm', label: 'CRM' },
           { id: 'earnings_tax', label: 'HMRC & Tax' },
@@ -1517,6 +1521,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'requests' && (
         <>
+          <IncomingQuotesPanel onChat={onChat} />
+          <WorkerJobsPanel onChat={onChat} />
           {/* Active Requests */}
           <section className="mb-10">
             <div className="flex justify-between items-center mb-6">
@@ -1616,58 +1622,22 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
       )}
 
       {subTab === 'history' && (
-        <section className="mb-10 space-y-4">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-extrabold text-base tracking-tight text-slate-900">Completed Service Orders</h3>
-            <span className="text-[10px] bg-slate-900 text-white px-2.5 py-1 rounded-full font-black font-mono">3 DELIVERED</span>
+        <section className="mb-10 space-y-3">
+          <div>
+            <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">Completed jobs</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Jobs the customer confirmed as done, with their reviews. Add photos to show them as Verified jobs.</p>
           </div>
-          {[
-            { client: 'Samantha K.', type: 'Emergency Locksmith Support', price: 90.00, date: '04 Jun 2026', carbonSaved: '1.2 kg CO₂', communityBonus: 'Standard Payout' },
-            { client: 'Julian R.', type: 'Leak piping repair', price: 110.00, date: '01 Jun 2026', carbonSaved: '0.8 kg CO₂', communityBonus: 'Approved Pro' },
-            { client: 'Marta S.', type: 'Kitchen tap replacement', price: 65.00, date: '28 May 2026', carbonSaved: '1.5 kg CO₂', communityBonus: 'Free Near Hub (£1 Fee Paid)' }
-          ].map((h, i) => (
-            <div key={i} className="bg-white rounded-[28px] border border-slate-100 p-5 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-10 h-10 bg-indigo-50 text-indigo-650 rounded-xl flex items-center justify-center">
-                    <Briefcase size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-black text-slate-900">{h.type}</p>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Client: {h.client} • {h.date}</p>
-                  </div>
-                </div>
-                <p className="font-extrabold text-sm text-slate-900">£{h.price.toFixed(2)}</p>
-              </div>
-              <div className="flex items-center justify-between pt-2.5 border-t border-slate-50 text-[10px] font-bold text-slate-500">
-                <span>🌿 Carbon Neutral Offset: <strong className="text-emerald-600 font-extrabold">{h.carbonSaved}</strong></span>
-                <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[8px] font-black uppercase">{h.communityBonus}</span>
-              </div>
-            </div>
-          ))}
+          <CompletedJobsPanel />
         </section>
       )}
 
-      {subTab === 'reels' && (
-        <section className="mb-10 space-y-4">
-          <div className="p-4 bg-gradient-to-r from-indigo-900 to-slate-900 rounded-3xl text-white flex items-center justify-between shadow-md">
-            <div>
-              <span className="text-[9px] uppercase font-black tracking-widest text-indigo-300 block">Dedicated Separate Space</span>
-              <h4 className="text-xs font-black text-white mt-0.5">Showcase Space: Reels, Work Pics & Post Area</h4>
-              <p className="text-[10px] text-slate-350 mt-0.5">Explore the dedicated public space accessible from bottom navigation and header.</p>
-            </div>
-            <button
-              onClick={() => {
-                if ((window as any).__navigateTab) {
-                  (window as any).__navigateTab('showcase');
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-white text-slate-900 font-black text-[10px] uppercase tracking-wider shrink-0 active:scale-95 transition-all cursor-pointer border-none"
-            >
-              Open Full Space &rarr;
-            </button>
+      {subTab === 'portfolio' && (
+        <section className="mb-10 space-y-3">
+          <div>
+            <h3 className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">Your portfolio</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Photos of your finished jobs. Customers nearby see them in Showcase.</p>
           </div>
-          <WorkerReelsModule />
+          <ManagePortfolio />
         </section>
       )}
 

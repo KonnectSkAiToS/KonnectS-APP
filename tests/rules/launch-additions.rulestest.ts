@@ -10,9 +10,10 @@ import {
   addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp,
   setDoc, Timestamp, updateDoc, writeBatch,
 } from 'firebase/firestore';
+import { validItem } from './portfolioFixtures';
 
 // Covers the launch rules additions: onboarding fields on /users, contact
-// preferences, the worker showcase collections, activity_logs appends, the
+// preferences, activity_logs appends, the
 // items title limit, and the support-portal grants the portal sign-in needs.
 // Run with: npm run test:rules (needs the Firestore emulator / Java).
 
@@ -151,51 +152,6 @@ describe('sign-up and onboarding fields', () => {
   });
 });
 
-// ================= WORKER SHOWCASE =================
-describe('worker showcase collections', () => {
-  const seedReel = (id: string, workerId = 'wanda') =>
-    seed((db) => setDoc(doc(db, 'worker_reels', id), {
-      workerId, title: 'Boiler swap', likesCount: 3, createdAt: Timestamp.now(),
-    }));
-
-  it('lets a worker create their own reel, post and work photo', async () => {
-    await seedUser('wanda', { isWorker: true, isWorkerMode: true });
-    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), {
-      workerId: 'wanda', title: 'Boiler swap', createdAt: serverTimestamp(),
-    }));
-    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_posts'), {
-      workerId: 'wanda', body: 'Now booking May', createdAt: serverTimestamp(),
-    }));
-    await assertSucceeds(addDoc(collection(as('wanda'), 'work_photos'), {
-      workerId: 'wanda', mediaUrl: 'https://example.com/a.jpg', createdAt: serverTimestamp(),
-    }));
-  });
-
-  it('blocks creating showcase content as someone else', async () => {
-    await assertFails(addDoc(collection(as('mallory'), 'worker_reels'), {
-      workerId: 'wanda', title: 'Fake', createdAt: serverTimestamp(),
-    }));
-  });
-
-  it('lets signed-in users read reels but not anonymous users', async () => {
-    await seedReel('r1');
-    await assertSucceeds(getDoc(doc(as('bob'), 'worker_reels', 'r1')));
-    await assertFails(getDoc(doc(anon(), 'worker_reels', 'r1')));
-  });
-
-  it('allows exactly one like at a time from other users', async () => {
-    await seedReel('r1');
-    await assertSucceeds(updateDoc(doc(as('bob'), 'worker_reels', 'r1'), { likesCount: 4 }));
-    await assertFails(updateDoc(doc(as('bob'), 'worker_reels', 'r1'), { likesCount: 9 }));
-  });
-
-  it('only lets the owner delete a reel', async () => {
-    await seedReel('r1');
-    await assertFails(deleteDoc(doc(as('bob'), 'worker_reels', 'r1')));
-    await assertSucceeds(deleteDoc(doc(as('wanda'), 'worker_reels', 'r1')));
-  });
-});
-
 // ================= ACTIVITY LOGS =================
 describe('activity_logs', () => {
   it('lets signed-in users append but only admins read', async () => {
@@ -227,7 +183,6 @@ describe('normal user vs worker', () => {
   const item = (sellerId: string) => ({
     sellerId, title: 'Chair', price: 5, isFree: false, status: 'available', createdAt: serverTimestamp(),
   });
-  const showcase = (workerId: string) => ({ workerId, title: 'Boiler swap', createdAt: serverTimestamp() });
 
   beforeEach(async () => {
     await seedUser('cora'); // normal user, never a worker
@@ -236,9 +191,7 @@ describe('normal user vs worker', () => {
     await seed((db) => setDoc(doc(db, 'items', 'i1'), {
       sellerId: 'wanda', title: 'Bike', price: 100, isFree: false, status: 'available', createdAt: Timestamp.now(),
     }));
-    await seed((db) => setDoc(doc(db, 'worker_reels', 'r1'), {
-      workerId: 'wanda', title: 'Boiler swap', likesCount: 0, createdAt: Timestamp.now(),
-    }));
+    await seed((db) => setDoc(doc(db, 'portfolio_items', 'p1'), { ...validItem('wanda', 'p1'), createdAt: Timestamp.now() }));
     await seed((db) => setDoc(doc(db, 'bookings', 'b1'), {
       customerId: 'cora', serviceType: 'cleaning', status: 'pending', createdAt: Timestamp.now(),
     }));
@@ -253,24 +206,20 @@ describe('normal user vs worker', () => {
     await assertSucceeds(addDoc(collection(as('wanda'), 'items'), item('wanda')));
   });
 
-  it('blocks a normal user from posting reels, posts and work photos', async () => {
+  it('blocks a normal user from posting portfolio work', async () => {
     for (const uid of ['cora', 'wes']) {
-      await assertFails(addDoc(collection(as(uid), 'worker_reels'), showcase(uid)));
-      await assertFails(addDoc(collection(as(uid), 'worker_posts'), showcase(uid)));
-      await assertFails(addDoc(collection(as(uid), 'work_photos'), showcase(uid)));
+      await assertFails(setDoc(doc(as(uid), 'portfolio_items', `n-${uid}`), validItem(uid, `n-${uid}`)));
     }
   });
 
-  it('lets a worker post reels, posts and work photos', async () => {
-    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_reels'), showcase('wanda')));
-    await assertSucceeds(addDoc(collection(as('wanda'), 'worker_posts'), showcase('wanda')));
-    await assertSucceeds(addDoc(collection(as('wanda'), 'work_photos'), showcase('wanda')));
+  it('lets a worker post portfolio work', async () => {
+    await assertSucceeds(setDoc(doc(as('wanda'), 'portfolio_items', 'p2'), validItem('wanda', 'p2')));
   });
 
-  it('lets a normal user view, buy and book: read items and reels, make offers, book services, like reels', async () => {
+  it('lets a normal user view, buy and book: read items and portfolios, make offers, book services', async () => {
     for (const uid of ['cora', 'wes']) {
       await assertSucceeds(getDoc(doc(as(uid), 'items', 'i1')));
-      await assertSucceeds(getDoc(doc(as(uid), 'worker_reels', 'r1')));
+      await assertSucceeds(getDoc(doc(as(uid), 'portfolio_items', 'p1')));
       await assertSucceeds(addDoc(collection(as(uid), 'offers'), {
         itemId: 'i1', sellerId: 'wanda', buyerId: uid, offerPrice: 50, status: 'pending', createdAt: serverTimestamp(),
       }));
@@ -278,7 +227,6 @@ describe('normal user vs worker', () => {
         customerId: uid, serviceType: 'cleaning', status: 'pending', createdAt: serverTimestamp(),
       }));
     }
-    await assertSucceeds(updateDoc(doc(as('cora'), 'worker_reels', 'r1'), { likesCount: 1 }));
   });
 
   it('blocks a normal user from taking a service job, but not a worker', async () => {
@@ -294,7 +242,7 @@ describe('normal user vs worker', () => {
     await assertFails(addDoc(collection(as('will'), 'bookings'), booking()));
     // Viewing still works in worker mode.
     await assertSucceeds(getDoc(doc(as('will'), 'items', 'i1')));
-    await assertSucceeds(getDoc(doc(as('will'), 'worker_reels', 'r1')));
+    await assertSucceeds(getDoc(doc(as('will'), 'portfolio_items', 'p1')));
     // Switch back to user mode, then buying and booking work.
     await assertSucceeds(updateDoc(doc(as('will'), 'users', 'will'), { isWorkerMode: false }));
     await assertSucceeds(addDoc(collection(as('will'), 'offers'), offer()));
@@ -446,12 +394,6 @@ describe('guest browsing (anonymous auth)', () => {
     }));
   });
 
-  it('blocks a guest from liking a reel', async () => {
-    await seed((db) => setDoc(doc(db, 'worker_reels', 'reel1'), {
-      workerId: 'alice', likesCount: 3, createdAt: Timestamp.now(),
-    }));
-    await assertFails(updateDoc(doc(asGuest(), 'worker_reels', 'reel1'), { likesCount: 4 }));
-  });
   // The guest tab is explore-only. Each write below is valid for a real
   // signed-in account in the right mode (checked first), so the only
   // thing stopping the guest is that the session is anonymous.
@@ -462,7 +404,6 @@ describe('guest browsing (anonymous auth)', () => {
     await seedUser('bea');
     await seed(async (db) => {
       await setDoc(doc(db, 'items', 'item1'), { sellerId: 'alice', title: 'Bike', price: 50, isFree: false, status: 'available', createdAt: Timestamp.now() });
-      await setDoc(doc(db, 'worker_reels', 'reel1'), { workerId: 'alice', likesCount: 3, createdAt: Timestamp.now() });
       await setDoc(doc(db, 'bookings', 'b1'), { customerId: 'alice', serviceType: 'cleaning', status: 'pending', createdAt: Timestamp.now() });
       await setDoc(doc(db, 'discussions', 'd1'), { authorId: 'alice', title: 'Hi', content: 'x', replies: [], reactions: 0, createdAt: Timestamp.now() });
       await setDoc(doc(db, 'community_pulse', 'p1'), { supportersCount: 0, rsvpedUsers: [] });
@@ -473,10 +414,8 @@ describe('guest browsing (anonymous auth)', () => {
       ['make an offer', (db, uid) => addDoc(collection(db, 'offers'), { itemId: 'item1', sellerId: 'alice', buyerId: uid, offerPrice: 40, status: 'pending', createdAt: serverTimestamp() })],
       ['book a service', (db, uid) => addDoc(collection(db, 'bookings'), { customerId: uid, serviceType: 'cleaning', status: 'pending', createdAt: serverTimestamp() })],
       ['send a message', (db, uid) => addDoc(collection(db, 'chats'), { senderId: uid, recipientId: 'alice', participants: [uid, 'alice'], text: 'hi', roomId: `${uid}_alice`, timestamp: serverTimestamp() })],
-      ['post a reel', (db, uid) => addDoc(collection(db, 'worker_reels'), { workerId: uid, title: 'Fix', createdAt: serverTimestamp() })],
-      ['write a post', (db, uid) => addDoc(collection(db, 'worker_posts'), { workerId: uid, body: 'Tip', createdAt: serverTimestamp() })],
-      ['upload a work photo', (db, uid) => addDoc(collection(db, 'work_photos'), { workerId: uid, mediaUrl: 'https://example.com/a.jpg', createdAt: serverTimestamp() })],
-      ['like a reel', (db) => updateDoc(doc(db, 'worker_reels', 'reel1'), { likesCount: 4 })],
+      ['post portfolio work', (db, uid) => setDoc(doc(db, 'portfolio_items', `g-${uid}`), validItem(uid, `g-${uid}`))],
+      ['save a worker', (db, uid) => setDoc(doc(db, 'users', uid, 'saved_workers', 'alice'), { createdAt: serverTimestamp() })],
       ['start a discussion', (db, uid) => addDoc(collection(db, 'discussions'), { authorId: uid, title: 'Q', content: 'x', createdAt: serverTimestamp() })],
       ['comment on a discussion', (db, uid) => updateDoc(doc(db, 'discussions', 'd1'), { replies: [{ authorId: uid, text: 'hi' }] })],
       ['react to a discussion', (db) => updateDoc(doc(db, 'discussions', 'd1'), { reactions: 1 })],

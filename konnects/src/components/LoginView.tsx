@@ -7,7 +7,8 @@ import { useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../contexts/AuthContext';
 import { PhoneVerification } from './PhoneVerification';
-import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Calendar, Heart, ShieldCheck, Apple, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
+import { AppleIcon, GoogleIcon, MicrosoftIcon } from '../features/auth/BrandIcons';
+import { type LucideIcon, LogIn, UserPlus, HelpCircle, ArrowLeft, Eye, EyeOff, Mail, Lock, User, Phone, Calendar, Heart, ShieldCheck, CheckCircle2, FileText, Info, Compass } from 'lucide-react';
 import { haptics } from '../utils/haptics';
 
 // The OTP step is a simulation: the code is generated in the browser and nothing is actually sent.
@@ -26,6 +27,10 @@ const isValidMobile = (v: string) => {
   return /^\+?[0-9\s().-]+$/.test(v.trim()) && digits.length >= 7 && digits.length <= 15;
 };
 
+/** Shared look for every text field on the auth screens (sign-up). */
+const authInput = 'h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 text-base sm:text-sm font-medium text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/20';
+const authIcon = 'absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none';
+
 /** Password input with its own show/hide toggle (used for both password fields on sign-up). */
 function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoComplete }: {
   name: string;
@@ -38,25 +43,26 @@ function PasswordField({ name, placeholder, value, onChange, icon: Icon, autoCom
   const [visible, setVisible] = useState(false);
   return (
     <div className="relative">
-      <Icon size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+      <Icon size={18} aria-hidden="true" className={authIcon} />
       <input
         name={name}
         type={visible ? 'text' : 'password'}
         placeholder={placeholder}
+        aria-label={placeholder}
         value={value}
         onChange={onChange}
         required
         autoComplete={autoComplete}
-        className="w-full pl-11 pr-12 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold"
+        className={`${authInput} pl-11 pr-12`}
       />
       <button
         type="button"
         onClick={() => setVisible(v => !v)}
         aria-label={visible ? 'Hide password' : 'Show password'}
         aria-pressed={visible}
-        className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+        className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 cursor-pointer"
       >
-        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+        {visible ? <EyeOff size={18} /> : <Eye size={18} />}
       </button>
     </div>
   );
@@ -87,7 +93,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
   // Terms & consent states (unticked by default: consent must be an active choice)
   const [agreeTerms, setAgreeTerms] = useState(false);
-  const [agreeEmailContact, setAgreeEmailContact] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
 
   // Form State
@@ -124,17 +129,13 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
     try {
       if (mode === 'login') {
-        if (!agreeTerms) {
-          throw new Error("Please accept the Terms and Conditions to log in.");
-        }
-        localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
         const finalEmail = formData.email;
 
         // Sign-in is by email only. Looking up a username or mobile number before sign-in would
         // let anyone read other people's email addresses, so that lookup was removed.
         // Mobile users sign in with a text code instead (the "verify-account" screen).
         if (formData.email && !formData.email.includes('@')) {
-          throw new Error("Please sign in with your email address. If you use a mobile number, choose \"Sign in with mobile code\".");
+          throw new Error("Please enter the email address you signed up with.");
         }
 
         await emailSignIn(finalEmail, formData.password);
@@ -173,7 +174,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         if (!/^[a-z0-9_.]+$/.test(formData.username.trim().toLowerCase())) {
           throw new Error("Username can only use lowercase letters, numbers, underscores and dots.");
         }
-        localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
         if (formData.password !== formData.confirmPassword) {
           throw new Error("Passwords do not match");
         }
@@ -254,7 +254,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
       if (!generatedOtp || enteredCode !== generatedOtp) {
         throw new Error("Invalid OTP code. Please check the code and try again.");
       }
-      localStorage.setItem('emailContactConsent', agreeEmailContact ? 'true' : 'false');
       localStorage.setItem('otpVerificationChannel', otpChannel);
       await emailSignUp(formData, formData.password);
       haptics.success();
@@ -331,6 +330,12 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
         msg = provider === 'apple'
           ? "Apple sign-in is not available yet. Please sign in with your email and password, or with Google."
           : `${providerLabel} sign-in is not available yet. Please sign in with your email and password, or with Google.`;
+      } else if (code.includes('auth/popup-blocked')) {
+        msg = `Your browser blocked the ${providerLabel} sign-in window. Allow pop-ups for this site and try again.`;
+      } else if (code.includes('auth/unauthorized-domain')) {
+        msg = `${providerLabel} sign-in is not enabled for this web address yet.`;
+      } else if (code.includes('auth/network-request-failed')) {
+        msg = "Network error. Check your connection and try again.";
       } else if (code.includes('auth/account-exists-with-different-credential')) {
         msg = "An account already exists with the same email address but different sign-in credentials. Please sign in using your original method.";
       }
@@ -341,29 +346,32 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
   };
 
   const socialLogins = [
-    { name: 'Google', icon: 'https://www.google.com/favicon.ico', action: () => handleSocialLogin('google'), bg: 'bg-white', text: 'text-slate-700' },
-    { name: 'Apple ID', icon: null, action: () => handleSocialLogin('apple'), bg: 'bg-white', text: 'text-black fill-black', lucide: Apple },
-    { name: 'Microsoft', icon: 'https://www.microsoft.com/favicon.ico', action: () => handleSocialLogin('microsoft'), bg: 'bg-white', text: 'text-slate-700' }
+    { name: 'Google', Icon: GoogleIcon, className: '', action: () => handleSocialLogin('google') },
+    { name: 'Apple', Icon: AppleIcon, className: 'text-black', action: () => handleSocialLogin('apple') },
+    { name: 'Microsoft', Icon: MicrosoftIcon, className: '', action: () => handleSocialLogin('microsoft') },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6">
+    <div className="relative min-h-dvh bg-slate-50 flex flex-col items-center justify-center px-4 py-4">
       {onClose && (
-        <button
-          type="button"
-          onClick={onClose}
-          className="mb-4 self-start rounded-xl bg-white px-4 py-2 text-[11px] font-extrabold uppercase tracking-widest text-slate-600 shadow-sm transition-all active:scale-95 border-none cursor-pointer"
-        >
-          ← Back to browsing
-        </button>
+        <div className="mb-3 w-full max-w-md lg:absolute lg:left-6 lg:top-6 lg:mb-0 lg:w-auto">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 active:scale-95"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            Back to browsing
+          </button>
+        </div>
       )}
       <motion.div
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-md bg-white rounded-[40px] shadow-2xl shadow-slate-200/50 p-8 border border-white"
+        className="w-full max-w-md bg-white rounded-3xl shadow-xl shadow-slate-300/40 p-5 sm:p-6 border border-slate-100"
       >
-        <div className="flex justify-center mb-6">
-          <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="w-28 h-28 rounded-[28px] object-cover shadow-lg shadow-brand/20" />
+        <div className="flex justify-center mb-4">
+          <img src="/assets/logo-full.png" alt="KonnectS — Third hand for you" className="w-16 h-16 [@media(max-height:760px)]:w-12 [@media(max-height:760px)]:h-12 rounded-2xl object-cover shadow-md shadow-brand/20" />
         </div>
 
         <AnimatePresence mode="wait">
@@ -522,7 +530,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     disabled={loading}
                     className="flex items-center justify-center h-14 rounded-2xl border border-slate-100 bg-white hover:bg-slate-50 shadow-sm transition-all active:scale-90"
                   >
-                    {s.lucide ? <s.lucide className={s.text} size={22} /> : <img src={s.icon!} className="w-5 h-5" alt={s.name} />}
+                    <s.Icon size={22} className={s.className} />
                   </button>
                 ))}
               </div>
@@ -536,44 +544,48 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 20, opacity: 0 }}
               onSubmit={handleAuth}
-              className="space-y-4"
+              className="space-y-3"
             >
-              <div className="flex items-center space-x-4 mb-4">
-                <button type="button" onClick={() => setMode('gateway')} className="p-2 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors">
-                  <ArrowLeft size={18} />
-                </button>
-                <h1 className="text-xl font-black tracking-tight">Log In</h1>
+              <div className="text-center">
+                <div>
+                  <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900">Log in</h1>
+                  <p className="text-sm text-slate-600">Welcome back to KonnectS</p>
+                </div>
               </div>
-
 
               <div className="space-y-3">
                 <div className="relative">
-                  <User size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <User size={18} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
                     name="email"
                     type="text"
                     required
+                    aria-label="Email address"
+                    autoComplete="username"
                     placeholder="Email address"
                     value={formData.email}
                     onChange={handleChange}
-                    className="w-full pl-12 pr-4 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all text-xs"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-4 text-base sm:text-sm font-medium text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/20"
                   />
                 </div>
                 <div className="relative">
-                  <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <Lock size={18} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
                   <input
                     name="password"
                     type={showPass ? 'text' : 'password'}
                     required
+                    aria-label="Password"
+                    autoComplete="current-password"
                     placeholder="Password"
                     value={formData.password}
                     onChange={handleChange}
-                    className="w-full pl-12 pr-12 py-4 bg-slate-50 rounded-2xl outline-none focus:ring-2 focus:ring-brand font-medium placeholder:text-slate-400 transition-all"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-11 pr-12 text-base sm:text-sm font-medium text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/20"
                   />
                   <button 
                     type="button" 
+                    aria-label={showPass ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPass(!showPass)} 
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 p-1 rounded-full hover:bg-slate-100 transition-colors"
+                    className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                   >
                     <AnimatePresence mode="wait">
                       <motion.div
@@ -590,63 +602,23 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 </div>
               </div>
 
-              <div className="flex justify-between px-1">
-                <button type="button" onClick={() => setMode('forgot')} className="text-[10px] font-black text-brand uppercase tracking-widest hover:underline">Forgot password?</button>
-                <div className="flex flex-col items-end space-y-1">
-                  <button type="button" onClick={() => setMode('verify-account')} className="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:underline">Sign in with mobile code</button>
-                </div>
-              </div>
-
-              {/* Terms & Conditions and Future Email Contact Consent */}
-              <div className="space-y-2.5 p-3.5 bg-slate-50 rounded-2xl border border-slate-150 text-left">
-                <div className="flex items-start space-x-2.5">
-                  <input
-                    id="loginAgreeTerms"
-                    type="checkbox"
-                    checked={agreeTerms}
-                    onChange={(e) => setAgreeTerms(e.target.checked)}
-                    required
-                    className="mt-0.5 accent-brand cursor-pointer shrink-0"
-                  />
-                  <label htmlFor="loginAgreeTerms" className="text-[10px] font-bold text-slate-600 leading-normal select-none">
-                    I accept the{' '}
-                    <button
-                      type="button"
-                      onClick={() => setShowTermsModal(true)}
-                      className="text-brand hover:underline font-extrabold text-blue-600 dark:text-blue-400"
-                    >
-                      Terms & Conditions and Privacy Policy
-                    </button>{' '}
-                    (App is strictly for communication purposes; ultimate decisions remain with individual users).
-                  </label>
-                </div>
-
-                <div className="flex items-start space-x-2.5 pt-2 border-t border-slate-200/60">
-                  <input
-                    id="loginAgreeEmail"
-                    type="checkbox"
-                    checked={agreeEmailContact}
-                    onChange={(e) => setAgreeEmailContact(e.target.checked)}
-                    className="mt-0.5 accent-brand cursor-pointer shrink-0"
-                  />
-                  <label htmlFor="loginAgreeEmail" className="text-[10px] font-bold text-slate-600 leading-normal select-none">
-                    I agree to receive future email communications, account updates, and notices from KonnectS for communication purposes.
-                  </label>
-                </div>
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setMode('forgot')} className="min-h-8 cursor-pointer text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded">Forgot password?</button>
               </div>
 
               <AnimatePresence>
                 {error && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0 }}
-                    className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex items-start space-x-3"
+                    role="alert"
+                    className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-start gap-3"
                   >
-                    <HelpCircle size={18} className="text-rose-500 mt-0.5 flex-shrink-0" />
+                    <HelpCircle size={20} className="text-rose-600 mt-0.5 flex-shrink-0" />
                     <div className="flex-1">
-                      <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Identity Check</p>
-                      <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
+                      <p className="text-sm font-semibold text-rose-800">Couldn’t sign you in</p>
+                      <p className="mt-0.5 text-sm text-rose-700 leading-snug">{error}</p>
                     </div>
                   </motion.div>
                 )}
@@ -655,14 +627,14 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               <button 
                 type="submit" 
                 disabled={loading}
-                className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/20 active:scale-95 transition-all flex items-center justify-center space-x-2"
+                className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-lg shadow-slate-900/20 transition-all hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
               >
-                {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> : <span>Login</span>}
+                {loading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div> : <span>Log in</span>}
               </button>
 
-              <div className="relative py-4">
-                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-100"></div></div>
-                <div className="relative flex justify-center text-[10px] uppercase tracking-widest"><span className="bg-white px-2 text-slate-300 font-bold">Social Login</span></div>
+              <div className="relative py-1">
+                <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200"></div></div>
+                <div className="relative flex justify-center"><span className="bg-white px-3 text-xs font-medium text-slate-600">or continue with</span></div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
@@ -672,16 +644,36 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     type="button"
                     onClick={s.action}
                     disabled={loading}
-                    className={`flex items-center justify-center h-14 rounded-2xl border border-slate-100 shadow-sm ${s.bg} transition-all active:scale-90 disabled:opacity-50`}
+                    aria-label={`Continue with ${s.name}`}
+                    title={s.name}
+                    className={`flex h-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 shadow-sm bg-white transition-all hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 active:scale-95 disabled:opacity-50`}
                   >
-                    {s.lucide ? <s.lucide className={s.text} size={22} /> : <img src={s.icon!} className="w-5 h-5" alt={s.name} />}
+                    <s.Icon size={22} className={s.className} />
                   </button>
                 ))}
               </div>
 
-              <p className="text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-6">
-                New to KonnectS? <button type="button" onClick={() => setMode('signup')} className="text-brand hover:underline">Create Account</button>
+              <p className="text-center text-xs leading-relaxed text-slate-600">
+                By continuing, you agree to our{' '}
+                <button
+                  type="button"
+                  onClick={() => setShowTermsModal(true)}
+                  className="cursor-pointer rounded font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                >
+                  Terms & Conditions and Privacy Policy
+                </button>.
               </p>
+
+              <div className="space-y-2 text-center">
+                <p className="text-sm text-slate-600">Don’t have an account yet?</p>
+                <button
+                  type="button"
+                  onClick={() => { haptics.light(); setMode('signup'); }}
+                  className="h-10 w-full cursor-pointer rounded-xl border border-slate-300 bg-transparent px-5 text-sm font-semibold text-slate-900 transition-all hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 active:scale-[0.98]"
+                >
+                  Create account
+                </button>
+              </div>
             </motion.form>
           )}
 
@@ -692,92 +684,78 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -20, opacity: 0 }}
               onSubmit={handleAuth}
-              className="space-y-4"
+              className="space-y-3"
             >
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center space-x-3">
-                  <button
-                    type="button"
-                    aria-label="Back"
-                    onClick={() => { setError(null); if (signupStep === 2) setSignupStep(1); else setMode('gateway'); }}
-                    className="p-2 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
-                  >
-                    <ArrowLeft size={18} />
-                  </button>
-                  <h1 className="text-xl font-black tracking-tight">New Account</h1>
+              <div className="space-y-3">
+                <div className="relative text-center">
+                  {signupStep === 2 && (
+                    <button
+                      type="button"
+                      aria-label="Back"
+                      onClick={() => { setError(null); setSignupStep(1); }}
+                      className="absolute left-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                    >
+                      <ArrowLeft size={18} />
+                    </button>
+                  )}
+                  <div className="min-w-0 px-12">
+                    <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900">Create account</h1>
+                    <p className="text-sm text-slate-600">
+                      Step {signupStep} of 2 · {signupStep === 1 ? 'Your account' : 'Your profile'}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => { haptics.light(); setMode('login'); }}
-                  className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all border border-indigo-200/60 cursor-pointer"
-                >
-                  Log In →
-                </button>
+                <div className="flex gap-2" role="progressbar" aria-valuemin={1} aria-valuemax={2} aria-valuenow={signupStep} aria-label={`Step ${signupStep} of 2`}>
+                  <div className="h-1 flex-1 rounded-full bg-slate-900" />
+                  <div className={`h-1 flex-1 rounded-full transition-colors ${signupStep === 2 ? 'bg-slate-900' : 'bg-slate-200'}`} />
+                </div>
               </div>
-
-              {/* Progress */}
-              <div className="space-y-1.5" aria-label={`Step ${signupStep} of 2`}>
-                <div className="flex gap-2">
-                  <div className="h-1 flex-1 rounded-full bg-indigo-600" />
-                  <div className={`h-1 flex-1 rounded-full transition-colors ${signupStep === 2 ? 'bg-indigo-600' : 'bg-slate-200'}`} />
-                </div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                  Step {signupStep} of 2 · {signupStep === 1 ? 'Your account' : 'Your profile & verification'}
-                </p>
-              </div>
-
-              {signupStep === 1 && (
-                <div role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-[11px] font-medium leading-relaxed text-indigo-800">
-                  We’ll email you a verification link after you create your account.
-                </div>
-              )}
 
               {signupStep === 1 && (
                 <>
                   {/* One-tap sign-up */}
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSocialLogin('google')}
-                      disabled={loading}
-                      className="w-full flex items-center justify-center gap-3 py-3 bg-white border border-slate-200 rounded-xl text-xs font-extrabold text-slate-700 hover:bg-slate-50 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
-                    >
-                      <img src="https://www.google.com/favicon.ico" className="w-4 h-4" alt="" />
-                      <span>Continue with Google</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSocialLogin('apple')}
-                      disabled={loading}
-                      className="w-full flex items-center justify-center gap-3 py-3 bg-black border border-black rounded-xl text-xs font-extrabold text-white hover:bg-slate-900 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
-                    >
-                      <Apple size={16} className="fill-white" />
-                      <span>Continue with Apple</span>
-                    </button>
+                  <div className="grid grid-cols-3 gap-3">
+                    {socialLogins.map((sl) => (
+                      <button
+                        key={sl.name}
+                        type="button"
+                        onClick={sl.action}
+                        disabled={loading}
+                        aria-label={`Sign up with ${sl.name}`}
+                        title={sl.name}
+                        className="flex h-10 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 active:scale-95 disabled:opacity-50"
+                      >
+                        <sl.Icon size={22} className={sl.className} />
+                      </button>
+                    ))}
                   </div>
 
                   <div className="relative py-1">
-                    <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-100"></div></div>
-                    <div className="relative flex justify-center text-[10px] uppercase tracking-widest"><span className="bg-white px-2 text-slate-400 font-bold">or sign up with email</span></div>
+                    <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200"></div></div>
+                    <div className="relative flex justify-center"><span className="bg-white px-3 text-xs font-medium text-slate-600">or sign up with email</span></div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
-                    <input name="firstName" placeholder="First Name" autoComplete="given-name" value={formData.firstName} onChange={handleChange} required className="min-w-0 px-4 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
-                    <input name="lastName" placeholder="Last Name" autoComplete="family-name" value={formData.lastName} onChange={handleChange} required className="min-w-0 px-4 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
+                    <input name="firstName" placeholder="First name" aria-label="First name" autoComplete="given-name" value={formData.firstName} onChange={handleChange} required className={`${authInput} px-4`} />
+                    <input name="lastName" placeholder="Last name" aria-label="Last name" autoComplete="family-name" value={formData.lastName} onChange={handleChange} required className={`${authInput} px-4`} />
                   </div>
 
                   <div className="space-y-3">
                     <div className="relative">
-                      <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input name="email" type="email" placeholder="Email Address" autoComplete="email" value={formData.email} onChange={handleChange} required className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
+                      <Mail size={18} aria-hidden="true" className={authIcon} />
+                      <input name="email" type="email" placeholder="Email address" aria-label="Email address" autoComplete="email" value={formData.email} onChange={handleChange} required className={`${authInput} pl-11 pr-4`} />
                     </div>
                     <div className="relative">
-                      <Phone size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input name="mobileNumber" type="tel" placeholder="Mobile (e.g. +44...)" inputMode="tel" autoComplete="tel" value={formData.mobileNumber} onChange={handleChange} required className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
+                      <Phone size={18} aria-hidden="true" className={authIcon} />
+                      <input name="mobileNumber" type="tel" placeholder="Mobile number (e.g. +44...)" aria-label="Mobile number" inputMode="tel" autoComplete="tel" value={formData.mobileNumber} onChange={handleChange} required className={`${authInput} pl-11 pr-4`} />
                     </div>
                     <PasswordField name="password" placeholder="Password" value={formData.password} onChange={handleChange} icon={Lock} autoComplete="new-password" />
-                    <PasswordField name="confirmPassword" placeholder="Confirm Password" value={formData.confirmPassword} onChange={handleChange} icon={ShieldCheck} autoComplete="new-password" />
+                    <PasswordField name="confirmPassword" placeholder="Confirm password" value={formData.confirmPassword} onChange={handleChange} icon={ShieldCheck} autoComplete="new-password" />
                   </div>
+
+                  <p role="status" className="text-xs text-slate-600">
+                    We’ll email you a verification link after you create your account.
+                  </p>
                 </>
               )}
 
@@ -785,23 +763,23 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                 <>
                   <div className="space-y-3">
                     <div className="relative">
-                      <User size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input name="username" placeholder="Choose a username" autoComplete="username" value={formData.username} onChange={handleChange} required className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
+                      <User size={18} aria-hidden="true" className={authIcon} />
+                      <input name="username" placeholder="Choose a username" aria-label="Username" autoComplete="username" value={formData.username} onChange={handleChange} required className={`${authInput} pl-11 pr-4`} />
                     </div>
 
-                    <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                       <div className="min-w-0 space-y-1.5">
-                        <label htmlFor="dob" className="block pl-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Date of birth</label>
+                        <label htmlFor="dob" className="block text-xs font-medium text-slate-600">Date of birth</label>
                         <div className="relative">
-                          <Calendar size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                          <input id="dob" name="dob" type="date" autoComplete="bday" value={formData.dob} onChange={handleChange} required className="w-full min-w-0 pl-11 pr-3 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold" />
+                          <Calendar size={18} aria-hidden="true" className={authIcon} />
+                          <input id="dob" name="dob" type="date" autoComplete="bday" value={formData.dob} onChange={handleChange} required className={`${authInput} pl-11 pr-3`} />
                         </div>
                       </div>
                       <div className="min-w-0 space-y-1.5">
-                        <label htmlFor="gender" className="block pl-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Gender</label>
+                        <label htmlFor="gender" className="block text-xs font-medium text-slate-600">Gender</label>
                         <div className="relative">
-                          <Heart size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                          <select id="gender" name="gender" value={formData.gender} onChange={handleChange} required className="w-full min-w-0 pl-11 pr-3 py-3 bg-slate-50 rounded-xl text-xs outline-none focus:ring-2 focus:ring-brand font-bold appearance-none">
+                          <Heart size={18} aria-hidden="true" className={authIcon} />
+                          <select id="gender" name="gender" value={formData.gender} onChange={handleChange} required className={`${authInput} appearance-none pl-11 pr-3`}>
                             <option value="">Select</option>
                             <option value="male">Male</option>
                             <option value="female">Female</option>
@@ -812,7 +790,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     </div>
                   </div>
 
-                  <p className="text-left text-xs text-slate-600">
+                  <p role="status" className="text-left text-xs text-slate-600">
                     We’ll send a verification link to {formData.email}.
                   </p>
 
@@ -871,31 +849,18 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                         checked={agreeTerms}
                         onChange={(e) => setAgreeTerms(e.target.checked)}
                         required
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-brand cursor-pointer"
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-slate-900 cursor-pointer"
                       />
-                      <span className="text-[11px] leading-relaxed text-slate-500 font-medium">
+                      <span className="text-xs sm:text-[13px] leading-relaxed text-slate-700">
                         I accept the{' '}
                         <button
                           type="button"
                           onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowTermsModal(true); }}
-                          className="text-brand font-semibold hover:underline cursor-pointer"
+                          className="cursor-pointer font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700"
                         >
                           Terms & Conditions and Privacy Policy
                         </button>{' '}
                         (App is strictly for communication purposes; ultimate decisions remain with individual users).
-                      </span>
-                    </label>
-
-                    <label htmlFor="agreeEmailContact" className="flex items-start gap-3 cursor-pointer select-none">
-                      <input
-                        id="agreeEmailContact"
-                        type="checkbox"
-                        checked={agreeEmailContact}
-                        onChange={(e) => setAgreeEmailContact(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-brand cursor-pointer"
-                      />
-                      <span className="text-[11px] leading-relaxed text-slate-500 font-medium">
-                        I agree to receive future email communications, account updates, and notices from KonnectS for communication purposes.
                       </span>
                     </label>
                   </div>
@@ -908,12 +873,13 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0 }}
-                    className="bg-rose-50 border border-rose-100 p-4 rounded-2xl flex items-start space-x-3 text-left"
+                    role="alert"
+                    className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-start gap-3 text-left"
                   >
-                    <HelpCircle size={18} className="text-rose-500 mt-0.5 flex-shrink-0" />
+                    <HelpCircle size={20} className="text-rose-600 mt-0.5 flex-shrink-0" />
                     <div className="flex-1">
-                      <p className="text-rose-600 text-[10px] font-black uppercase tracking-widest leading-relaxed">Form Issue</p>
-                      <p className="text-rose-500 text-[11px] font-bold leading-tight mt-0.5">{error}</p>
+                      <p className="text-sm font-semibold text-rose-800">Couldn’t create your account</p>
+                      <p className="mt-0.5 text-sm text-rose-700 leading-snug">{error}</p>
                     </div>
                   </motion.div>
                 )}
@@ -922,19 +888,19 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               <button 
                 type="submit" 
                 disabled={loading}
-                className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/10 active:scale-95 transition-all text-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-lg shadow-slate-900/20 transition-all hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading ? 'Processing...' : signupStep === 1 ? 'Continue' : 'Create account'}
               </button>
 
-              <p className="text-center text-[10px] font-bold text-slate-400 uppercase tracking-widest pt-2">
-                Already registered?{' '}
+              <p className="text-center text-sm text-slate-600">
+                Already have an account?{' '}
                 <button
                   type="button"
                   onClick={() => { haptics.light(); setMode('login'); }}
-                  className="text-brand font-black hover:underline cursor-pointer"
+                  className="cursor-pointer font-semibold text-slate-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 rounded"
                 >
-                  Log In to Existing Account
+                  Log in
                 </button>
               </p>
             </motion.form>
@@ -1118,61 +1084,99 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               onSubmit={handleAuth}
-              className="space-y-6"
+              className="space-y-4"
             >
-              <div className="flex items-center space-x-4">
-                <button type="button" onClick={() => setMode('login')} className="p-2 bg-slate-50 rounded-xl hover:bg-slate-100 transition-colors">
+              <div className="relative text-center">
+                <button
+                  type="button"
+                  aria-label="Back to log in"
+                  onClick={() => { setError(null); setMode('login'); }}
+                  className="absolute left-0 top-1/2 flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                >
                   <ArrowLeft size={18} />
                 </button>
-                <h1 className="text-xl font-black tracking-tight">Forgot Password</h1>
+                <div className="px-12">
+                  <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900">Forgot password</h1>
+                  <p className="text-sm text-slate-600">We’ll email you a link to reset it</p>
+                </div>
               </div>
 
-              <div className="bg-brand/5 p-6 rounded-[32px] border border-brand/10">
-                <p className="text-xs text-slate-600 font-medium leading-relaxed mb-6">
-                  Don't worry, it happens. Enter your email address and we'll send you a link to reset your password.
-                </p>
-                <div className="relative mb-6">
-                  <Mail size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    name="email"
-                    type="email"
-                    required
-                    placeholder="Enter your email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    className="w-full pl-12 pr-4 py-4 bg-white rounded-2xl outline-none focus:ring-2 focus:ring-brand font-bold text-sm shadow-sm"
-                  />
-                </div>
-                <button 
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-4 bg-brand text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-brand/20 active:scale-95 transition-all disabled:opacity-50"
-                >
-                  {loading ? 'Sending Link...' : 'Send Reset Link'}
-                </button>
+              <div className="relative">
+                <Mail size={18} aria-hidden="true" className={authIcon} />
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  aria-label="Email address"
+                  placeholder="Email address"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className={`${authInput} pl-11 pr-4`}
+                />
               </div>
+
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    role="alert"
+                    className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-start gap-3 text-left"
+                  >
+                    <HelpCircle size={20} className="text-rose-600 mt-0.5 flex-shrink-0" />
+                    <div className="flex-1">
+                      <p className="text-sm font-semibold text-rose-800">Couldn’t send the link</p>
+                      <p className="mt-0.5 text-sm text-rose-700 leading-snug">{error}</p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <button 
+                type="submit"
+                disabled={loading}
+                className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-lg shadow-slate-900/20 transition-all hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? 'Sending link...' : 'Send reset link'}
+              </button>
+
+              <p className="text-center text-sm text-slate-600">
+                Remembered it?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setError(null); setMode('login'); }}
+                  className="cursor-pointer rounded font-semibold text-slate-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                >
+                  Log in
+                </button>
+              </p>
             </motion.form>
           )}
 
           {mode === 'forgot-success' && (
             <motion.div 
               key="forgot-success"
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="text-center py-8"
+              className="space-y-4 text-center"
             >
-              <div className="w-20 h-20 bg-emerald-50 rounded-[32px] flex items-center justify-center mx-auto mb-6">
-                <CheckCircle2 size={40} className="text-emerald-500" />
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50">
+                <CheckCircle2 size={28} className="text-emerald-600" />
               </div>
-              <h2 className="text-xl font-black tracking-tight mb-2">Check Your Email</h2>
-              <p className="text-xs text-slate-400 font-medium leading-relaxed px-4 mb-8">
-                We've sent password reset instructions to <span className="text-slate-900 font-bold">{formData.email}</span>. Please check your inbox.
-              </p>
+              <div>
+                <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900">Check your email</h1>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  We’ve sent password reset instructions to <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{formData.email}</span>. Check your inbox, and your spam folder if it doesn’t arrive.
+                </p>
+              </div>
               <button 
+                type="button"
                 onClick={() => setMode('login')}
-                className="px-8 py-3 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all shadow-lg"
+                className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-slate-900 text-sm font-semibold text-white shadow-lg shadow-slate-900/20 transition-all hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 active:scale-[0.98]"
               >
-                Back to Login
+                Back to log in
               </button>
             </motion.div>
           )}
@@ -1322,9 +1326,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
 
         </AnimatePresence>
 
-        <p className="mt-6 border-t border-slate-100 pt-5 text-center text-[10px] font-black uppercase italic tracking-[0.2em] text-slate-500">
-          KonnectS • Encrypted & Secure
-        </p>
       </motion.div>
 
       {/* PRIVACY TERMS DEFINITION MODAL */}

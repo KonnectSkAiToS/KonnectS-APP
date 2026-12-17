@@ -693,7 +693,7 @@ export function GlobalVoiceCommand() {
                       { say: '"Sell my bike"', action: 'Opens a new listing with the title filled in' },
                       { say: '"Offer my gardening services"', action: 'Opens your services portfolio' },
                       { say: '"Offer rides"', action: 'Opens Rides' },
-                      { say: '"Post a reel"', action: 'Opens a new Showcase post' },
+                      { say: '"Post a job photo"', action: 'Opens your Showcase portfolio' },
                     ].map((cmd, i) => (
                       <div key={i} className="flex flex-col gap-1 p-2 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100/50 dark:border-slate-850">
                         <span className="text-indigo-650 dark:text-indigo-400 font-mono tracking-tight text-[11px] font-bold">{cmd.say}</span>

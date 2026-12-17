@@ -15,6 +15,8 @@ import { LazyImage } from './LazyImage';
 import { collection, addDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { useResumeIntent } from '../features/auth/useResumeIntent';
+import { IntentInput, payloadNumber, payloadString } from '../features/auth/pendingIntent';
 import { APIProvider, Map, Marker } from '@vis.gl/react-google-maps';
 import { Testimonials } from './Testimonials';
 import { SpatialARScannerModal } from './SpatialARScannerModal';
@@ -24,9 +26,6 @@ import { QRScannerModal } from './QRScannerModal';
 import { FeatureSpotlight } from './FeatureSpotlight';
 import { getReviewSummary } from '../services/geminiService';
 import { Camera, Film, Play } from 'lucide-react';
-import { WorkerReel } from '../types/reels';
-import { getStoredLocalReels } from '../utils/reelsData';
-import { ReelViewerModal } from './ReelViewerModal';
 import { useVoiceAction } from '../voice/voiceActions';
 
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
@@ -90,6 +89,24 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const { user, profile, requireUserMode } = useAuth();
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'booking' | 'success'>('idle');
   const [selectedService, setSelectedService] = useState<{name: string, price: number, proName?: string, proId?: string} | null>(null);
+  // If a guest has to sign in to book, bring them back to this booking afterwards.
+  const bookingIntent = (svc: { name: string; price: number; proName?: string; proId?: string }): IntentInput => ({
+    kind: 'book-service',
+    tab: 'services',
+    payload: { name: svc.name, price: svc.price, proName: svc.proName ?? '', proId: svc.proId ?? '' },
+  });
+  useResumeIntent('book-service', (p) => {
+    const name = payloadString(p, 'name');
+    if (!name) return;
+    if (requireUserMode('book')) {
+      setSelectedService({
+        name,
+        price: payloadNumber(p, 'price'),
+        proName: payloadString(p, 'proName') || undefined,
+        proId: payloadString(p, 'proId') || undefined,
+      });
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [showARScanModal, setShowARScanModal] = useState(false);
   const [roomScanData, setRoomScanData] = useState<any | null>(null);
@@ -97,8 +114,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isReviewSummaryLoading, setIsReviewSummaryLoading] = useState(false);
   const [selectedQuickTip, setSelectedQuickTip] = useState<{ role: string, name: string, tip: string } | null>(null);
   const [hiddenProIds, setHiddenProIds] = useState<string[]>([]);
-  const [tradeReels, setTradeReels] = useState<WorkerReel[]>(() => getStoredLocalReels());
-  const [activeReelIndex, setActiveReelIndex] = useState<number | null>(null);
 
   const getImprovementTip = (role: string) => {
     const r = role.toLowerCase();
@@ -632,8 +647,9 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
   const [isMapPicking, setIsMapPicking] = useState<'pickup' | 'dropoff' | null>(null);
 
   const handleBookNow = async () => {
-    if (!requireUserMode('book')) return;
-    if (!user?.uid || !selectedService) return;
+    if (!selectedService) return;
+    if (!requireUserMode('book', bookingIntent(selectedService))) return;
+    if (!user?.uid) return;
     setBookingStatus('booking');
     
     const description = `Priority job request for ${selectedService.name} (Matched Pro: ${selectedService.proName || 'Local Specialist'})`;
@@ -886,81 +902,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         </div>
       </div>
 
-      {/* TRADE EXPERIENCE REELS CAROUSEL */}
-      {tradeReels.length > 0 && (
-        <div className="mb-6 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-xl bg-rose-500/10 text-rose-500">
-                <Film size={14} />
-              </span>
-              <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-1.5">
-                  Trade Experience Reels
-                  <span className="text-[8px] bg-rose-500 text-white font-black px-1.5 py-0.5 rounded-full">
-                    Videos & Photos
-                  </span>
-                </h3>
-                <p className="text-[9.5px] text-slate-400 font-medium">Watch real work by local plumbers, electricians & trades before you hire</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => { haptics.light(); setActiveReelIndex(0); }}
-              className="text-[10px] font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 uppercase tracking-wider cursor-pointer border-none bg-transparent flex items-center gap-1"
-            >
-              <span>Watch All ({tradeReels.length})</span>
-              <span>→</span>
-            </button>
-          </div>
-
-          {/* Horizontal Reels Row */}
-          <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none snap-x">
-            {tradeReels.map((reel, idx) => (
-              <div
-                key={reel.id}
-                onClick={() => { haptics.light(); setActiveReelIndex(idx); }}
-                className="group relative flex-shrink-0 w-36 sm:w-40 aspect-[9/13] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all cursor-pointer snap-start flex flex-col justify-between"
-              >
-                <img
-                  src={reel.thumbnailUrl || reel.mediaUrl || reel.afterImageUrl}
-                  alt={reel.title}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                
-                {/* Gradient Overlays */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/60 pointer-events-none" />
-
-                {/* Top Badge: Trade Category */}
-                <div className="relative z-10 p-2 flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded-full bg-rose-500/90 text-white text-[8px] font-black uppercase tracking-wider backdrop-blur-xs">
-                    {reel.tradeCategory}
-                  </span>
-                  <div className="w-5 h-5 rounded-full bg-white/20 text-white flex items-center justify-center backdrop-blur-xs">
-                    <Play size={8} className="fill-white ml-0.5" />
-                  </div>
-                </div>
-
-                {/* Bottom Info */}
-                <div className="relative z-10 p-2.5 space-y-1">
-                  <p className="text-[10px] font-extrabold text-white line-clamp-2 leading-tight">
-                    {reel.title}
-                  </p>
-                  <p className="text-[9px] text-slate-300 truncate font-semibold">
-                    {reel.workerName} • £{reel.workerHourlyRate || 55}/hr
-                  </p>
-                  {reel.clientSavings && (
-                    <span className="inline-block text-[7.5px] font-bold text-emerald-300 bg-emerald-950/60 px-1 rounded truncate max-w-full">
-                      💰 {reel.clientSavings}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Search and Dictionary Selector */}
       <div className="mb-6 space-y-2.5">
@@ -1529,7 +1470,10 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
 
                   <div className="flex space-x-2">
                     <button 
-                      onClick={() => { if (requireUserMode('book')) setSelectedService({ name: pro.role, price: pro.price, proName: pro.name, proId: pro.id }); }}
+                      onClick={() => {
+                        const svc = { name: pro.role, price: pro.price, proName: pro.name, proId: pro.id };
+                        if (requireUserMode('book', bookingIntent(svc))) setSelectedService(svc);
+                      }}
                       disabled={bookingStatus !== 'idle'}
                       className="flex-1 py-3 bg-slate-900 border border-transparent hover:bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all flex items-center justify-center space-x-1.5 shadow-sm"
                     >
@@ -2191,28 +2135,6 @@ export function ServicesView({ onChat }: { onChat: (id: string, name: string) =>
         ]}
       />
 
-      {/* TRADE REEL VIEWER MODAL */}
-      {activeReelIndex !== null && (
-        <ReelViewerModal
-          isOpen={true}
-          onClose={() => setActiveReelIndex(null)}
-          reels={tradeReels}
-          initialReelIndex={activeReelIndex}
-          onBookWorker={(reel) => {
-            setActiveReelIndex(null);
-            setSelectedService({
-              name: `${reel.tradeCategory.toUpperCase()}: ${reel.title}`,
-              price: reel.workerHourlyRate || 55,
-              proName: reel.workerName,
-              proId: reel.workerId
-            });
-          }}
-          onChatWorker={(workerId, workerName) => {
-            setActiveReelIndex(null);
-            onChat(workerId, workerName);
-          }}
-        />
-      )}
     </div>
   );
 }

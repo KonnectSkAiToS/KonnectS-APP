@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { adminPath, parseAdminPath } from '../../routes';
 import { Activity, Flag, LayoutDashboard, ShieldCheck, ShoppingBag, UserCheck, Users, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../profile/useToast';
@@ -30,10 +32,10 @@ const TAB_VIEWS: Record<TabId, (props: TabProps) => React.ReactElement> = {
 };
 
 /** Full-screen admin panel. Only mounted for admins (see AdminPanelHost); the security rules enforce it again on every read/write. */
-export function AdminPanel({ onClose }: { onClose: () => void }) {
+export function AdminPanel({ tab, onTabChange, onClose }: { tab: TabId; onTabChange: (tab: TabId) => void; onClose: () => void }) {
   const { user } = useAuth();
   const { toast, ToastHost } = useToast();
-  const [tab, setTab] = useState<TabId>('overview');
+  const setTab = onTabChange;
   const View = TAB_VIEWS[tab];
 
   return (
@@ -71,17 +73,30 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Opens the panel when the profile menu fires `open-admin-panel`. Renders nothing for anyone who is not an admin. */
+/** The admin panel is the URL /admin (or /admin/users, ...). The profile menu opens it with the `open-admin-panel` event. Renders nothing for anyone who is not an admin. */
 export function AdminPanelHost() {
-  const { isAdmin } = useAdminStatus();
-  const [open, setOpen] = useState(false);
+  const { isAdmin, checking } = useAdminStatus();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const route = parseAdminPath(location.pathname);
 
   useEffect(() => {
-    const handler = () => setOpen(true);
+    const handler = () => navigate(adminPath());
     window.addEventListener('open-admin-panel', handler);
     return () => window.removeEventListener('open-admin-panel', handler);
-  }, []);
+  }, [navigate]);
 
-  if (!isAdmin || !open) return null;
-  return <AdminPanel onClose={() => setOpen(false)} />;
+  // Someone who is not an admin has no reason to be on /admin: send them Home once we know.
+  useEffect(() => {
+    if (route && !checking && !isAdmin) navigate('/', { replace: true });
+  }, [route, checking, isAdmin, navigate]);
+
+  if (!route || !isAdmin) return null;
+  const tab: TabId = route.tab && Object.hasOwn(TAB_VIEWS, route.tab) ? (route.tab as TabId) : 'overview';
+  const close = () => {
+    // Opened from inside the app: go back to where they were. Opened by typing the address: go to the profile.
+    if (location.key !== 'default') navigate(-1);
+    else navigate('/profile', { replace: true });
+  };
+  return <AdminPanel tab={tab} onTabChange={(next) => navigate(adminPath(next))} onClose={close} />;
 }

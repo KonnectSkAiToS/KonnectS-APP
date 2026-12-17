@@ -144,9 +144,12 @@ export const startBookingNotificationListener = (userId: string) => {
           if (status === 'accepted') {
             title = 'Service Verified & Confirmed';
             message = `An expert provider has accepted your ${serviceType} request. We are preparing logistics!`;
+          } else if (status === 'work_done') {
+            title = 'Is the job done?';
+            message = `Your worker says the ${serviceType} job is finished. Confirm it on Home, then you can leave a review.`;
           } else if (status === 'completed') {
-            title = 'Service Job Finished';
-            message = `Fantastic! The ${serviceType} service booking is marked completed. Leave a pro feedback review.`;
+            title = 'Job confirmed';
+            message = `Thanks for confirming the ${serviceType} job. You can leave a review from Home.`;
           } else if (status === 'cancelled') {
             title = 'Booking Cancelled';
             message = `Your request for ${serviceType} was cancelled. Try matching with another professional.`;
@@ -161,6 +164,26 @@ export const startBookingNotificationListener = (userId: string) => {
     console.warn('Silent ignore firestore notification subscribe error', err);
   });
 
+  return unsubscribe;
+};
+
+// Tell the customer when a worker asks to show photos of one of their jobs (docs/SHOWCASE_SPEC.md, phase 3).
+export const startJobPhotoNotificationListener = (userId: string) => {
+  const q = query(collection(db, 'portfolio_items'), where('customerId', '==', userId), where('status', '==', 'pending_consent'));
+  const known = new Set<string>();
+  let isFirstLoad = true;
+  const unsubscribe = onSnapshot(q, (snapshot) => {
+    snapshot.docChanges().forEach((change) => {
+      if (change.type !== 'added' || known.has(change.doc.id)) return;
+      known.add(change.doc.id);
+      if (!isFirstLoad) {
+        addNotification('booking', 'Photos of your job', 'A worker would like to show photos of a job they did for you. Nothing is published unless you approve it on Home.');
+      }
+    });
+    isFirstLoad = false;
+  }, (err) => {
+    console.warn('Job photo notification listener failed', err);
+  });
   return unsubscribe;
 };
 
