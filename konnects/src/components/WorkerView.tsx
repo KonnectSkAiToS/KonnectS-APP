@@ -20,7 +20,7 @@ import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
-import { SellerVerificationChecklist } from '../features/sellerCompliance';
+import { SellerVerificationChecklist, useWithdrawalReady } from '../features/sellerCompliance';
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
 import { formatMoney } from '../features/quotes/model';
@@ -30,6 +30,8 @@ import { loadExperienceYears, loadServicesOffered, loadWorkHistory, savePortfoli
 export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: string) => void; activeTab?: string }) {
   const { profile, toggleWorkerMode: authToggleWorkerMode, updateProfile } = useAuth();
   const navigate = useNavigate();
+  // Withdraw to bank stays off until ID, right to work, Stripe and admin approval all pass (the server checks again).
+  const { ready: withdrawalReady } = useWithdrawalReady(profile?.uid);
   const [activeBookings, setActiveBookings] = useState<ServiceBooking[]>([]);
   const [activeRides, setActiveRides] = useState<RideRequest[]>([]);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
@@ -2256,7 +2258,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
       {subTab === 'earnings_tax' && (
         <section className="mb-10 space-y-6 animate-fade-in text-left">
           <SellerVerificationChecklist />
-          <PayoutSetupCard />
+          <PayoutSetupCard withdrawalReady={withdrawalReady} />
 
           <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 p-6 rounded-[32px] text-white overflow-hidden relative shadow-lg">
             <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
