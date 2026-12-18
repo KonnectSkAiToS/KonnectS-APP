@@ -9,7 +9,7 @@ const Stripe = require('stripe');
 const { getStorage } = require('firebase-admin/storage');
 const tax = require('./taxCalculator');
 const taxArchive = require('./taxArchive');
-const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, rideCheckout, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, errandCheckout } = require('./lib');
+const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, errandCheckout, rideCheckout, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
 // If that file is missing, withdrawals are refused (fail closed), never let through.
@@ -1013,8 +1013,8 @@ exports.stripeWebhook = onRequest(
     try {
       if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
         const session = event.data.object;
-        if (event.data.object.metadata?.kind === 'ride') await recordRidePayment(event.data.object);
-                        else if (session.metadata?.kind === 'errand') await recordErrandPayment(session);
+        if (session.metadata?.kind === 'ride') await recordRidePayment(session);
+        else if (session.metadata?.kind === 'errand') await recordErrandPayment(session);
         else await recordSale(session);
       }
       if (event.type === 'charge.refunded') await recordRefund(event.data.object);

@@ -33,39 +33,6 @@ const LAYERS: { id: Layer; label: string; kinds: PinKind[] }[] = [
  * simulated, and nothing links out to Google Maps.
  */
 export function MapView({ onBack }: { onBack: () => void }) {
-  const { profile } = useAuth();
-  const [center, setCenter] = useState({ lat: 51.5074, lng: -0.1278 }); // London
-  const [activeBookings, setActiveBookings] = useState<ServiceBooking[]>([]);
-  const [workerLocations, setWorkerLocations] = useState<Record<string, { lat: number; lng: number; eta: number; speed: number }>>({});
-  
-  // Custom Map Error & Fallback state
-  const [mapLoadError, setMapLoadError] = useState(Boolean((window as any).gmapsHasFailed) || !GOOGLE_MAPS_API_KEY);
-  const [zoomLevel, setZoomLevel] = useState(13); // Zoom multiplier for fallback map
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0, lat: 51.5074, lng: -0.1278 });
-
-  // Load real active bookings
-  useEffect(() => {
-    if (!profile?.uid) return;
-    
-    // Query active accepted bookings for customer
-    const q = query(
-      collection(db, 'bookings'),
-      where('customerId', '==', profile.uid),
-      where('status', '==', 'accepted')
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const bookings = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ServiceBooking));
-      setActiveBookings(bookings);
-    }, () => {
-      // Fail silently
-    });
-
-    return () => unsubscribe();
-  }, [profile?.uid]);
-
-  const bookingsToDisplay = activeBookings;
   const navigate = useNavigate();
   const { user } = useAuth();
   const uid = user && !user.isAnonymous ? user.uid : null;
@@ -166,38 +133,6 @@ export function MapView({ onBack }: { onBack: () => void }) {
         ))}
         <div className="ml-auto hidden sm:block"><MapLegend kinds={['seller', 'store', 'dropoff', 'worker']} /></div>
       </div>
-
-      {/* Drawer and job tracking panel */}
-      <div className="p-6 bg-white rounded-t-[40px] shadow-[0_-10px_25px_rgba(0,0,0,0.05)] -mt-10 relative z-50 max-h-[42vh] overflow-y-auto no-scrollbar">
-         <div className="w-12 h-1.5 bg-slate-100 rounded-full mx-auto mb-4"></div>
-         
-         <div className="flex justify-between items-center mb-4">
-            <h3 className="font-black text-[10px] uppercase tracking-widest text-slate-400">
-              {bookingsToDisplay.length > 0 ? "Your active jobs" : "No active jobs"}
-            </h3>
-
-         </div>
-
-         <div className="space-y-4">
-            {bookingsToDisplay.length === 0 ? (
-               <div className="p-5 bg-slate-50 rounded-3xl text-center">
-                  <p className="text-xs text-slate-500 font-bold">No active service jobs.</p>
-                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">When you book a service, it will appear here. Live provider location is not available yet.</p>
-               </div>
-            ) : (
-              bookingsToDisplay.map(booking => (
-                  <div key={booking.id} className="p-5 bg-slate-900 text-white rounded-[32px] border border-slate-800 shadow-xl relative overflow-hidden">
-                    <span className="px-2.5 py-1 bg-indigo-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest inline-block mb-2">
-                      Accepted
-                    </span>
-                    <h4 className="font-bold text-sm capitalize">{booking.serviceType}</h4>
-                    <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{booking.description}</p>
-                    <p className="text-[10px] text-slate-400 mt-3">Live location and ETA are not available yet — message your provider in chat for updates.</p>
-                  </div>
-                ))
-            )}
-
-         </div>
       {problem && <p className="px-3 py-1 text-xs text-rose-600" role="alert">{problem}</p>}
 
       <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_360px]">
