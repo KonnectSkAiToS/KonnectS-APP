@@ -27,6 +27,10 @@ export interface RideRequest {
   pickupLng?: number;
   vehicleClass: VehicleClass;
   fareEstimatePence: number;
+  /** Seam for driver-set pricing (vehicle onboarding PR): when both are set,
+   * the minimum fare at accept is driverPerMilePence x tripDistanceMiles. */
+  driverPerMilePence?: number;
+  tripDistanceMiles?: number;
   status: RideStatus;
   paymentStatus?: RidePaymentStatus;
   paidAmountPence?: number;
@@ -117,6 +121,15 @@ export function isExpired(ride: Pick<RideRequest, 'status' | 'createdAt'>, now: 
 /** Still going: not finished. An expired request stays "live" until the rider cancels it. */
 export function isLive(ride: Pick<RideRequest, 'status'>): boolean {
   return !isFinished(ride.status);
+}
+
+/** Minimum fare payable at accept: driver per-mile x distance when available, else the estimate shown. */
+export function minimumFarePence(ride: Pick<RideRequest, 'fareEstimatePence' | 'driverPerMilePence' | 'tripDistanceMiles'>): number {
+  if (Number.isInteger(ride.driverPerMilePence) && (ride.driverPerMilePence ?? 0) > 0
+    && typeof ride.tripDistanceMiles === 'number' && ride.tripDistanceMiles > 0) {
+    return Math.round((ride.driverPerMilePence as number) * ride.tripDistanceMiles);
+  }
+  return ride.fareEstimatePence;
 }
 
 /** Driver extra (diversion) requests are capped at the fare, and at £50. */

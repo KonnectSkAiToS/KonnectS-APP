@@ -3,7 +3,7 @@ import { Car, CheckCircle2, Clock, CreditCard, Loader2, MessageSquare, Navigatio
 import { Avatar, panel, primaryButton, secondaryButton } from '../showcase/ui';
 import {
   directionsUrl, driverCanRelease, extraCapPence, extraHalfPence, formatPence, isBasePaid, isExpired,
-  nextDriverStep, paymentStatusLabel, pickupPoint, riderCanCancel, riderCanPayBase,
+  minimumFarePence, nextDriverStep, paymentStatusLabel, pickupPoint, riderCanCancel, riderCanPayBase,
   statusHeadline, timeAgo, type RideRequest, type RideRole, type RideStatus,
 } from './model';
 import type { RidePaymentKind } from './rideService';
@@ -107,7 +107,7 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
             <>
               <button type="button" onClick={() => onPay('base')} disabled={busy} className={`${primaryButton} w-full`}>
                 {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
-                Pay {formatPence(ride.fareEstimatePence)} now
+                Pay {formatPence(minimumFarePence(ride))} now
               </button>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 This is the minimum fare shown when your driver accepted. If a diversion costs extra,
@@ -210,7 +210,7 @@ export function RidePaymentCard({ ride, role, busy, onPay, onRequestExtra, onRef
 
       {role === 'rider' && riderCanPayBase(ride) && onPay && (
         <button type="button" onClick={() => onPay('base')} disabled={busy} className={`${primaryButton} w-full`}>
-          Pay {formatPence(ride.fareEstimatePence)} now
+          Pay {formatPence(minimumFarePence(ride))} now
         </button>
       )}
       {role === 'rider' && ride.status === 'cancelled' && isBasePaid(ride) && onRefund && (

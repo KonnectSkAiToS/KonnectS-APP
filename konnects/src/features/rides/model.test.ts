@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REQUEST_TTL_MS, directionsUrl, driverCanRelease, estimatePence, formatMiles, formatPence, haversineMiles,
   isExpired, nextDriverStep, openRequestsFor, pickupPoint, riderCanCancel, rideUpdateNotice, statusHeadline,
-  extraCapPence, extraHalfPence, paymentStatusLabel, riderCanPayBase,
+  extraCapPence, extraHalfPence, minimumFarePence, paymentStatusLabel, riderCanPayBase,
   timeAgo, toMillis, tripMiles, tripProblem, tripStepIndex, type RideRequest,
 } from './model';
 
@@ -185,5 +185,12 @@ describe('ride payment', () => {
     expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'rider')).toMatch(/Not paid yet — pay £7\.10/);
     expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'driver')).toBe('Not paid yet');
     expect(paymentStatusLabel(ride({ status: 'completed', paymentStatus: 'paid', paidAmountPence: 710 }), 'driver')).toBe('Paid £7.10');
+  });
+});
+
+describe('minimum fare seam', () => {
+  it('uses driver per-mile x distance when set, else the estimate', () => {
+    expect(minimumFarePence(ride())).toBe(710);
+    expect(minimumFarePence(ride({ driverPerMilePence: 200, tripDistanceMiles: 4.25 }))).toBe(850);
   });
 });
