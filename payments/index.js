@@ -6,7 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, errandCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
 // If that file is missing, withdrawals are refused (fail closed), never let through.
@@ -212,6 +212,93 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   }, { idempotencyKey: `konnects-bag-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
   return { url: session.url };
 });
+
+// Shop & Drop: the customer pays the errand's whole breakdown (receipt total, travel allowance, time,
+// driver commission, KonnectS fee) to KonnectS's own Stripe account, the same platform-held model as
+// bags. The webhook (recordErrandPayment) marks the order paid and credits the driver's wallet.
+// Every price comes from Firestore and is recomputed here (payments/lib.js errandCheckout).
+exports.createErrandCheckoutSession = callable('createErrandCheckoutSession', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('permission-denied', 'Create an account to pay.');
+  }
+  const orderId = req.data?.orderId;
+  if (typeof orderId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) throw new HttpsError('invalid-argument', 'Missing or invalid order.');
+  const snap = await db.doc(`errand_orders/${orderId}`).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'This order no longer exists.');
+  let c;
+  try { c = errandCheckout({ order: snap.data(), buyerId: req.auth.uid }); }
+  catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
+
+  const origins = allowedOrigins();
+  const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
+  const meta = {
+    kind: 'errand', orderId, buyerId: req.auth.uid, driverId: c.driverId,
+    totalPence: String(c.totalPence), platformFeePence: String(c.platformFeePence), driverNetPence: String(c.driverNetPence),
+  };
+  const session = await stripe().checkout.sessions.create({
+    mode: 'payment',
+    line_items: c.lines,
+    payment_intent_data: { transfer_group: `errand_${orderId}`, metadata: meta },
+    metadata: meta,
+    success_url: `${back}?checkout=done`,
+    cancel_url: `${back}?checkout=cancelled`,
+  // The key changes with the amount, so a corrected receipt total gets a fresh session.
+  }, { idempotencyKey: `konnects-errand-${orderId}-${c.totalPence}` });
+  return { url: session.url };
+});
+
+// Records a paid errand once: order marked paid, the driver's share credited to their wallet as a
+// held credit (released and withdrawn exactly like a sale). Keyed on the Checkout Session id.
+async function recordErrandPayment(s) {
+  const m = s.metadata || {};
+  if (s.payment_status !== 'paid' || !m.orderId || !m.driverId || !m.buyerId) return;
+  const livemode = s.livemode === true;
+  const gross = Number(s.amount_total);
+  const platformFee = Number(m.platformFeePence);
+  if (!Number.isInteger(gross) || gross <= 0 || !Number.isInteger(platformFee) || platformFee < 0 || platformFee >= gross) {
+    logger.error('Errand payment with an unexpected amount', { session: s.id, gross, platformFee });
+    return;
+  }
+  const driverNet = gross - platformFee;
+  const orderRef = db.doc(`errand_orders/${m.orderId}`);
+  const walletRef = walletDoc(m.driverId);
+  const creditRef = walletRef.collection('transactions').doc(`errand_${s.id}`);
+  const nowMs = Date.now();
+  await db.runTransaction(async tx => {
+    const [credit, wallet, payout, order] = await Promise.all([tx.get(creditRef), tx.get(walletRef), tx.get(payoutDoc(m.driverId)), tx.get(orderRef)]);
+    if (credit.exists) return; // already recorded
+    if (!order.exists || order.data().driverId !== m.driverId || order.data().buyerId !== m.buyerId) {
+      logger.error('Errand payment does not match its order', { session: s.id, orderId: m.orderId });
+      return;
+    }
+    const p = payout.exists && (payout.data().livemode === true) === livemode ? payout.data() : null;
+    const hasBank = sellerCanWithdraw(p);
+    const w = walletBalances(wallet.data(), livemode);
+    const o = order.data();
+    tx.update(orderRef, {
+      payment: {
+        status: 'paid', totalPence: gross, platformFeePence: platformFee, driverNetPence: driverNet,
+        sessionId: s.id, paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+        livemode, paidAt: FieldValue.serverTimestamp(),
+      },
+      // A driver who already marked it delivered keeps "delivered".
+      ...(o.status === 'awaiting_payment' ? { status: 'paid' } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(creditRef, {
+      type: 'sale_credit', orderKind: 'errand', orderId: m.orderId, sessionId: s.id, amount: driverNet, currency: 'gbp',
+      status: hasBank ? 'held' : 'held_no_bank', released: false,
+      availableAt: Timestamp.fromMillis(saleAvailableAtMs(nowMs, Number(SALE_HOLD_DAYS.value()))),
+      livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletRef, walletFields({
+      ...w,
+      pendingBalance: w.pendingBalance + driverNet,
+      totalEarned: w.totalEarned + driverNet,
+    }, livemode), { merge: true });
+  });
+}
 
 // Records a paid bag once: the order, the items as sold, and the seller's share as a held credit in
 // their wallet. A transaction keyed on the Checkout Session id, so a webhook Stripe sends twice (or
@@ -419,7 +506,9 @@ exports.stripeWebhook = onRequest(
     }
     try {
       if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-        await recordSale(event.data.object);
+        const session = event.data.object;
+        if (session.metadata?.kind === 'errand') await recordErrandPayment(session);
+        else await recordSale(session);
       }
       if (event.type === 'account.updated') {
         const account = event.data.object;

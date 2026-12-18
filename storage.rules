@@ -34,6 +34,24 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Shop & Drop receipts: errand_receipts/{driverUid}/{orderId}/{random}.{ext}. Only the driver
+    // uploads. The random file name (in the order doc, which only the buyer, driver and admins can
+    // read) is what keeps a receipt private: anyone signed in may fetch a file by its exact path but
+    // nobody can list the folder. Limits match konnects/src/features/errands/errandService.ts.
+    match /errand_receipts/{uid}/{orderId}/{file} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && resource == null
+        && orderId.matches('[A-Za-z0-9_-]{1,64}')
+        && file.matches('[A-Za-z0-9_-]{20,64}[.](jpg|png|webp|heic|pdf)')
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'];
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
     // Showcase portfolio photos: portfolio/{uid}/{itemId}/{n}.jpg. The app
     // resizes and re-encodes every photo (which strips EXIF/GPS) before upload.
     // Only the owner may add or delete; files are never overwritten in place.

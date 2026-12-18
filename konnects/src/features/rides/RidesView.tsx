@@ -19,6 +19,7 @@ import {
   acceptRide, advanceRide, cancelRide, releaseRide, requestRide, rideWriteError,
 } from './rideService';
 import { TripCard } from './TripCard';
+import { RidesSwitch } from '../errands/ShopDropView';
 import { useDriverRides, useNow, useOpenRequests, useRiderRides } from './useRides';
 
 const HISTORY_SIZE = 6;
@@ -213,6 +214,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
   return (
     <div className="mx-auto min-h-screen w-full max-w-md px-4 pb-28 pt-6 text-left sm:px-6 md:max-w-2xl lg:max-w-5xl lg:px-8 lg:pb-12 xl:max-w-6xl">
       {ToastHost}
+      <RidesSwitch current="rides" />
 
       <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">

@@ -3,6 +3,7 @@
  *
  *   /                         Home
  *   /rides /workspace
+ *   /rides/shop               Shop & Drop errands, /rides/shop/<id> = one errand order
  *   /marketplace              Listings (?q=sofa searches), /marketplace/item/<id> = one listing
  *   /marketplace/saved        Saved listings, /marketplace/mine = the seller's own, /marketplace/bag = the bag
  *   /showcase                 Local work grid (?trade=plumbing filters by trade)
@@ -232,6 +233,27 @@ export function authPath(mode: AuthRouteMode): string {
 }
 
 /** True for every path the app knows how to show. */
+export type RidesRoute = { view: 'rides' } | { view: 'shop' } | { view: 'errand'; id: string };
+
+const ERRAND_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The Rides tab's screen, or null when the path is not under /rides or is malformed. */
+export function parseRidesPath(pathname: string): RidesRoute | null {
+  const parts = segments(pathname);
+  if (parts[0]?.toLowerCase() !== 'rides') return null;
+  if (parts.length === 1) return { view: 'rides' };
+  if (parts[1].toLowerCase() !== 'shop') return null;
+  if (parts.length === 2) return { view: 'shop' };
+  if (parts.length === 3 && ERRAND_ID.test(parts[2])) return { view: 'errand', id: parts[2] };
+  return null;
+}
+
+export function ridesPath(route: RidesRoute): string {
+  if (route.view === 'rides') return '/rides';
+  if (route.view === 'shop') return '/rides/shop';
+  return `/rides/shop/${encodeURIComponent(route.id)}`;
+}
+
 export function isKnownPath(pathname: string): boolean {
   const parts = segments(pathname);
   if (parts.length === 0) return true;
@@ -239,6 +261,7 @@ export function isKnownPath(pathname: string): boolean {
   if (parseAuthPath(pathname) || first === 'admin' || first === 'chat') return parts.length <= 2;
   if (first === 'showcase') return parseShowcasePath(pathname) !== null;
   if (first === 'marketplace') return parseMarketplacePath(pathname) !== null;
+  if (first === 'rides') return parseRidesPath(pathname) !== null;
   if (first === 'services') return parts.length === 1 || (parts.length === 2 && parts[1].toLowerCase() === 'browse');
   if (first === 'profile') {
     if (parts.length === 1) return true;
