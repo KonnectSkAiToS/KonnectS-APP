@@ -14,7 +14,7 @@ export default [
       'dist/**/*',
       'node_modules/**/*',
       // The live app in konnects/ has its own eslint config (run `npm run lint` there).
-      // This root config lints only firestore.rules and the support portal.
+      // This root config lints only firestore.rules, storage.rules and the support portal.
       'konnects/**/*',
       'bin/**/*',
       // Partial rule snippets that are appended to a full ruleset at deploy time. They are
@@ -23,11 +23,11 @@ export default [
     ]
   },
   {
-    files: ['firestore.rules'],
+    files: ['firestore.rules', 'storage.rules'],
     ...firebaseRulesPlugin.configs['flat/recommended']
   },
   {
-    files: ['firestore.rules'],
+    files: ['firestore.rules', 'storage.rules'],
     rules: {
       // Rules are OR'd across overlapping `match` blocks, so declaring a collection twice
       // is valid and intentional here: the support-agent section adds narrower matches for
