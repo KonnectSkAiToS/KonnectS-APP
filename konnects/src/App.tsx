@@ -757,7 +757,7 @@ function AppContent() {
       )}
       <GeminiAssistant />
       <GlobalVoiceCommand />
-      <DeveloperHUD />
+      {import.meta.env.DEV && <DeveloperHUD />}
       <ConflictResolutionModal />
       <MobileNumberGate />
       <AdminPanelHost />

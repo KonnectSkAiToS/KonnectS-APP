@@ -989,7 +989,7 @@ export function GlobalVoiceCommand() {
                     setIsListening(true);
                     setTimeout(() => {
                       setRecognizedAction("🚨 Emergency SOS Triggered");
-                      speakGuidance("Activating panic protocol. Location shared with Shoreditch emergency responders.");
+                      speakGuidance("Opening SOS. In an emergency, call 999.");
                       setIsListening(false);
                       window.dispatchEvent(new CustomEvent('voice-sos-trigger'));
                     }, 800);

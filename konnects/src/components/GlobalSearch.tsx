@@ -182,7 +182,7 @@ export function GlobalSearch() {
           e.preventDefault();
           runSearch(query);
         }}
-        className={`flex items-center gap-1 h-11 pl-3.5 pr-1.5 rounded-full border bg-slate-50 transition-colors ${
+        className={`flex items-center gap-1 h-11 pl-3 min-[360px]:pl-3.5 pr-1 min-[360px]:pr-1.5 rounded-full border overflow-hidden bg-slate-50 transition-colors ${
           panel !== 'none' ? 'border-slate-300 bg-white shadow-sm' : 'border-slate-200 hover:border-slate-300'
         }`}
       >
@@ -206,13 +206,13 @@ export function GlobalSearch() {
             <X size={15} />
           </button>
         )}
-        <span className="w-px h-5 bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
+        <span className="hidden min-[360px]:block w-px h-5 bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
         <button
           type="button"
           onClick={() => setPanel((p) => (p === 'filters' ? 'none' : 'filters'))}
           aria-label="Filters"
           aria-expanded={panel === 'filters'}
-          className={`relative flex items-center gap-1.5 h-8 px-2.5 rounded-full text-sm font-medium border-none cursor-pointer transition-colors ${
+          className={`relative flex shrink-0 items-center gap-1.5 h-8 px-2 min-[360px]:px-2.5 rounded-full text-sm font-medium border-none cursor-pointer transition-colors ${
             panel === 'filters' || activeFilters > 0
               ? 'bg-slate-900 text-white'
               : 'bg-transparent text-slate-600 hover:bg-slate-100'

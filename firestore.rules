@@ -1379,6 +1379,82 @@ service cloud.firestore {
       allow read: if isOwner(userId) || isAdmin();
       allow write: if false;
     }
+    // Seller withdrawal compliance (konnects/src/features/sellerCompliance/). Buyers never need it.
+    // A seller may sell at once; withdrawing their balance needs ID, a right to work share code,
+    // a linked Stripe account and admin approval. payments/compliance.js checks all four on the server.
+    // The seller fills in ID + share code and submits (unverified/rejected -> pending_review).
+    // Only admins approve or reject; stripeAccountLinked is written only by the payment server.
+    match /users/{userId}/compliance/{docId} {
+      // fresh: written in this request (a new upload), so uploadedAt must be now.
+      function sellerIdProofOk(p, fresh) {
+        return p is map && p.keys().hasOnly(['documentType', 'storagePath', 'uploadedAt']) &&
+          p.documentType in ['passport', 'driving_licence', 'brp', 'other'] &&
+          p.storagePath is string &&
+          p.storagePath.matches('seller_verifications/' + userId + '/[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)') &&
+          p.uploadedAt is timestamp && (!fresh || p.uploadedAt == request.time);
+      }
+      // A GOV.UK share code, or (route british_irish) no code: a British or Irish passport proves it.
+      function sellerRightToWorkOk(r) {
+        return r is map && r.keys().hasOnly(['route', 'shareCode', 'dateOfBirth', 'verified']) &&
+          (r.get('route', 'share_code') == 'british_irish'
+            ? !('shareCode' in r)
+            : (r.get('route', 'share_code') == 'share_code' && r.shareCode is string && r.shareCode.matches('[A-Z0-9]{9}'))) &&
+          r.dateOfBirth is string && r.dateOfBirth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          r.verified == false;
+      }
+      // Server/admin-owned fields the seller can never set or change.
+      function sellerKeptServerFields() {
+        return resource == null
+          ? !incoming().keys().hasAny(['stripeAccountLinked', 'reviewedBy', 'reviewedAt', 'rejectionReason'])
+          : !changed().hasAny(['stripeAccountLinked', 'reviewedBy', 'reviewedAt', 'rejectionReason']);
+      }
+      function sellerFieldOk(name, ok) {
+        return !(name in incoming()) || (resource != null && !changed().hasAny([name])) || ok;
+      }
+      function sellerWriteOk() {
+        let d = incoming();
+        return docId == 'verification' &&
+          (resource == null || resource.data.get('status', 'unverified') in ['unverified', 'rejected']) &&
+          d.keys().hasOnly(['status', 'idProof', 'rightToWork', 'stripeAccountLinked', 'reviewedBy', 'reviewedAt',
+                            'rejectionReason', 'submittedAt', 'updatedAt']) &&
+          sellerKeptServerFields() &&
+          d.status in ['unverified', 'pending_review'] &&
+          sellerFieldOk('idProof', 'idProof' in d && sellerIdProofOk(d.idProof, true)) &&
+          sellerFieldOk('rightToWork', 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork)) &&
+          (d.status != 'pending_review' ||
+            ('idProof' in d && sellerIdProofOk(d.idProof, false) && 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork) &&
+             (d.rightToWork.get('route', 'share_code') != 'british_irish' || d.idProof.documentType == 'passport') &&
+             d.submittedAt == request.time)) &&
+          (!('submittedAt' in d) || (resource != null && !changed().hasAny(['submittedAt'])) || d.submittedAt == request.time) &&
+          d.updatedAt == request.time;
+      }
+      // Admin decision: approve (marks the ID and the share code verified) or reject with a reason.
+      function adminDecisionOk() {
+        let d = incoming();
+        return docId == 'verification' && resource != null &&
+          changed().hasOnly(['status', 'idProof', 'rightToWork', 'reviewedBy', 'reviewedAt', 'rejectionReason', 'updatedAt']) &&
+          d.reviewedBy == request.auth.uid && d.reviewedAt == request.time && d.updatedAt == request.time &&
+          ((d.status == 'approved' && d.rejectionReason == null &&
+            d.idProof.storagePath == resource.data.idProof.storagePath && d.idProof.get('verified', false) == true &&
+            d.rightToWork.get('shareCode', '') == resource.data.rightToWork.get('shareCode', '') &&
+            d.rightToWork.get('route', 'share_code') == resource.data.rightToWork.get('route', 'share_code') &&
+            d.rightToWork.verified == true) ||
+           (d.status == 'rejected' && d.rejectionReason is string &&
+            d.rejectionReason.size() > 0 && d.rejectionReason.size() <= 500 &&
+            !changed().hasAny(['idProof']) && d.rightToWork.get('shareCode', '') == resource.data.rightToWork.get('shareCode', '') &&
+            d.rightToWork.verified == false));
+      }
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isRealUser() && isOwner(userId) && sellerWriteOk();
+      allow update: if (isRealUser() && isOwner(userId) && sellerWriteOk()) || (isAdmin() && adminDecisionOk());
+      allow delete: if false;
+    }
+    // Admin review queue: every seller waiting for review.
+    match /{path=**}/compliance/{docId} {
+      allow list: if isAdmin();
+    }
+
     // A seller's in-app balance and its ledger, written only by the payment server (payments/index.js:
     // stripeWebhook credits sales, requestSellerWithdrawal pays out). The seller can read their own.
     match /wallets/{userId} {
@@ -1388,6 +1464,29 @@ service cloud.firestore {
         allow read: if isOwner(userId) || isAdmin();
         allow write: if false;
       }
+    }
+    // Tax records. Only the payment server (Admin SDK) writes them; nobody writes from the app.
+    // Sellers read their own statements and ledger lines; company, payroll and archive records
+    // are admins only.
+    match /transactions/{transactionId} {
+      allow read: if (resource.data.userId is string && isOwner(resource.data.userId)) || isAdmin();
+      allow write: if false;
+    }
+    match /taxStatements/{userId}/{document=**} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if false;
+    }
+    match /company_tax_ledger/{period} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /employee_payroll_ledger/{employeeId}/{document=**} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /taxArchives/{archiveId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
     // Orders are written only by the payment server after Stripe confirms payment.
     match /orders/{orderId} {

@@ -18,6 +18,7 @@ type PayoutAccount = {
 type WalletDoc = {
   pendingBalance?: number;
   availableBalance?: number;
+  taxReserveBalance?: number;
   withdrawalInProgress?: string;
   livemode?: boolean;
 };
@@ -27,6 +28,7 @@ const cleanPence = (v: unknown) => (typeof v === 'number' && Number.isInteger(v)
 
 const syncWallet = httpsCallable<void, unknown>(functions, 'syncSellerWallet');
 const requestWithdrawal = httpsCallable<void, { amount: number; transferId: string }>(functions, 'requestSellerWithdrawal');
+const releaseTaxReserve = httpsCallable<{ confirm: true }, { released: number }>(functions, 'releaseTaxReserve');
 const createOnboardingLink = httpsCallable<{ returnUrl: string }, { url: string }>(functions, 'createPayoutOnboardingLink');
 const refreshStatus = httpsCallable<void, unknown>(functions, 'refreshPayoutStatus');
 const createDashboardLink = httpsCallable<void, { url: string }>(functions, 'createPayoutDashboardLink');
@@ -60,6 +62,8 @@ export function PayoutSetupCard({ withdrawalReady = false }: PayoutSetupCardProp
   const refreshed = useRef(false);
   const [wallet, setWallet] = useState<WalletDoc | null>(null);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
@@ -120,13 +124,27 @@ export function PayoutSetupCard({ withdrawalReady = false }: PayoutSetupCardProp
     }
   };
 
+  const releaseReserve = async () => {
+    setReleasing(true); setError(''); setNotice('');
+    try {
+      const { data } = await releaseTaxReserve({ confirm: true });
+      setConfirmRelease(false);
+      setNotice(`${pounds(data.released)} moved to Available to Withdraw. Remember to pay your own tax to HMRC.`);
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setReleasing(false);
+    }
+  };
+
   if (!user || !loaded) return null;
 
   // A wallet from the other Stripe mode (test money after going live) is not shown.
   const walletMatches = wallet && (account ? (wallet.livemode === true) === (account.livemode === true) : true);
   const pending = walletMatches ? cleanPence(wallet?.pendingBalance) : 0;
   const available = walletMatches ? cleanPence(wallet?.availableBalance) : 0;
-  const waiting = pending + available;
+  const taxReserve = walletMatches ? cleanPence(wallet?.taxReserveBalance) : 0;
+  const waiting = pending + available + taxReserve;
   const inProgress = Boolean(walletMatches && wallet?.withdrawalInProgress);
 
   const status = account?.status;
@@ -161,11 +179,41 @@ export function PayoutSetupCard({ withdrawalReady = false }: PayoutSetupCardProp
           <div className="grid grid-cols-2 gap-3">
             <div>
               <p className="text-lg font-black text-slate-900">{pounds(available)}</p>
-              <p className="text-[11px] font-semibold text-slate-500">Available to withdraw</p>
+              <p className="text-[11px] font-semibold text-slate-500">Available to Withdraw</p>
             </div>
             <div>
               <p className="text-lg font-black text-slate-900">{pounds(pending)}</p>
               <p className="text-[11px] font-semibold text-slate-500">Pending (from recent sales)</p>
+            </div>
+            <div className="col-span-2 rounded-xl bg-slate-50 px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-base font-black text-slate-900">{pounds(taxReserve)}</p>
+                  <p className="text-[11px] font-semibold text-slate-500">Estimated Tax Hold (HMRC Reserve)</p>
+                </div>
+                {taxReserve > 0 && !confirmRelease && (
+                  <button type="button" disabled={releasing || inProgress} onClick={() => setConfirmRelease(true)}
+                    className="px-3 py-2 bg-white text-slate-900 text-[10px] font-black uppercase tracking-widest rounded-xl border border-slate-200 cursor-pointer disabled:opacity-50">
+                    Release
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] font-semibold text-slate-500 mt-1">An estimate of the Income Tax and National Insurance your sales may owe, kept aside so it is there when your Self Assessment bill comes. KonnectS does not pay HMRC for you.</p>
+              {confirmRelease && (
+                <div role="alertdialog" aria-label="Release tax hold" className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
+                  <p className="text-xs font-bold text-amber-900">Move {pounds(taxReserve)} to Available to Withdraw? You are still responsible for paying any tax you owe to HMRC yourself.</p>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={releasing} onClick={() => void releaseReserve()}
+                      className="px-3 py-2 bg-amber-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl border-none cursor-pointer disabled:opacity-50">
+                      {releasing ? 'Moving…' : 'Yes, release it'}
+                    </button>
+                    <button type="button" disabled={releasing} onClick={() => setConfirmRelease(false)}
+                      className="px-3 py-2 bg-white text-slate-700 text-[10px] font-black uppercase tracking-widest rounded-xl border border-slate-200 cursor-pointer">
+                      Keep it aside
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           {status !== 'active' && waiting > 0 && (

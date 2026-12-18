@@ -144,7 +144,11 @@ test('wallet from the other Stripe mode reads as empty', () => {
   const w = { livemode: false, pendingBalance: 500, availableBalance: 300, withdrawalInProgress: 'w1' };
   assert.strictEqual(walletBalances(w, false).availableBalance, 300);
   assert.strictEqual(walletBalances(w, false).withdrawalInProgress, 'w1');
-  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, withdrawalInProgress: null });
+  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, taxReserveBalance: 0, taxYear: null, taxYearGross: 0, taxYearFees: 0, withdrawalInProgress: null });
+  const t = walletBalances({ livemode: true, taxReserveBalance: 260, taxYear: '2026-27', taxYearGross: 9000, taxYearFees: 400 }, true);
+  assert.strictEqual(t.taxReserveBalance, 260);
+  assert.strictEqual(t.taxYear, '2026-27');
+  assert.strictEqual(walletBalances({ livemode: false, taxReserveBalance: 260 }, true).taxReserveBalance, 0);
   assert.strictEqual(walletBalances(undefined, false).pendingBalance, 0);
   assert.strictEqual(walletBalances({ livemode: false, pendingBalance: -5 }, false).pendingBalance, 0);
 });
@@ -205,5 +209,72 @@ test('only definite Stripe refusals roll a withdrawal back', () => {
     assert.strictEqual(code(() => errandCheckout({ order: order({ payment: { status: 'paid' } }), buyerId: 'cora' })), 'failed-precondition');
     assert.strictEqual(code(() => errandCheckout({ order: order({ itemsTotalPence: 50001 }), buyerId: 'cora' })), 'failed-precondition');
     assert.strictEqual(code(() => errandCheckout({ order: order({ itemsTotalPence: 10, quote: { travelAllowancePence: 0, timeBlockPence: 0, timeBlocks: 1, driverCommissionPence: 0 } }), buyerId: 'cora' })), 'failed-precondition');
+  });
+}
+
+const { checkoutExpiry, saleConflicts, refundReversal } = require('./lib');
+
+test('checkoutExpiry: 30 to 45 minutes ahead, same bucket for retries', () => {
+  const t = Date.UTC(2026, 11, 18, 10, 7, 0);
+  const a = checkoutExpiry(t);
+  const b = checkoutExpiry(t + 5 * 60 * 1000);
+  assert.equal(a.bucket, b.bucket);
+  assert.equal(a.expiresAt, b.expiresAt);
+  for (const now of [t, t + 5 * 60 * 1000]) {
+    const ahead = a.expiresAt * 1000 - now;
+    assert.ok(ahead >= 30 * 60 * 1000 && ahead <= 45 * 60 * 1000, `ahead ${ahead}`);
+  }
+  assert.notEqual(checkoutExpiry(t + 15 * 60 * 1000).bucket, a.bucket);
+});
+
+test('saleConflicts: flags items another order sold or the seller took down', () => {
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'available' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_1' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_2' }], 'cs_1'), ['a']);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold' }, { id: 'b', status: 'deleted' }, { id: 'c', status: 'pending' }], 'cs_1'), ['a', 'b']);
+  assert.deepEqual(saleConflicts([null], 'cs_1'), [null]);
+});
+
+test('refundReversal: takes back a held credit, leaves an available one for review', () => {
+  const wallet = { pendingBalance: 900, availableBalance: 500, taxReserveBalance: 50, totalEarned: 2000, totalWithdrawn: 0 };
+  const r = refundReversal({ credit: { amount: 850, released: false }, holdPence: 100, wallet, sellerNetAmount: 950 });
+  assert.equal(r.action, 'reverse');
+  assert.equal(r.wallet.pendingBalance, 50);
+  assert.equal(r.wallet.taxReserveBalance, 0);
+  assert.equal(r.wallet.totalEarned, 1050);
+  assert.equal(r.wallet.availableBalance, 500);
+  assert.equal(refundReversal({ credit: { amount: 850, released: true }, wallet }).action, 'review');
+  assert.equal(refundReversal({ credit: { amount: 850, reversed: true }, wallet }).action, 'already');
+  assert.equal(refundReversal({ credit: null, wallet }).action, 'none');
+});
+
+// ---------- Shop & Drop: restricted goods ----------
+{
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { errandCheckout } = require('./lib');
+  const { RULES } = require('./restrictedItems');
+
+  test('the server list of restricted words matches the app list', () => {
+    const ts = fs.readFileSync(path.join(__dirname, '..', 'konnects', 'src', 'lib', 'restrictedItems.ts'), 'utf8');
+    for (const r of RULES) {
+      for (const term of r.terms) assert.ok(ts.includes(`'${term}'`), `app list is missing "${term}"`);
+    }
+    const appTerms = [...ts.matchAll(/terms: \[([^\]]*)\]/g)].flatMap(m => [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1]));
+    assert.strictEqual(appTerms.length, RULES.reduce((n, r) => n + r.terms.length, 0));
+  });
+
+  test('errand checkout refuses restricted goods in items, notes or the order notes', () => {
+    const base = {
+      buyerId: 'cora', driverId: 'dave', status: 'awaiting_payment', itemsTotalPence: 1000, store: { name: 'Tesco' },
+      quote: { travelAllowancePence: 300, timeBlockPence: 600, timeBlocks: 1, driverCommissionPence: 0 },
+      items: [{ name: 'Milk', qty: 1, note: '' }], notes: '',
+    };
+    const code = (o) => { try { errandCheckout({ order: o, buyerId: 'cora' }); } catch (e) { return e.bagCode; } return null; };
+    assert.strictEqual(code(base), null);
+    assert.strictEqual(code({ ...base, items: [{ name: 'Vodka 70cl', qty: 1, note: '' }] }), 'failed-precondition');
+    assert.strictEqual(code({ ...base, items: [{ name: 'Bread', qty: 1, note: 'and 20 cigarettes' }] }), 'failed-precondition');
+    assert.strictEqual(code({ ...base, notes: 'add a kitchen knife' }), 'failed-precondition');
+    assert.strictEqual(code({ ...base, items: [{ name: 'Ginger beer', qty: 1, note: '' }] }), null);
   });
 }

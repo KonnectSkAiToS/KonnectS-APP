@@ -265,3 +265,22 @@ describe('storage: portfolio photos', () => {
     await assertSucceeds(deleteObject(ref(ctx('wanda').storage(), 'portfolio/wanda/i1/0.jpg')));
   });
 });
+
+describe('storage: marketplace listing photos', () => {
+  const img = (bytes = 1024) => new Uint8Array(bytes).fill(1);
+  const upload = (c: ReturnType<typeof ctx>, path: string, contentType = 'image/jpeg', data = img()) =>
+    uploadBytes(ref(c.storage(), path), data, { contentType });
+
+  it('lets a real account upload a JPEG, PNG or WebP to its own folder', async () => {
+    await assertSucceeds(upload(ctx('sam'), 'listings/sam/a.jpg'));
+    await assertSucceeds(upload(ctx('sam'), 'listings/sam/b.png', 'image/png'));
+    await assertSucceeds(upload(ctx('sam'), 'listings/sam/c.webp', 'image/webp'));
+  });
+
+  it('blocks guests, SVG, empty files and other folders', async () => {
+    await assertFails(upload(guestCtx('guest1'), 'listings/guest1/a.jpg'));
+    await assertFails(upload(ctx('sam'), 'listings/sam/x.svg', 'image/svg+xml'));
+    await assertFails(upload(ctx('sam'), 'listings/sam/empty.jpg', 'image/jpeg', new Uint8Array(0)));
+    await assertFails(upload(ctx('sam'), 'listings/other/a.jpg'));
+  });
+});

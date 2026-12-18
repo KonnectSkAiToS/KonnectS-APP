@@ -1,8 +1,9 @@
 import {
-  collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, startAfter,
+  collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, serverTimestamp, startAfter,
   where, writeBatch, type DocumentData, type QueryConstraint, type QueryDocumentSnapshot,
 } from 'firebase/firestore';
-import { auth, db } from '../../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { auth, db, functions } from '../../lib/firebase';
 import { classifySearchTerm, cleanFields, type ModerationStatus, type ReportStatus } from './adminLogic';
 import { usernameKey } from '../profile/usernameRegistry';
 
@@ -182,3 +183,31 @@ export async function fetchCounts(): Promise<Counts> {
     openReports: reportsTotal !== null && reportsResolved !== null ? reportsTotal - reportsResolved : null,
   };
 }
+
+// ---------------------------------------------------------------- seller withdrawal compliance
+
+/** Sellers waiting for review (users/{uid}/compliance/verification), with their account for the name. */
+export async function fetchPendingSellers(): Promise<{ uid: string; compliance: DocumentData; user: DocumentData | null }[]> {
+  const snap = await getDocs(query(collectionGroup(db, 'compliance'), where('status', '==', 'pending_review'), limit(50)));
+  const rows = snap.docs.filter((d) => d.id === 'verification' && d.ref.parent.parent);
+  return Promise.all(rows.map(async (d) => {
+    const uid = d.ref.parent.parent!.id;
+    const user = await getDoc(doc(db, 'users', uid)).catch(() => null);
+    return { uid, compliance: d.data(), user: user?.exists() ? user.data() : null };
+  }));
+}
+
+/** Approve (marks the ID and share code verified) or reject with a reason. Audited in one batch. */
+export function decideSeller(target: { id: string; label: string }, decision: 'approved' | 'rejected', reason = '') {
+  return applyWithAudit(
+    (batch, adminUid) => batch.update(doc(db, 'users', target.id, 'compliance', 'verification'), decision === 'approved'
+      ? { status: 'approved', 'idProof.verified': true, 'rightToWork.verified': true, rejectionReason: null,
+          reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp() }
+      : { status: 'rejected', rejectionReason: reason.trim(), reviewedBy: adminUid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp() }),
+    { action: `seller_compliance_${decision}`, targetType: 'user', targetId: target.id, targetLabel: target.label, reason },
+  );
+}
+
+const sellerFileUrl = httpsCallable<{ uid: string }, { url: string }>(functions, 'getSellerVerificationFileUrl');
+/** A 5-minute link to the seller's ID proof (payments function; admins only). */
+export const getSellerIdProofUrl = async (uid: string) => (await sellerFileUrl({ uid })).data.url;

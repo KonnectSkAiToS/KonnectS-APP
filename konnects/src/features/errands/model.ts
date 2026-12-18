@@ -17,6 +17,7 @@
  * The platform fee formula is repeated in firestore.rules and payments/lib.js.
  * Change all three together.
  */
+import { restrictedItemProblem } from '../../lib/restrictedItems';
 
 export type ErrandStatus =
   | 'open' // waiting for quotes
@@ -187,7 +188,9 @@ export function itemProblem(item: Pick<ErrandItem, 'name' | 'qty' | 'note'>): st
   if (name.length > ITEM_NAME_MAX) return `Keep item names under ${ITEM_NAME_MAX} characters.`;
   if (!Number.isInteger(item.qty) || item.qty < 1 || item.qty > MAX_QTY) return `Quantity must be 1 to ${MAX_QTY}.`;
   if (item.note.length > ITEM_NOTE_MAX) return `Keep notes under ${ITEM_NOTE_MAX} characters.`;
-  return null;
+  // Age-restricted and banned goods: a driver can't run a Challenge 25 check. The payment server
+  // checks the same words again (payments/restrictedItems.js).
+  return restrictedItemProblem(name, item.note);
 }
 
 export interface RequestDraftInput {
@@ -212,6 +215,8 @@ export function requestProblem(d: RequestDraftInput): string | null {
   if (d.itemsEstimatePence == null || d.itemsEstimatePence < 1) return 'Give a rough total for the shopping, so drivers know what to expect.';
   if (d.itemsEstimatePence > MAX_ITEMS_PENCE) return `Shop & Drop is for shops up to ${formatPence(MAX_ITEMS_PENCE)}.`;
   if (d.notes.length > NOTES_MAX) return `Keep notes under ${NOTES_MAX} characters.`;
+  const notesProblem = restrictedItemProblem(d.notes);
+  if (notesProblem) return `Notes: ${notesProblem}`;
   return null;
 }
 

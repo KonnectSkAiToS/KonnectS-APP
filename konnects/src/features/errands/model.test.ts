@@ -103,3 +103,16 @@ describe('status', () => {
     expect(openListingsFor([l('a', 'me'), l('b', 'you'), l('c', 'you', 'closed')], 'me').map((x) => x.id)).toEqual(['b']);
   });
 });
+
+describe('restricted goods', () => {
+  const place = { name: 'Tesco', address: 'Camden, NW1 7JE', lat: 51.5, lng: -0.1 };
+  const ok = { store: place, dropoff: place, items: [{ name: 'Milk', qty: 1, note: '' }], itemsEstimatePence: 500, notes: '' };
+  it('refuses alcohol, tobacco, knives and medicines on the list or in notes', () => {
+    expect(requestProblem({ ...ok, items: [{ name: 'Vodka 70cl', qty: 1, note: '' }] })).toMatch(/Vodka 70cl: Alcohol/);
+    expect(requestProblem({ ...ok, items: [{ name: 'Bread', qty: 1, note: 'and some vapes' }] })).toMatch(/Tobacco/);
+    expect(requestProblem({ ...ok, notes: 'a kitchen knife too' })).toMatch(/^Notes: Weapons/);
+  });
+  it('lets everyday items through', () => {
+    expect(requestProblem({ ...ok, items: [{ name: 'Ginger beer', qty: 2, note: 'or wine gums' }] })).toBeNull();
+  });
+});

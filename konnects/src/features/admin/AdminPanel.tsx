@@ -1,13 +1,14 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { adminPath, parseAdminPath } from '../../routes';
-import { Activity, Flag, LayoutDashboard, ShieldCheck, ShoppingBag, UserCheck, Users, X } from 'lucide-react';
+import { Activity, BadgePoundSterling, Flag, LayoutDashboard, ShieldCheck, ShoppingBag, UserCheck, Users, X } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../profile/useToast';
 import { useAdminStatus } from './useAdminStatus';
 import { OverviewTab } from './OverviewTab';
 import { UsersTab } from './UsersTab';
 import { VerificationsTab } from './VerificationsTab';
+import { SellersTab } from './SellersTab';
 import { ReportsTab } from './ReportsTab';
 import { ListingsTab } from './ListingsTab';
 import { AuditTab } from './AuditTab';
@@ -17,6 +18,7 @@ const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'verifications', label: 'Verifications', icon: UserCheck },
+  { id: 'sellers', label: 'Seller payouts', icon: BadgePoundSterling },
   { id: 'reports', label: 'Reports & SOS', icon: Flag },
   { id: 'listings', label: 'Listings', icon: ShoppingBag },
   { id: 'audit', label: 'Audit log', icon: Activity },
@@ -26,6 +28,7 @@ const TAB_VIEWS: Record<TabId, (props: TabProps) => React.ReactElement> = {
   overview: OverviewTab,
   users: UsersTab,
   verifications: VerificationsTab,
+  sellers: SellersTab,
   reports: ReportsTab,
   listings: ListingsTab,
   audit: AuditTab,

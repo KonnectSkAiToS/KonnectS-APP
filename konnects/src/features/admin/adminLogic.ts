@@ -51,6 +51,7 @@ export const REASON_MIN_LENGTH = 5;
 export function reasonRequired(action: string): boolean {
   return (
     action === 'verification_rejected' ||
+    action === 'seller_compliance_rejected' ||
     action === 'moderation_warned' ||
     action === 'moderation_temp_blocked' ||
     action === 'moderation_perm_blocked' ||
@@ -79,6 +80,8 @@ const ACTION_LABELS: Record<string, string> = {
   report_resolved: 'Resolved report',
   sos_resolved: 'Resolved SOS alert',
   listing_removed: 'Removed listing',
+  seller_compliance_approved: 'Approved seller for withdrawals',
+  seller_compliance_rejected: 'Rejected seller verification',
 };
 export const actionLabel = (action: string): string => ACTION_LABELS[action] ?? action.replace(/_/g, ' ');
 

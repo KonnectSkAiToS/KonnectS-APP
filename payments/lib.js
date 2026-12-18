@@ -231,6 +231,13 @@ function walletBalances(data, livemode) {
     availableBalance: n(data?.availableBalance),
     totalEarned: n(data?.totalEarned),
     totalWithdrawn: n(data?.totalWithdrawn),
+    // HMRC tax reserve: held back from each sale, kept apart from availableBalance. The seller can
+    // move it to available at any time (releaseTaxReserve).
+    taxReserveBalance: n(data?.taxReserveBalance),
+    // Running totals for the current UK tax year, used to estimate the tax each new sale adds.
+    taxYear: same && typeof data?.taxYear === 'string' ? data.taxYear : null,
+    taxYearGross: n(data?.taxYearGross),
+    taxYearFees: n(data?.taxYearFees),
     withdrawalInProgress: same && typeof data?.withdrawalInProgress === 'string' ? data.withdrawalInProgress : null,
   };
 }
@@ -267,6 +274,7 @@ function withdrawalErrorMessage(err) {
 // (everything but the platform fee) goes to their wallet like a sale. The fee formula is repeated
 // in konnects/src/features/errands/model.ts and firestore.rules: change all three together.
 // ---------------------------------------------------------------------------
+const { restrictedItemMatch } = require('./restrictedItems');
 const ERRAND_FEE_PERCENT = 5;
 const ERRAND_LIMITS = { items: 50000, travel: 5000, block: 5000, blocks: 8, commission: 5000 };
 
@@ -283,10 +291,14 @@ function errandCheckout({ order, buyerId }) {
     throw bagError('failed-precondition', 'This order is already paid.');
   }
   if (order.status !== 'awaiting_payment') throw bagError('failed-precondition', 'Your driver has not uploaded the receipt yet.');
+  // Age-restricted and banned goods: a driver can't run a Challenge 25 check (restrictedItems.js).
+  const items = Array.isArray(order.items) ? order.items : [];
+  const banned = restrictedItemMatch(...items.flatMap(i => [i?.name, i?.note]), order.notes);
+  if (banned) throw bagError('failed-precondition', `${banned.label} can't be bought through Shop & Drop ("${banned.term}"). Contact support to cancel this order.`);
   if (typeof order.driverId !== 'string' || !order.driverId || order.driverId === buyerId) throw bagError('failed-precondition', 'This order has no driver.');
   const q = order.quote || {};
-  const items = order.itemsTotalPence;
-  if (!wholeIn(items, 0, ERRAND_LIMITS.items) ||
+  const itemsTotal = order.itemsTotalPence;
+  if (!wholeIn(itemsTotal, 0, ERRAND_LIMITS.items) ||
       !wholeIn(q.travelAllowancePence, 0, ERRAND_LIMITS.travel) ||
       !wholeIn(q.timeBlockPence, 0, ERRAND_LIMITS.block) ||
       !wholeIn(q.timeBlocks, 1, ERRAND_LIMITS.blocks) ||
@@ -297,20 +309,64 @@ function errandCheckout({ order, buyerId }) {
   const service = q.travelAllowancePence + timeBlockFee + q.driverCommissionPence;
   // Recomputed here, never taken from the order.
   const platformFee = errandPlatformFee(service);
-  const total = items + service + platformFee;
+  const total = itemsTotal + service + platformFee;
   if (total < 30) throw bagError('failed-precondition', 'Card payments must be at least 30p. Settle this one with your driver.');
   const line = (name, pence) => ({ quantity: 1, price_data: { currency: 'gbp', unit_amount: pence, product_data: { name } } });
   const lines = [];
-  if (items > 0) lines.push(line(`Shopping at ${String(order.store?.name || 'the store').slice(0, 120)} (receipt total)`, items));
+  if (itemsTotal > 0) lines.push(line(`Shopping at ${String(order.store?.name || 'the store').slice(0, 120)} (receipt total)`, itemsTotal));
   if (q.travelAllowancePence > 0) lines.push(line('Travel allowance', q.travelAllowancePence));
   if (timeBlockFee > 0) lines.push(line(`Driver time (${q.timeBlocks} × 30 min)`, timeBlockFee));
   if (q.driverCommissionPence > 0) lines.push(line('Driver commission', q.driverCommissionPence));
   if (platformFee > 0) lines.push(line('KonnectS service fee', platformFee));
   return {
     lines, driverId: order.driverId,
-    breakdown: { itemsTotal: items, travelAllowance: q.travelAllowancePence, timeBlockFee, driverCommission: q.driverCommissionPence, platformFee, totalCharge: total },
+    breakdown: { itemsTotal, travelAllowance: q.travelAllowancePence, timeBlockFee, driverCommission: q.driverCommissionPence, platformFee, totalCharge: total },
     totalPence: total, platformFeePence: platformFee, driverNetPence: total - platformFee,
   };
 }
 
-module.exports = { errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+
+// ---------------------------------------------------------------------------
+// Checkout and refund safety
+// ---------------------------------------------------------------------------
+
+// Stripe Checkout sessions last 24 hours by default, which leaves a long window for two buyers to
+// pay for the same one-off item. Bag sessions expire 30 to 45 minutes after they are made instead
+// (Stripe's minimum is 30). The 15-minute bucket goes into the idempotency key, so a retry inside the
+// bucket gets the same session and a later attempt gets a fresh one.
+const CHECKOUT_BUCKET_MS = 15 * 60 * 1000;
+function checkoutExpiry(nowMs) {
+  const bucket = Math.floor(nowMs / CHECKOUT_BUCKET_MS);
+  return { bucket, expiresAt: Math.floor(((bucket + 3) * CHECKOUT_BUCKET_MS) / 1000) };
+}
+
+// Item ids a paid session can no longer have: another order already sold them, or the seller took
+// them down or marked them sold. Such a payment is refunded, never credited to the seller.
+const GONE_STATUSES = ['sold', 'delivered', 'deleted', 'hidden'];
+function saleConflicts(items, sessionId) {
+  return items
+    .filter(i => !i || (i.soldOrderId ? i.soldOrderId !== sessionId : GONE_STATUSES.includes(i.status)))
+    .map(i => (i && i.id) || null);
+}
+
+// What a full refund of a sale does to the seller's wallet. A credit still on hold is taken back
+// from pending (and its tax hold from the reserve, as far as the reserve still holds it). A credit
+// the seller could already withdraw is not touched here: it needs a person to review it.
+function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
+  if (!credit) return { action: 'none' };
+  if (credit.reversed) return { action: 'already' };
+  if (credit.released) return { action: 'review', reason: 'credit_already_available' };
+  const amount = Number.isInteger(credit.amount) && credit.amount > 0 ? credit.amount : 0;
+  const hold = Number.isInteger(holdPence) && holdPence > 0 ? holdPence : 0;
+  return {
+    action: 'reverse',
+    wallet: {
+      ...wallet,
+      pendingBalance: Math.max(0, wallet.pendingBalance - amount),
+      taxReserveBalance: Math.max(0, wallet.taxReserveBalance - hold),
+      totalEarned: Math.max(0, wallet.totalEarned - (Number.isInteger(sellerNetAmount) ? sellerNetAmount : amount + hold)),
+    },
+  };
+}
+
+module.exports = { errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

@@ -758,8 +758,8 @@ export function ChatView({ recipientId, recipientName, onBack }: ChatViewProps) 
              </h1>
              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Direct & Group Conversations</p>
            </div>
-           <button onClick={onBack} className="p-3 bg-slate-50 rounded-2xl border-none cursor-pointer">
-             <X size={20} />
+           <button type="button" onClick={onBack} aria-label="Close inbox" title="Close inbox" className="p-3 bg-slate-50 rounded-2xl border-none cursor-pointer">
+             <X size={20} aria-hidden="true" />
            </button>
         </header>
 
