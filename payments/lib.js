@@ -268,4 +268,47 @@ function withdrawalErrorMessage(err) {
   return 'We could not send your money to your bank. Nothing was taken from your balance. Please try again later.';
 }
 
-module.exports = { saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+// ---------------------------------------------------------------------------
+// Checkout and refund safety
+// ---------------------------------------------------------------------------
+
+// Stripe Checkout sessions last 24 hours by default, which leaves a long window for two buyers to
+// pay for the same one-off item. Bag sessions expire 30 to 45 minutes after they are made instead
+// (Stripe's minimum is 30). The 15-minute bucket goes into the idempotency key, so a retry inside the
+// bucket gets the same session and a later attempt gets a fresh one.
+const CHECKOUT_BUCKET_MS = 15 * 60 * 1000;
+function checkoutExpiry(nowMs) {
+  const bucket = Math.floor(nowMs / CHECKOUT_BUCKET_MS);
+  return { bucket, expiresAt: Math.floor(((bucket + 3) * CHECKOUT_BUCKET_MS) / 1000) };
+}
+
+// Item ids a paid session can no longer have: another order already sold them, or the seller took
+// them down or marked them sold. Such a payment is refunded, never credited to the seller.
+const GONE_STATUSES = ['sold', 'delivered', 'deleted', 'hidden'];
+function saleConflicts(items, sessionId) {
+  return items
+    .filter(i => !i || (i.soldOrderId ? i.soldOrderId !== sessionId : GONE_STATUSES.includes(i.status)))
+    .map(i => (i && i.id) || null);
+}
+
+// What a full refund of a sale does to the seller's wallet. A credit still on hold is taken back
+// from pending (and its tax hold from the reserve, as far as the reserve still holds it). A credit
+// the seller could already withdraw is not touched here: it needs a person to review it.
+function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
+  if (!credit) return { action: 'none' };
+  if (credit.reversed) return { action: 'already' };
+  if (credit.released) return { action: 'review', reason: 'credit_already_available' };
+  const amount = Number.isInteger(credit.amount) && credit.amount > 0 ? credit.amount : 0;
+  const hold = Number.isInteger(holdPence) && holdPence > 0 ? holdPence : 0;
+  return {
+    action: 'reverse',
+    wallet: {
+      ...wallet,
+      pendingBalance: Math.max(0, wallet.pendingBalance - amount),
+      taxReserveBalance: Math.max(0, wallet.taxReserveBalance - hold),
+      totalEarned: Math.max(0, wallet.totalEarned - (Number.isInteger(sellerNetAmount) ? sellerNetAmount : amount + hold)),
+    },
+  };
+}
+
+module.exports = { checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

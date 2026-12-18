@@ -167,3 +167,39 @@ test('only definite Stripe refusals roll a withdrawal back', () => {
   assert.strictEqual(transferDefinitelyFailed({ type: 'StripeAPIError' }), false);
   assert.match(withdrawalErrorMessage({ code: 'balance_insufficient' }), /clearing/);
 });
+
+const { checkoutExpiry, saleConflicts, refundReversal } = require('./lib');
+
+test('checkoutExpiry: 30 to 45 minutes ahead, same bucket for retries', () => {
+  const t = Date.UTC(2026, 11, 18, 10, 7, 0);
+  const a = checkoutExpiry(t);
+  const b = checkoutExpiry(t + 5 * 60 * 1000);
+  assert.equal(a.bucket, b.bucket);
+  assert.equal(a.expiresAt, b.expiresAt);
+  for (const now of [t, t + 5 * 60 * 1000]) {
+    const ahead = a.expiresAt * 1000 - now;
+    assert.ok(ahead >= 30 * 60 * 1000 && ahead <= 45 * 60 * 1000, `ahead ${ahead}`);
+  }
+  assert.notEqual(checkoutExpiry(t + 15 * 60 * 1000).bucket, a.bucket);
+});
+
+test('saleConflicts: flags items another order sold or the seller took down', () => {
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'available' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_1' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_2' }], 'cs_1'), ['a']);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold' }, { id: 'b', status: 'deleted' }, { id: 'c', status: 'pending' }], 'cs_1'), ['a', 'b']);
+  assert.deepEqual(saleConflicts([null], 'cs_1'), [null]);
+});
+
+test('refundReversal: takes back a held credit, leaves an available one for review', () => {
+  const wallet = { pendingBalance: 900, availableBalance: 500, taxReserveBalance: 50, totalEarned: 2000, totalWithdrawn: 0 };
+  const r = refundReversal({ credit: { amount: 850, released: false }, holdPence: 100, wallet, sellerNetAmount: 950 });
+  assert.equal(r.action, 'reverse');
+  assert.equal(r.wallet.pendingBalance, 50);
+  assert.equal(r.wallet.taxReserveBalance, 0);
+  assert.equal(r.wallet.totalEarned, 1050);
+  assert.equal(r.wallet.availableBalance, 500);
+  assert.equal(refundReversal({ credit: { amount: 850, released: true }, wallet }).action, 'review');
+  assert.equal(refundReversal({ credit: { amount: 850, reversed: true }, wallet }).action, 'already');
+  assert.equal(refundReversal({ credit: null, wallet }).action, 'none');
+});

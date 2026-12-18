@@ -161,21 +161,53 @@ async function platformReport(db, year) {
     const r = doc.data();
     if (r.driverId && inRange(toDate(r.completedAt || r.updatedAt || r.createdAt), start, end)) get(r.driverId).rides += 1;
   }
+  // HMRC needs each reportable seller's identity, not just the totals. The account holds the name,
+  // date of birth and address; the tax identifier (NINO or UTR, or a company number for a business)
+  // has no collection step in the app yet, so rows say exactly what is missing.
+  const ids = [...sellers.keys()];
+  const identity = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const snaps = await db.getAll(...ids.slice(i, i + 100).map(uid => db.doc(`users/${uid}`)));
+    for (const snap of snaps) identity.set(snap.id, sellerIdentity(snap.exists ? snap.data() : {}));
+  }
   const rows = [];
   for (const s of sellers.values()) {
     const status = platformReportingStatus(s);
+    const who = identity.get(s.sellerId) || sellerIdentity({});
     rows.push({
       sellerId: s.sellerId, reportable: status.reportable, reasons: status.reasons.join('; '),
+      legalName: who.legalName, dateOfBirth: who.dateOfBirth, address: who.address, taxIdentifier: who.taxIdentifier, companyNumber: who.companyNumber,
+      missingForHmrc: status.reportable ? who.missing.join('; ') : '',
       goodsSales: s.goodsSales, goodsConsiderationGbp: gbp(s.goodsConsiderationPence), platformFeesGbp: gbp(s.feesPence),
       serviceJobs: s.serviceJobs, rides: s.rides,
     });
   }
   rows.sort((a, b) => (a.sellerId < b.sellerId ? -1 : 1));
   return {
-    columns: ['sellerId', 'reportable', 'reasons', 'goodsSales', 'goodsConsiderationGbp', 'platformFeesGbp', 'serviceJobs', 'rides'],
+    columns: ['sellerId', 'reportable', 'reasons', 'legalName', 'dateOfBirth', 'address', 'taxIdentifier', 'companyNumber', 'missingForHmrc',
+      'goodsSales', 'goodsConsiderationGbp', 'platformFeesGbp', 'serviceJobs', 'rides'],
     rows,
-    summary: { sellers: rows.length, reportable: rows.filter(r => r.reportable).length, calendarYear: year },
+    summary: {
+      sellers: rows.length, reportable: rows.filter(r => r.reportable).length,
+      reportableMissingIdentity: rows.filter(r => r.reportable && r.missingForHmrc).length, calendarYear: year,
+    },
   };
+}
+
+/** The identity HMRC's digital platform report asks for, from a users/{uid} doc, and what is missing. */
+function sellerIdentity(u) {
+  const str = v => (typeof v === 'string' ? v.trim() : '');
+  const legalName = str(u.legalName) || str(u.fullName) || [str(u.firstName), str(u.lastName)].filter(Boolean).join(' ');
+  const dateOfBirth = /^\d{4}-\d{2}-\d{2}$/.test(str(u.dateOfBirth)) ? str(u.dateOfBirth) : '';
+  const address = str(u.postalAddress) || str(u.location?.address);
+  const taxIdentifier = str(u.taxIdentifier);
+  const companyNumber = str(u.companyNumber);
+  const missing = [];
+  if (!legalName) missing.push('legal name');
+  if (!address) missing.push('address');
+  if (!taxIdentifier && !companyNumber) missing.push('NINO/UTR or company number');
+  if (!companyNumber && !dateOfBirth) missing.push('date of birth');
+  return { legalName, dateOfBirth, address, taxIdentifier, companyNumber, missing };
 }
 
 /** Company ledger months (company_tax_ledger/{yyyy-mm}) inside a tax year. */
@@ -233,4 +265,4 @@ async function sellerRollingTurnover(db, sellerId, now = new Date()) {
   return total;
 }
 
-module.exports = { KINDS, sellerRollingTurnover, csvCell, toCsv, sha256, buildFiling, archiveFiling, sellerAnnualStatement, platformReport, companyTaxSummary, payrollPeriod, orderRow };
+module.exports = { sellerIdentity, KINDS, sellerRollingTurnover, csvCell, toCsv, sha256, buildFiling, archiveFiling, sellerAnnualStatement, platformReport, companyTaxSummary, payrollPeriod, orderRow };

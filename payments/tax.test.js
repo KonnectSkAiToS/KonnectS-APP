@@ -146,3 +146,15 @@ test('seller statement only counts live, paid orders in the tax year', async () 
   assert.equal(st.summary.grossPence, 1000);
   assert.equal(st.summary.platformFeesPence, 50);
 });
+
+test('sellerIdentity: says what HMRC still needs for a reportable seller', () => {
+  const { sellerIdentity } = require('./taxArchive');
+  const none = sellerIdentity({});
+  assert.deepEqual(none.missing, ['legal name', 'address', 'NINO/UTR or company number', 'date of birth']);
+  const person = sellerIdentity({ fullName: 'A Seller', dateOfBirth: '1990-01-31', location: { address: '1 High St, SW11 1AA' }, taxIdentifier: 'QQ123456C' });
+  assert.deepEqual(person.missing, []);
+  assert.equal(person.legalName, 'A Seller');
+  const company = sellerIdentity({ legalName: 'Seller Ltd', postalAddress: '2 Low Rd', companyNumber: '01234567' });
+  assert.deepEqual(company.missing, []);
+  assert.equal(sellerIdentity({ fullName: 'B', dateOfBirth: '31/01/1990', location: { address: 'x' }, taxIdentifier: 't' }).missing.join(), 'date of birth');
+});

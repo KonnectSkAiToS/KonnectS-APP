@@ -8,6 +8,7 @@
 import { distanceMiles, isValidLatLng, type LatLng } from '../showcase/geo';
 import { outcodeFromAddress } from '../showcase/location';
 import type { PublicProfile } from '../profile/publicProfile';
+import { restrictedItemProblem } from '../../lib/restrictedItems';
 
 export const CATEGORIES = ['electronics', 'furniture', 'home', 'clothing', 'books', 'sports', 'kids', 'food', 'other'] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -321,6 +322,10 @@ export function validateListingDraft(d: ListingDraft, photoCount: number): Listi
   if (title.length < TITLE_MIN) errors.title = 'Give your item a short title, like "Oak dining table".';
   else if (title.length > TITLE_MAX) errors.title = `Keep the title under ${TITLE_MAX} characters.`;
   if (d.description.length > DESCRIPTION_MAX) errors.description = `Keep the description under ${DESCRIPTION_MAX} characters.`;
+  if (!errors.title) {
+    const restricted = restrictedItemProblem(d.title, d.description);
+    if (restricted) errors.title = restricted;
+  }
   if (!d.isFree) {
     const raw = d.price.trim();
     const n = Number(raw);

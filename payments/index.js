@@ -8,7 +8,7 @@ const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestor
 const Stripe = require('stripe');
 const tax = require('./taxCalculator');
 const taxArchive = require('./taxArchive');
-const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
 // If that file is missing, withdrawals are refused (fail closed), never let through.
@@ -204,14 +204,16 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   };
   // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
   const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
+  const expiry = checkoutExpiry(Date.now());
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
+    expires_at: expiry.expiresAt,
     line_items: bag.lines,
     payment_intent_data: { transfer_group: transferGroup, metadata: meta },
     metadata: meta,
     success_url: `${back}?checkout=done`,
     cancel_url: `${back}?checkout=cancelled`,
-  }, { idempotencyKey: `konnects-bag-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
+  }, { idempotencyKey: `konnects-bag-${expiry.bucket}-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
   return { url: session.url };
 });
 
@@ -231,9 +233,27 @@ async function recordSale(s) {
   const walletRef = walletDoc(m.sellerId);
   const creditRef = walletRef.collection('transactions').doc(`sale_${s.id}`);
   const nowMs = Date.now();
-  await db.runTransaction(async tx => {
-    const [credit, wallet, payout] = await Promise.all([tx.get(creditRef), tx.get(walletRef), tx.get(payoutDoc(m.sellerId))]);
-    if (credit.exists) return; // already recorded
+  const outcome = await db.runTransaction(async tx => {
+    const itemRefs = itemIds.map(id => db.doc(`items/${id}`));
+    const [credit, wallet, payout, order, ...itemSnaps] = await Promise.all([
+      tx.get(creditRef), tx.get(walletRef), tx.get(payoutDoc(m.sellerId)), tx.get(orderRef), ...itemRefs.map(r => tx.get(r)),
+    ]);
+    if (credit.exists) return { refundDue: order.exists && order.data().status === 'refund_due' }; // already recorded
+    // Two buyers can pay for the same one-off item before either payment lands. The later payment
+    // (or one for an item the seller took down) is refunded in full and never reaches the wallet.
+    const conflicts = saleConflicts(itemSnaps.map(snap => (snap.exists ? { id: snap.id, ...snap.data() } : null)), s.id);
+    if (conflicts.length) {
+      tx.set(orderRef, {
+        itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId, amountPence: s.amount_total, grossAmount: s.amount_total,
+        currency: 'gbp', paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+        status: 'refund_due', refundReason: 'item_no_longer_available', conflictItemIds: conflicts.filter(Boolean), livemode,
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      // Marks the session as handled, so a repeated webhook does not run this again. Not a sale_credit,
+      // so it never moves money between balances.
+      tx.create(creditRef, { type: 'sale_refunded_unavailable', orderId: s.id, amount: 0, released: true, livemode, createdAt: FieldValue.serverTimestamp() });
+      return { refundDue: true };
+    }
     const p = payout.exists && (payout.data().livemode === true) === livemode ? payout.data() : null;
     const hasBank = sellerCanWithdraw(p);
     const w = walletBalances(wallet.data(), livemode);
@@ -261,7 +281,7 @@ async function recordSale(s) {
       createdAt: FieldValue.serverTimestamp(),
     }, { merge: true });
     for (const id of itemIds) {
-      tx.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(db.doc(`items/${id}`), { status: 'sold', soldOrderId: s.id, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
     if (hold > 0) {
       tx.create(walletRef.collection('transactions').doc(`taxhold_${s.id}`), {
@@ -288,6 +308,78 @@ async function recordSale(s) {
       totalEarned: w.totalEarned + split.sellerNetAmount,
       taxYear, taxYearGross: ytdGross + split.grossAmount, taxYearFees: ytdFees + split.platformFee,
     }, livemode), { merge: true });
+    return { refundDue: false };
+  });
+  if (outcome?.refundDue) await refundUnavailableSale(s);
+}
+
+// Refunds a payment for items that were already gone. Idempotent: Stripe returns the same refund for
+// the same key, so a webhook retry after a failure here simply tries again.
+async function refundUnavailableSale(s) {
+  const paymentIntent = typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id;
+  if (!paymentIntent) throw new Error(`Session ${s.id} has no payment intent to refund`);
+  const refund = await stripe().refunds.create(
+    { payment_intent: paymentIntent, reason: 'requested_by_customer', metadata: { orderId: s.id, why: 'item_no_longer_available' } },
+    { idempotencyKey: `konnects-refund-unavailable-${s.id}` },
+  );
+  await db.doc(`orders/${s.id}`).set({ status: 'refunded', refundId: refund.id, refundedAt: FieldValue.serverTimestamp() }, { merge: true });
+  logger.warn('Refunded a payment for an item that was no longer available', { orderId: s.id });
+}
+
+// A full refund made in Stripe (by support, or the refund above) takes the sale back out of the
+// seller's wallet while it is still on hold. Partial refunds, and refunds of money the seller could
+// already withdraw, are flagged on the order for a person to settle.
+async function recordRefund(charge) {
+  const paymentIntent = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+  if (!paymentIntent) return;
+  const q = await db.collection('orders').where('paymentIntentId', '==', paymentIntent).limit(1).get();
+  if (q.empty) return; // not a marketplace bag (or recorded elsewhere)
+  const orderRef = q.docs[0].ref;
+  const full = charge.refunded === true || charge.amount_refunded >= charge.amount;
+  await db.runTransaction(async tx => {
+    const order = await tx.get(orderRef);
+    const o = order.data() || {};
+    const livemode = o.livemode === true;
+    if (!full) {
+      tx.set(orderRef, { refundStatus: 'partial', amountRefundedPence: charge.amount_refunded, needsReview: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return;
+    }
+    const walletRef = walletDoc(o.sellerId);
+    const creditRef = walletRef.collection('transactions').doc(`sale_${order.id}`);
+    const [credit, wallet, holdDoc] = await Promise.all([tx.get(creditRef), tx.get(walletRef), tx.get(walletRef.collection('transactions').doc(`taxhold_${order.id}`))]);
+    const c = credit.exists && credit.data().type === 'sale_credit' ? credit.data() : null;
+    const r = refundReversal({
+      credit: c, holdPence: holdDoc.exists ? holdDoc.data().amount : 0,
+      wallet: walletBalances(wallet.data(), livemode), sellerNetAmount: o.sellerNetAmount,
+    });
+    const orderFields = { status: 'refunded', refundStatus: 'full', amountRefundedPence: charge.amount_refunded, updatedAt: FieldValue.serverTimestamp() };
+    if (r.action === 'review') orderFields.needsReview = true;
+    tx.set(orderRef, orderFields, { merge: true });
+    if (r.action !== 'reverse') return;
+    tx.update(creditRef, { reversed: true, released: true, reversedAt: FieldValue.serverTimestamp() });
+    tx.create(walletRef.collection('transactions').doc(`refund_${order.id}`), {
+      type: 'sale_refund', orderId: order.id, amount: c.amount, currency: 'gbp', livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletRef, walletFields(r.wallet, livemode), { merge: true });
+  });
+}
+
+// A chargeback: flag the order and freeze its credit while it is still on hold, so it cannot become
+// withdrawable during the dispute. Money moves only when a person decides.
+async function recordDispute(dispute) {
+  const paymentIntent = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id;
+  if (!paymentIntent) return;
+  const q = await db.collection('orders').where('paymentIntentId', '==', paymentIntent).limit(1).get();
+  if (q.empty) return;
+  const order = q.docs[0];
+  const sellerId = order.data().sellerId;
+  await db.runTransaction(async tx => {
+    const creditRef = sellerId ? walletDoc(sellerId).collection('transactions').doc(`sale_${order.id}`) : null;
+    const credit = creditRef ? await tx.get(creditRef) : null;
+    tx.set(order.ref, { disputeStatus: dispute.status || 'needs_response', disputeId: dispute.id, needsReview: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    if (credit?.exists && credit.data().type === 'sale_credit' && !credit.data().released) {
+      tx.update(creditRef, { frozen: true, frozenReason: 'dispute' });
+    }
   });
 }
 
@@ -301,7 +393,7 @@ const walletDoc = uid => db.doc(`wallets/${uid}`);
 async function releaseMatured(tx, uid, wallet, livemode) {
   const walletRef = walletDoc(uid);
   const q = await tx.get(walletRef.collection('transactions').where('released', '==', false).limit(300));
-  const credits = q.docs.filter(d => d.data().type === 'sale_credit').map(d => ({
+  const credits = q.docs.filter(d => d.data().type === 'sale_credit' && d.data().frozen !== true).map(d => ({
     id: d.id, amount: d.data().amount, livemode: d.data().livemode === true, availableAtMs: d.data().availableAt?.toMillis?.() ?? NaN,
   }));
   const ready = releasableCredits(credits, Date.now(), livemode);
@@ -471,6 +563,8 @@ exports.stripeWebhook = onRequest(
       if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
         await recordSale(event.data.object);
       }
+      if (event.type === 'charge.refunded') await recordRefund(event.data.object);
+      if (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.closed') await recordDispute(event.data.object);
       if (event.type === 'account.updated') {
         const account = event.data.object;
         // Only update a doc that already points at this exact account. Find it by metadata, or by

@@ -268,7 +268,8 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
                 ) : (
                   <User size={15} aria-hidden="true" className="hidden sm:block" />
                 )}
-                <span>{isWorkerMode ? 'Worker' : 'User'}</span>
+                {/* The button's aria-label names the mode; the word is dropped under 360px to keep search usable. */}
+                <span className="max-[359px]:hidden">{isWorkerMode ? 'Worker' : 'User'}</span>
                 <ArrowLeftRight
                   size={13}
                   aria-hidden="true"

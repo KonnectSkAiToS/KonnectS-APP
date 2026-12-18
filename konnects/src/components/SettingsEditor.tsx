@@ -14,8 +14,10 @@ import { haptics } from '../utils/haptics';
 import { resetTourLocally } from '../utils/tourState';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage, Language } from '../contexts/LanguageContext';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { addDoc, collection, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
+import { useAdminStatus } from '../features/admin/useAdminStatus';
 import { CalendarSyncManager } from '../services/calendarService';
 import { UserAvatar } from './UserAvatar';
 import { getProfileInitials } from '../utils/avatarUtils';
@@ -80,16 +82,17 @@ export function SettingsEditor() {
   // --- LOCAL STATES FOR COMPREHENSIVE SETTINGS FIELDS ---
 
   // 1. Account Profile details
-  const [firstName, setFirstName] = useState(profile?.firstName || 'Kamal');
-  const [lastName, setLastName] = useState(profile?.lastName || 'Sri');
-  const [name, setName] = useState(profile?.fullName || (profile?.firstName ? `${profile.firstName} ${profile.lastName || ''}`.trim() : profile?.username || 'Kamal Sri'));
-  const [username, setUsername] = useState(profile?.username?.toLowerCase().replace(/\s+/g, '_') || 'kamal_sri');
+  // Real values only: an empty field stays empty, never a sample name or date.
+  const [firstName, setFirstName] = useState(profile?.firstName || '');
+  const [lastName, setLastName] = useState(profile?.lastName || '');
+  const [name, setName] = useState(profile?.fullName || (profile?.firstName ? `${profile.firstName} ${profile.lastName || ''}`.trim() : profile?.username || ''));
+  const [username, setUsername] = useState(profile?.username?.toLowerCase().replace(/\s+/g, '_') || '');
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [isCheckingUsername, setIsCheckingUsername] = useState<boolean>(false);
-  const [bio, setBio] = useState(profile?.bio || 'Building resilient community webs.');
-  const [dob, setDob] = useState(profile?.dateOfBirth || '1998-05-12');
-  const [gender, setGender] = useState(profile?.gender || 'Male');
-  const [location, setLocation] = useState(profile?.location?.address || 'Shoreditch, London');
+  const [bio, setBio] = useState(profile?.bio || '');
+  const [dob, setDob] = useState(profile?.dateOfBirth || '');
+  const [gender, setGender] = useState(profile?.gender || '');
+  const [location, setLocation] = useState(profile?.location?.address || '');
   
   // Profile Picture options (Current, Initials KS, Device Upload, Suggested)
   const [avatarTab, setAvatarTab] = useState<'initials' | 'device' | 'suggested' | 'current'>(
@@ -131,8 +134,12 @@ export function SettingsEditor() {
   };
 
   // 2. Contact & Authentication
-  const [email, setEmail] = useState('connect.kaitos@gmail.com');
-  const [phoneNumber, setPhoneNumber] = useState('+44 7700 900077');
+  // Sign-in email and SMS-verified mobile are shown, not edited here.
+  const email = auth.currentUser?.email || profile?.email || '';
+  const phoneNumber = profile?.mobileNumber || '';
+  const { isAdmin } = useAdminStatus();
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [savingPassword, setSavingPassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -300,6 +307,31 @@ export function SettingsEditor() {
   const [faqSearch, setFaqSearch] = useState('');
   const [supportText, setSupportText] = useState('');
   const [submittedSupport, setSubmittedSupport] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [sendingSupport, setSendingSupport] = useState(false);
+  // A real ticket in support_tickets, which the support portal works from.
+  const submitSupportTicket = async () => {
+    const message = supportText.trim();
+    const uid = auth.currentUser?.uid;
+    setSupportError(null);
+    if (!message) { setSupportError('Tell us what you need help with.'); return; }
+    if (!uid || auth.currentUser?.isAnonymous) { setSupportError('Create an account to contact support.'); return; }
+    setSendingSupport(true);
+    try {
+      await addDoc(collection(db, 'support_tickets'), {
+        userId: uid, kind: 'bug', category: 'help_request', subject: message.slice(0, 80),
+        message: message.slice(0, 4000), status: 'Open', createdAt: serverTimestamp(), activeTab: 'settings',
+      });
+      haptics.light();
+      setSubmittedSupport(true);
+      setSupportText('');
+    } catch (err) {
+      console.warn('Support ticket failed:', err);
+      setSupportError('Your message was not sent. Try again.');
+    } finally {
+      setSendingSupport(false);
+    }
+  };
   const [problemBrief, setProblemBrief] = useState('');
   const [hasReportedProblem, setHasReportedProblem] = useState(false);
 
@@ -408,7 +440,11 @@ export function SettingsEditor() {
     e.preventDefault();
     setUsernameError(null);
 
-    const targetHandle = (username || 'kamal_sri').trim();
+    const targetHandle = username.trim();
+    if (!targetHandle) {
+      setUsernameError('Choose a username.');
+      return;
+    }
 
     setIsCheckingUsername(true);
     const check = await isUsernameTaken(targetHandle, profile?.uid, profile?.username);
@@ -433,47 +469,64 @@ export function SettingsEditor() {
 
     const calculatedFullName = (firstName || lastName)
       ? `${firstName} ${lastName}`.trim()
-      : (name || targetHandle || 'Kamal Sri');
+      : (name || targetHandle);
 
-    const updates = {
-      firstName: firstName || 'Kamal',
-      lastName: lastName || 'Sri',
+    // Only fields the person filled in. The mobile number is set by SMS verification, never here,
+    // and a location is only kept when the profile already has real coordinates.
+    const updates: Record<string, unknown> = {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
       fullName: calculatedFullName,
       username: targetHandle,
       bio: bio,
-      mobileNumber: phoneNumber,
-      dateOfBirth: dob,
-      gender: gender,
       avatarUrl: finalAvatarUrl,
-      location: {
-        ...(profile?.location || { lat: 51.5246, lng: -0.0781 }),
-        address: location
-      }
     };
+    if (dob) updates.dateOfBirth = dob;
+    if (gender) updates.gender = gender;
+    if (profile?.location && location.trim()) updates.location = { ...profile.location, address: location.trim() };
 
     try {
-      if (updateProfile) {
-        await updateProfile(updates);
-      }
+      await updateProfile(updates);
     } catch (err) {
-      console.warn('Profile update notice:', err);
+      console.warn('Profile update failed:', err);
+      haptics.heavy();
+      setUsernameError('Your changes were not saved. Check your connection and try again.');
+      return;
     }
 
     haptics.success();
-    triggerSaveNotification('✓ Profile details & DP options updated successfully!');
+    triggerSaveNotification('Profile saved.');
   };
 
-  const handleUpdateContactAndPass = (e: React.FormEvent) => {
+  // Changes the Firebase password for email sign-in accounts. Nothing is claimed until Firebase agrees.
+  const handleUpdateContactAndPass = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword && newPassword !== confirmPassword) {
+    setPasswordError(null);
+    const user = auth.currentUser;
+    if (!user?.email) { setPasswordError('Password sign-in is not set up for this account.'); return; }
+    if (!currentPassword || !newPassword) { setPasswordError('Enter your current password and a new one.'); return; }
+    if (newPassword.length < 8) { setPasswordError('Use at least 8 characters for the new password.'); return; }
+    if (newPassword !== confirmPassword) { setPasswordError('The new passwords do not match.'); return; }
+    setSavingPassword(true);
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
+      await updatePassword(user, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      triggerSaveNotification('Password changed.');
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
       haptics.heavy();
-      alert('Error: New password and confirm field do not match.');
-      return;
+      setPasswordError(
+        code === 'auth/wrong-password' || code === 'auth/invalid-credential' ? 'Your current password is not right.'
+          : code === 'auth/weak-password' ? 'Choose a stronger password.'
+          : code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.'
+          : 'Your password was not changed. Try again.',
+      );
+    } finally {
+      setSavingPassword(false);
     }
-    triggerSaveNotification('Contact details updated. Password has been securely re-keyed.');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
   };
 
   const handleSaveCalendarSettings = () => {
@@ -497,8 +550,9 @@ export function SettingsEditor() {
           { icon: Monitor, label: 'Appearance', value: 'appearance' },
           { icon: Compass, label: 'Posts & Bans', value: 'content' },
           { icon: HelpCircle, label: 'Support & FAQs', value: 'support' },
-                    { icon: Monitor, label: '👑 Admin Panel', value: 'admin' },
-          { icon: Download, label: '📄 Codebase PDF', value: 'codebase_pdf' }
+          // Staff and developer sections are not shown to everyone.
+          ...(isAdmin ? [{ icon: Monitor, label: 'Admin Panel', value: 'admin' }] : []),
+          ...(import.meta.env.DEV ? [{ icon: Download, label: 'Codebase PDF', value: 'codebase_pdf' }] : []),
         ].map(item => {
           const TabIcon = item.icon;
           return (
@@ -777,6 +831,7 @@ export function SettingsEditor() {
                   onChange={(e) => setGender(e.target.value)}
                   className="w-full p-3.5 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-2xl font-bold text-xs text-slate-900 dark:text-white outline-none cursor-pointer"
                 >
+                  <option value="">Not set</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                   <option value="Non-binary">Non-binary</option>
@@ -820,7 +875,8 @@ export function SettingsEditor() {
                     <input
                       type="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      readOnly
+                      aria-label="Sign-in email"
                       className="w-full p-3.5 pl-9 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-xs text-slate-900 outline-none"
                     />
                   </div>
@@ -832,8 +888,9 @@ export function SettingsEditor() {
                     <Phone size={12} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value)}
+                      value={phoneNumber || 'Not verified yet'}
+                      readOnly
+                      aria-label="Verified mobile number"
                       className="w-full p-3.5 pl-9 bg-slate-50 border border-slate-100 rounded-2xl font-bold text-xs text-slate-900 outline-none"
                     />
                   </div>
@@ -876,109 +933,18 @@ export function SettingsEditor() {
                 </div>
               </div>
 
-              {/* Two-Factor Authentication Toggle */}
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-850 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-extrabold text-slate-800 dark:text-white block">Two-Factor Authentication (2FA)</span>
-                  <span className="text-[9.5px] font-medium text-slate-405 block">Secure account logins with instant SMS shortcodes</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { haptics.light(); setTwoFactorEnabled(!twoFactorEnabled); }}
-                  className="bg-transparent border-none cursor-pointer"
-                >
-                  {twoFactorEnabled ? (
-                    <ToggleRight size={38} className="text-emerald-550 fill-emerald-550/10" />
-                  ) : (
-                    <ToggleLeft size={38} className="text-slate-350" />
-                  )}
-                </button>
-              </div>
+              {/* 2FA, passkey and "biometric payment" toggles were removed before launch: they only changed
+                  this screen and did not protect the account. Add them back once they are wired to Firebase Auth. */}
 
-              {/* WebAuthn Biometric Authentication */}
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-850 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-extrabold text-slate-800 dark:text-white block flex items-center gap-1.5">
-                      <Fingerprint size={14} className="text-indigo-600" />
-                      Biometric WebAuthn Credentials
-                    </span>
-                    <span className="text-[9.5px] font-medium text-slate-405 block">Sign in securely using system FaceID or Fingerprint</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (biometricEnabled) {
-                        localStorage.removeItem('biometricsEnabled');
-                        setBiometricEnabled(false);
-                        setEnrollSuccess(false);
-                        haptics.light();
-                      } else {
-                        handleEnrollBiometric();
-                      }
-                    }}
-                    className="bg-transparent border-none cursor-pointer"
-                  >
-                    {biometricEnabled ? (
-                      <ToggleRight size={38} className="text-indigo-600 fill-indigo-600/10" />
-                    ) : (
-                      <ToggleLeft size={38} className="text-slate-350" />
-                    )}
-                  </button>
-                </div>
-                {enrollSuccess && (
-                  <div className="text-[10px] text-emerald-650 bg-emerald-50 dark:bg-emerald-950/20 p-2.5 rounded-xl font-bold flex items-center gap-1.5">
-                    <Check size={14} /> Registered and paired device credentials securely with your local enclave!
-                  </div>
-                )}
-              </div>
-
-              {/* Payments & Sensitive Actions Biometric Quick-auth trigger */}
-              <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl border border-dashed border-indigo-200 dark:border-slate-800 space-y-3">
-                <span className="text-xs font-extrabold text-slate-800 dark:text-white block flex items-center gap-1.5">
-                  <ScanFace size={15} className="text-emerald-500" />
-                  Biometric Payment Re-auth
-                </span>
-                <span className="text-[9.5px] font-medium text-slate-405 block">
-                  Instantly authenticate credentials to modify banking details or request ride-fare changes
-                </span>
-                
-                {sensitiveReauthStatus === 'idle' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptics.beacon();
-                      setSensitiveReauthStatus('scanning');
-                      setTimeout(() => {
-                        setSensitiveReauthStatus('verified');
-                        haptics.success();
-                        setTimeout(() => setSensitiveReauthStatus('idle'), 5000);
-                      }, 2000);
-                    }}
-                    className="w-full py-2.5 bg-emerald-50 text-emerald-650 dark:bg-emerald-900/30 dark:text-emerald-400 rounded-xl text-[10px] font-bold uppercase tracking-wider hover:bg-emerald-100 transition-colors border-none cursor-pointer"
-                  >
-                    Authenticate Now & Unlock Secure Wallet
-                  </button>
-                )}
-
-                {sensitiveReauthStatus === 'scanning' && (
-                  <div className="w-full py-2.5 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 rounded-xl text-[10px] font-extrabold uppercase tracking-widest text-center flex items-center justify-center gap-2 animate-pulse">
-                    <ScanFace size={14} className="animate-spin" /> Verifying FaceID/TouchID...
-                  </div>
-                )}
-
-                {sensitiveReauthStatus === 'verified' && (
-                  <div className="w-full py-2.5 bg-emerald-500 text-white rounded-xl text-[10px] font-extrabold uppercase tracking-widest text-center flex items-center justify-center gap-1.5">
-                    <Check size={14} /> Biometrics Verified! Payments Unlocked
-                  </div>
-                )}
-              </div>
-
+              {passwordError && (
+                <p role="alert" className="text-xs font-semibold text-rose-600">{passwordError}</p>
+              )}
               <button
                 type="submit"
-                className="w-full py-4 bg-slate-900 dark:bg-indigo-650 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest cursor-pointer border-none"
+                disabled={savingPassword}
+                className="w-full py-4 bg-slate-900 dark:bg-indigo-650 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest cursor-pointer border-none disabled:opacity-60"
               >
-                Apply Contact & Security Updates
+                {savingPassword ? 'Changing password…' : 'Change password'}
               </button>
             </form>
 
@@ -2087,7 +2053,7 @@ export function SettingsEditor() {
               <span className="text-[10px] font-black uppercase tracking-widest text-[#94a3b8] block font-mono">Contact Humans (Interactive Ticket)</span>
               {submittedSupport ? (
                 <div className="p-3 bg-emerald-50 text-emerald-800 text-[11px] font-black uppercase tracking-wider text-center rounded-xl">
-                  ✓ Ticket submitted safely to connect.kaitos@gmail.com.
+                  ✓ Sent. Our support team will get back to you.
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -2098,11 +2064,14 @@ export function SettingsEditor() {
                     rows={2.5}
                     className="w-full p-3 bg-white rounded-xl text-xs font-bold text-slate-800 border focus:border-indigo-650 inline-block outline-none"
                   />
+                  {supportError && <p role="alert" className="text-xs font-semibold text-rose-600">{supportError}</p>}
                   <button
-                    onClick={() => { haptics.light(); setSubmittedSupport(true); setSupportText(''); }}
-                    className="w-full py-3 bg-slate-950 hover:bg-slate-850 text-white rounded-xl text-[9px] font-black uppercase tracking-widest border-none cursor-pointer"
+                    type="button"
+                    onClick={submitSupportTicket}
+                    disabled={sendingSupport}
+                    className="w-full py-3 bg-slate-950 hover:bg-slate-850 text-white rounded-xl text-[9px] font-black uppercase tracking-widest border-none cursor-pointer disabled:opacity-60"
                   >
-                    Open Support Inquiry
+                    {sendingSupport ? 'Sending…' : 'Open Support Inquiry'}
                   </button>
                 </div>
               )}
@@ -2144,7 +2113,7 @@ export function SettingsEditor() {
         )}
 
         {/* 8. ADMINISTRATOR & MODERATOR CONTROLS */}
-        {activeTab === 'admin' && (
+        {activeTab === 'admin' && isAdmin && (
           <div className="space-y-5 animate-fade-in text-slate-900 dark:text-white select-none">
             <div className="flex justify-between items-center flex-row">
               <span className="text-[9px] font-black uppercase tracking-widest text-[#dc2626] bg-red-50 dark:bg-red-950 px-2.5 py-0.5 rounded border border-red-150 dark:border-red-900 animate-pulse">
@@ -2235,7 +2204,7 @@ export function SettingsEditor() {
         )}
 
         {/* 9. COMPLETE APPLICATION CODEBASE PDF EXPORT */}
-        {activeTab === 'codebase_pdf' && (
+        {activeTab === 'codebase_pdf' && import.meta.env.DEV && (
           <div className="space-y-6 animate-fade-in text-slate-900 dark:text-white select-none">
             <div className="flex justify-between items-center flex-row">
               <span className="text-[9px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 dark:bg-indigo-950 px-2.5 py-0.5 rounded border border-indigo-150 dark:border-indigo-900">
