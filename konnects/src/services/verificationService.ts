@@ -355,7 +355,7 @@ export const formatShareCode = (code: string) => code.replace(/^(.{3})(.{3})(.{3
 export function validateRightToWork(
   input: { route: 'share_code' | 'british_irish'; shareCode?: string; dateOfBirth: string },
   today = new Date(),
-  underAgeMessage = 'You must be 18 or over to drive with KonnectS.',
+  underageMessage = 'You must be 18 or over to drive with KonnectS.',
 ): string | null {
   if (input.route === 'share_code') {
     const code = normaliseShareCode(input.shareCode || '');
@@ -366,7 +366,7 @@ export function validateRightToWork(
   const dob = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (Number.isNaN(dob.getTime()) || dob > today) return 'Enter a real date of birth.';
   const eighteen = new Date(dob.getFullYear() + 18, dob.getMonth(), dob.getDate());
-  if (eighteen > today) return underAgeMessage;
+  if (eighteen > today) return underageMessage;
   return null;
 }
 

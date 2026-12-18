@@ -723,7 +723,12 @@ function AppContent() {
               bottom nav (their tops sit about 132px up, 184px on Home, which
               stacks a second button over Inbox) and would cover the end of
               each page. This lets every page scroll its last lines clear. */}
-          <div aria-hidden="true" className={`${activeTab === "home" ? "h-48" : "h-36"} lg:hidden`} />
+          {/* The customer Home screen scrolls inside its own fixed-height box
+              and pads its own end, so a spacer here would only add an empty
+              second scroll below it. */}
+          {!(activeTab === "home" && !profile?.isWorkerMode) && (
+            <div aria-hidden="true" className={`${activeTab === "home" ? "h-48" : "h-36"} lg:hidden`} />
+          )}
         </motion.div>
       </AnimatePresence>
 
