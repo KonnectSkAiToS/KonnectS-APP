@@ -54,14 +54,21 @@ const seedRide = (id: string, extra: Record<string, unknown> = {}) =>
   seed((db) => setDoc(doc(db, 'ride_requests', id), { ...newRide('cora'), createdAt: Timestamp.now(), ...extra }));
 
 const ride = (db: any, id = 'r1') => doc(db, 'ride_requests', id);
-const accepted = { status: 'accepted', driverId: 'dave', driverName: 'Dave' };
+const vehicle = {
+  size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+  photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B',
+  services: ['passenger', 'commercial'], seats: 4, loadCapacityKg: 400, loadVolumeM3: 1.5,
+  maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+};
+const willVehicle = { ...vehicle, makeModel: 'Ford Transit', type: 'van', seats: 3, pricePerMilePence: 180 };
+const accepted = { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150 };
 
 beforeEach(async () => {
   await env.clearFirestore();
   await seedUser('cora'); // rider
   await seedUser('nina'); // another customer, not a driver
-  await seedUser('dave', { isWorker: true, isWorkerMode: true, driverVerified: true }); // approved driver
-  await seedUser('will', { isWorker: true, isWorkerMode: true, driverVerified: true }); // another approved driver
+  await seedUser('dave', { isWorker: true, isWorkerMode: true, driverVerified: true, vehicle }); // approved driver, complete vehicle
+  await seedUser('will', { isWorker: true, isWorkerMode: true, driverVerified: true, vehicle: willVehicle }); // another approved driver
   await seedUser('wes', { isWorker: true, isWorkerMode: false }); // a worker in customer mode
   await seedUser('vic', { isWorker: true, isWorkerMode: true }); // worker mode, driver not yet approved
 });
@@ -159,18 +166,23 @@ describe('the rider', () => {
 describe('the driver', () => {
   it('claims an open request in their own name', async () => {
     await seedRide('r1');
-    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'will', driverName: 'Will' }));
-    await assertFails(updateDoc(ride(as('nina')), { status: 'accepted', driverId: 'nina', driverName: 'Nina' }));
-    await assertSucceeds(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'will', driverName: 'Will', driverVehicle: willVehicle, driverPerMilePence: 180 }));
+    await assertFails(updateDoc(ride(as('nina')), { status: 'accepted', driverId: 'nina', driverName: 'Nina', driverVehicle: vehicle, driverPerMilePence: 150 }));
+    // No vehicle snapshot, or a forged one (not the driver's own), is refused.
+    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave' }));
+    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: willVehicle, driverPerMilePence: 180 }));
+    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: { ...vehicle, pricePerMilePence: 999 }, driverPerMilePence: 999 }));
+    await assertFails(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 999 }));
+    await assertSucceeds(updateDoc(ride(as('dave')), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150, updatedAt: serverTimestamp() }));
     // Second driver loses the race.
-    await assertFails(updateDoc(ride(as('will')), { status: 'accepted', driverId: 'will', driverName: 'Will' }));
+    await assertFails(updateDoc(ride(as('will')), { status: 'accepted', driverId: 'will', driverName: 'Will', driverVehicle: willVehicle, driverPerMilePence: 180 }));
   });
 
   it("can't take their own request or a cancelled one", async () => {
     await seedRide('own', { riderId: 'dave' });
-    await assertFails(updateDoc(ride(as('dave'), 'own'), { status: 'accepted', driverId: 'dave', driverName: 'Dave' }));
+    await assertFails(updateDoc(ride(as('dave'), 'own'), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150 }));
     await seedRide('gone', { status: 'cancelled' });
-    await assertFails(updateDoc(ride(as('dave'), 'gone'), { status: 'accepted', driverId: 'dave', driverName: 'Dave' }));
+    await assertFails(updateDoc(ride(as('dave'), 'gone'), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150 }));
   });
 
   it('moves the trip on one step at a time', async () => {
@@ -188,9 +200,9 @@ describe('the driver', () => {
       const id = `back-${status}`;
       await seedRide(id, { ...accepted, status });
       await assertSucceeds(updateDoc(ride(as('dave'), id), {
-        status: 'searching', driverId: deleteField(), driverName: deleteField(), updatedAt: serverTimestamp(),
+        status: 'searching', driverId: deleteField(), driverName: deleteField(), driverVehicle: deleteField(), driverPerMilePence: deleteField(), updatedAt: serverTimestamp(),
       }));
-      await assertSucceeds(updateDoc(ride(as('will'), id), { status: 'accepted', driverId: 'will', driverName: 'Will' }));
+      await assertSucceeds(updateDoc(ride(as('will'), id), { status: 'accepted', driverId: 'will', driverName: 'Will', driverVehicle: willVehicle, driverPerMilePence: 180 }));
     }
   });
 
@@ -202,6 +214,65 @@ describe('the driver', () => {
     await assertFails(updateDoc(ride(as('dave'), 'r2'), { status: 'searching' }));
     await assertFails(updateDoc(ride(as('will'), 'r2'), { status: 'searching', driverId: deleteField(), driverName: deleteField() }));
     await assertFails(updateDoc(ride(as('cora'), 'r2'), { status: 'searching', driverId: deleteField(), driverName: deleteField() }));
+  });
+});
+
+describe('vehicle profile gate', () => {
+  it('hides the queue from a verified driver with no complete vehicle', async () => {
+    await seedUser('ned', { isWorker: true, isWorkerMode: true, driverVerified: true }); // legacy: no vehicle
+    await seedRide('r1');
+    await assertFails(getDocs(query(collection(as('ned'), 'ride_requests'), where('status', '==', 'searching'))));
+    await assertFails(updateDoc(ride(as('ned')), { status: 'accepted', driverId: 'ned', driverName: 'Ned', driverVehicle: vehicle, driverPerMilePence: 150 }));
+    // Completing the profile (owner only) opens the queue.
+    await assertSucceeds(updateDoc(doc(as('ned'), 'users', 'ned'), { vehicle, updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDocs(query(collection(as('ned'), 'ride_requests'), where('status', '==', 'searching'))));
+  });
+
+  it('only the owner can set their vehicle, and only a sane one', async () => {
+    await assertFails(updateDoc(doc(as('nina'), 'users', 'dave'), { vehicle: willVehicle }));
+    const bad = [
+      { ...vehicle, size: 'huge' }, { ...vehicle, wheels: '5' }, { ...vehicle, type: 'hovercraft' },
+      { ...vehicle, makeModel: '' }, { ...vehicle, photoUrl: 'http://x/y.jpg' },
+      { ...vehicle, licenceCategory: 'Z' }, { ...vehicle, services: [] },
+      { ...vehicle, services: ['passenger'], seats: 0 },
+      { ...vehicle, services: ['packers_movers'] }, // no houseSize
+      { ...vehicle, pricePerMilePence: 5 }, { ...vehicle, pricePerMilePence: 150.5 },
+      { ...vehicle, maxDistanceMiles: 0 }, { ...vehicle, registration: 'AB12 CDE' },
+      { size: 'large', type: 'tanker_lorry', wheels: '6' }, // old narrow shape is incomplete
+    ];
+    for (const v of bad) {
+      await assertFails(updateDoc(doc(as('dave'), 'users', 'dave'), { vehicle: v, updatedAt: serverTimestamp() }));
+    }
+    await assertSucceeds(updateDoc(doc(as('dave'), 'users', 'dave'), {
+      vehicle: { ...vehicle, type: 'tanker_lorry', wheels: '6', licenceCategory: 'C' }, updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it('mirrors the vehicle to public_profiles only when it is the owner\'s real one', async () => {
+    const pub = (uid: string) => doc(as(uid), 'public_profiles', uid);
+    const base = { uid: 'dave', username: 'dave', isWorker: true, isWorkerMode: true };
+    await assertSucceeds(setDoc(pub('dave'), { ...base, vehicle, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(pub('dave'), { ...base, vehicle: willVehicle, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(pub('dave'), { ...base, vehicleRegistration: 'AB12 CDE', updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('nina'), 'public_profiles', 'dave'), { ...base, vehicle, updatedAt: serverTimestamp() }));
+  });
+
+  it('shows commercial / packers & movers requests only to drivers offering them', async () => {
+    await seedRide('move1', { serviceType: 'packers_movers', tripDistanceMiles: 12 });
+    await seedRide('com1', { serviceType: 'commercial', tripDistanceMiles: 12 });
+    // dave offers passenger+commercial, not packers & movers.
+    await assertFails(updateDoc(ride(as('dave'), 'move1'), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150 }));
+    await assertSucceeds(updateDoc(ride(as('dave'), 'com1'), { status: 'accepted', driverId: 'dave', driverName: 'Dave', driverVehicle: vehicle, driverPerMilePence: 150 }));
+    // Bad service types and distances are refused at creation.
+    await assertFails(addDoc(collection(as('cora'), 'ride_requests'), newRide('cora', { serviceType: 'helicopter' })));
+    await assertSucceeds(addDoc(collection(as('cora'), 'ride_requests'), newRide('cora', { serviceType: 'packers_movers', tripDistanceMiles: 12.5 })));
+  });
+
+  it('keeps legacy profiles and rides readable', async () => {
+    await seedUser('old', { isWorker: true }); // no vehicle at all
+    await assertSucceeds(updateDoc(doc(as('old'), 'users', 'old'), { bio: 'Hello', updatedAt: serverTimestamp() }));
+    await seedRide('legacy', { status: 'accepted', driverId: 'dave', driverName: 'Dave' }); // no driverVehicle
+    await assertSucceeds(getDoc(ride(as('cora'), 'legacy')));
   });
 });
 

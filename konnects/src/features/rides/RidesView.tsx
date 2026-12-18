@@ -20,6 +20,8 @@ import {
   ridePaymentError, rideWriteError, settleRidePayment, startRidePayment, type RidePaymentKind,
 } from './rideService';
 import { RidePaymentCard, TripCard } from './TripCard';
+import { parseVehicle } from '../vehicle/model';
+import { VehicleProfileForm } from '../vehicle/VehicleProfileForm';
 import { useDriverRides, useNow, useOpenRequests, useRiderRides } from './useRides';
 
 const HISTORY_SIZE = 6;
@@ -47,6 +49,9 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
   // Only staff set this, once the driver's documents and right to work are approved.
   // firestore.rules show ride requests to approved drivers in worker mode only.
   const driverVerified = profile?.driverVerified === true;
+  // Required before going available for rides: size, type and wheels.
+  // Existing drivers without one are prompted below, never silently available.
+  const vehicle = parseVehicle(profile?.vehicle);
 
   const [retry, setRetry] = useState(0);
   const rider = useRiderRides(uid, HISTORY_SIZE, retry);
@@ -55,7 +60,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
 
   const riderLive = rider.rides?.find((r) => isLive(r)) ?? null;
   const driverLive = driver.rides?.find((r) => isLive(r)) ?? null;
-  const open = useOpenRequests(workerMode && driverVerified && !driverLive, retry);
+  const open = useOpenRequests(workerMode && driverVerified && Boolean(vehicle) && !driverLive, retry);
 
   const [draft, setDraft] = useState<RideDraft>(loadDraft);
   useEffect(() => saveDraft(draft), [draft]);
@@ -92,7 +97,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
     }
   };
 
-  const request = async (quote: { pickup: Place; destination: Place; farePence: number }) => {
+  const request = async (quote: { pickup: Place; destination: Place; farePence: number; miles: number }) => {
     if (!requireUserMode('book', { kind: 'ride-request', tab: 'rides' })) return;
     if (!uid) return;
     setRequesting(true);
@@ -104,6 +109,8 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
         destination: draft.destination.trim() || quote.destination.label,
         pickupPoint: quote.pickup,
         vehicleClass: draft.vehicleClass,
+        serviceType: draft.serviceType,
+        tripDistanceMiles: quote.miles,
         fareEstimatePence: quote.farePence,
       });
       haptics.success();
@@ -128,13 +135,15 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
       pickupPlace: point ? { ...point, label: ride.pickup } : null,
       destinationPlace: null,
       vehicleClass: ride.vehicleClass,
+      serviceType: ride.serviceType ?? 'passenger',
     });
   }, 'update');
 
   const accept = (ride: RideRequest) => {
     if (!uid || !requireWorkerMode('ride')) return;
+    if (!vehicle) { toast.error('Add your vehicle first: size, type and wheels.'); return; }
     const name = profile?.fullName || profile?.firstName || profile?.username || 'Driver';
-    void run(ride.id, () => acceptRide(ride.id, uid, name), 'accept', `Ride accepted. Head to ${ride.pickup}.`);
+    void run(ride.id, () => acceptRide(ride.id, uid, name, vehicle), 'accept', `Ride accepted. Head to ${ride.pickup}.`);
   };
 
   const advance = (ride: RideRequest, status: RideStatus) =>
@@ -230,8 +239,18 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
     main = (
       <>
         {trips}
-        {!driverLive && uid && !driverVerified && <DriverRegistration uid={uid} />}
-        {!driverLive && uid && driverVerified && (
+        {!driverLive && uid && !driverVerified && <DriverRegistration uid={uid} profile={profile} />}
+        {!driverLive && uid && driverVerified && !vehicle && (
+          <VehicleProfileForm
+            uid={uid}
+            profile={profile}
+            heading="Add your vehicle to start driving"
+            intro="Before you can see or accept requests, complete your vehicle: photo, make/model, size and kind (car, van, tanker lorry…), 4-wheeler/6-wheeler, seats, load, how far you go, your charge per mile, and your work — passenger, commercial or packers & movers."
+            onSaved={() => toast.success('Vehicle saved. You can now see ride requests.')}
+          />
+        )}
+        {!driverLive && uid && driverVerified && vehicle && (
+          <>
           <RideRequestList
             driverId={uid}
             rides={open.rides}
@@ -241,6 +260,15 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
             busyId={busyId}
             onAccept={accept}
           />
+          <details className="group">
+            <summary className="cursor-pointer list-none rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-semibold text-slate-700 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+              Edit your vehicle
+            </summary>
+            <div className="mt-3">
+              <VehicleProfileForm uid={uid} profile={profile} onSaved={() => toast.success('Vehicle updated.')} />
+            </div>
+          </details>
+          </>
         )}
       </>
     );

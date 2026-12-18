@@ -43,7 +43,7 @@ const MAX_BAG_ITEMS = 20;
 
 // Builds the Stripe Checkout lines for a bag. All items must come from one seller, because each order
 // credits one seller's wallet. Commission is on the items, not on delivery.
-function bagCheckout({ items, buyerId, shipping }) {
+function bagCheckout({ items, buyerId, shipping, nowMs, launchStart }) {
   if (!Array.isArray(items) || items.length === 0) throw bagError('invalid-argument', 'Your bag is empty.');
   if (items.length > MAX_BAG_ITEMS) throw bagError('invalid-argument', `Pay for up to ${MAX_BAG_ITEMS} items at a time.`);
   const sellers = [...new Set(items.map(i => i.sellerId))];
@@ -65,10 +65,14 @@ function bagCheckout({ items, buyerId, shipping }) {
   const method = shipping === 'group' ? 'group' : 'individual';
   const deliveryPence = DELIVERY_PENCE[method];
   lines.push({ quantity: 1, price_data: { currency: 'gbp', unit_amount: deliveryPence, product_data: { name: method === 'group' ? 'Group delivery' : 'Standard delivery' } } });
+  const fee = commissionPence(itemsPence, nowMs, launchStart);
   return {
     sellerId: sellers[0], lines, itemsPence, deliveryPence, method,
     totalPence: itemsPence + deliveryPence,
-    commissionPence: commissionPence(itemsPence),
+    commissionPence: fee,
+    commissionRate: commissionRateAt(nowMs, launchStart),
+    launchWindowEnd: launchWindow(launchStart).endDate,
+    sellerNetPence: itemsPence + deliveryPence - fee,
   };
 }
 
@@ -150,11 +154,62 @@ function safeReturnUrl(candidate, allowedOrigins, fallback) {
   return fallback;
 }
 
-// KonnectS commission: 5% of the sale price (Kamalesh, 2026-12-15).
-const COMMISSION_RATE = 0.05;
-function commissionPence(amountPence) {
+// KonnectS commission. Advertised launch offer: 0% commission for the first
+// two months. Standard rate after that window: 5% of the sale/fare price
+// (Kamalesh, 2026-12-15), on marketplace items (not delivery) and on rides.
+//
+// The window is dated config, not a forever 0%: LAUNCH_START_DATE
+// (payments/index.js parameter; VITE_LAUNCH_START_DATE in the app) is the
+// launch start date, YYYY-MM-DD, and 0% runs until that date + 2 calendar
+// months (exclusive, UTC). Safe default below is the advertised launch date,
+// 2026-12-17, so 0% runs through 2027-02-16 and 5% applies from
+// 2027-02-17. Kamal must confirm the exact start date before merge/deploy:
+// if launch slips, set both config values to the real start date first.
+// An unset/invalid value falls back to the default date (never to charging
+// 5% inside the advertised window, and never to 0% forever). Sales before
+// the start date are also 0%: nobody is charged commission before the
+// advertised window has even ended.
+const DEFAULT_LAUNCH_START_DATE = '2026-12-17';
+const COMMISSION_RATE = 0.05; // standard rate after the launch window
+const LAUNCH_COMMISSION_RATE = 0;
+
+function parseLaunchStartDate(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (m) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const ms = Date.UTC(y, mo - 1, d);
+    const back = new Date(ms);
+    if (back.getUTCFullYear() === y && back.getUTCMonth() === mo - 1 && back.getUTCDate() === d) {
+      return { date: text, startMs: ms };
+    }
+  }
+  const [y, mo, d] = DEFAULT_LAUNCH_START_DATE.split('-').map(Number);
+  return { date: DEFAULT_LAUNCH_START_DATE, startMs: Date.UTC(y, mo - 1, d) };
+}
+
+function addCalendarMonthsUtc(startMs, months) {
+  const start = new Date(startMs);
+  const day = start.getUTCDate();
+  const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(day, lastDay));
+}
+
+function launchWindow(launchStart) {
+  const { date, startMs } = parseLaunchStartDate(launchStart);
+  const endMs = addCalendarMonthsUtc(startMs, 2);
+  return { startDate: date, startMs, endMs, endDate: new Date(endMs).toISOString().slice(0, 10) };
+}
+
+function commissionRateAt(nowMs, launchStart) {
+  const now = Number.isFinite(Number(nowMs)) && nowMs != null ? Number(nowMs) : Date.now();
+  return now < launchWindow(launchStart).endMs ? LAUNCH_COMMISSION_RATE : COMMISSION_RATE;
+}
+
+function commissionPence(amountPence, nowMs, launchStart) {
   if (!Number.isInteger(amountPence) || amountPence <= 0) throw new Error('Amount must be positive pence.');
-  return Math.round(amountPence * COMMISSION_RATE);
+  return Math.round(amountPence * commissionRateAt(nowMs, launchStart));
 }
 function priceToPence(price) {
   const p = Math.round(Number(price) * 100);
@@ -197,14 +252,16 @@ function explainError(err) {
 const SALE_HOLD_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// How one paid bag splits. The seller keeps the items and the delivery fee (they deliver), minus the
-// 5% commission on the items: the same split the old destination charge paid out.
-function saleSplit({ amountTotal, itemsPence, deliveryPence, commissionPence: fee }) {
+// How one paid bag splits. The seller keeps the items and the delivery fee (they deliver), minus
+// commission on the items (0% in the launch window, 5% after). The fee recorded
+// in the Checkout metadata at payment time wins, so a sale paid inside the
+// window is never re-charged because the webhook landed after it ended.
+function saleSplit({ amountTotal, itemsPence, deliveryPence, commissionPence: fee, nowMs, launchStart }) {
   const gross = Number(amountTotal);
   if (!Number.isInteger(gross) || gross <= 0) throw new Error('Sale total must be positive pence.');
   const delivery = Number.isInteger(Number(deliveryPence)) && Number(deliveryPence) >= 0 ? Number(deliveryPence) : 0;
   const items = Number.isInteger(Number(itemsPence)) && Number(itemsPence) > 0 ? Number(itemsPence) : gross - delivery;
-  const platformFee = Number.isInteger(Number(fee)) && Number(fee) >= 0 ? Number(fee) : commissionPence(items);
+  const platformFee = Number.isInteger(Number(fee)) && Number(fee) >= 0 ? Number(fee) : commissionPence(items, nowMs, launchStart);
   const sellerNetAmount = gross - platformFee;
   if (sellerNetAmount <= 0) throw new Error('Seller share must be positive pence.');
   return { grossAmount: gross, itemsAmount: items, deliveryFee: delivery, platformFee, sellerNetAmount };
@@ -317,11 +374,12 @@ function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
 // driver may request extra for a diversion (capped at the fare and at £50):
 // the rider accepts and pays it in full, or rejects and pays half (50/50,
 // driver absorbs the rest). Rejecting never refunds the base fare.
-// Launch commission on rides is 0% (first two months), so the driver keeps
-// the whole fare; KonnectS carries the Stripe fee.
+// Ride commission follows the same dated launch window as the marketplace:
+// 0% for the first two months (driver keeps the whole fare, KonnectS carries
+// the Stripe fee), then the standard 5%.
 const RIDE_EXTRA_CAP_PENCE = 5000;
 function rideError(code, message) { const e = new Error(message); e.rideCode = code; return e; }
-function rideCheckout({ ride, rideId, riderId, kind }) {
+function rideCheckout({ ride, rideId, riderId, kind, nowMs, launchStart }) {
   if (!ride) throw rideError('not-found', 'That ride no longer exists.');
   if (ride.riderId !== riderId) throw rideError('permission-denied', 'Only the rider can pay for this ride.');
   if (!ride.driverId || ride.driverId === riderId) throw rideError('failed-precondition', 'A driver must accept first.');
@@ -337,7 +395,8 @@ function rideCheckout({ ride, rideId, riderId, kind }) {
     if (!['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status)) {
       throw rideError('failed-precondition', 'This ride cannot be paid now.');
     }
-    return { amountPence: fare, commissionPence: 0, driverNetPence: fare, label: 'KonnectS ride fare' };
+    const fee = commissionPence(fare, nowMs, launchStart);
+    return { amountPence: fare, commissionPence: fee, driverNetPence: fare - fee, label: 'KonnectS ride fare' };
   }
   if (kind === 'extra_full' || kind === 'extra_half') {
     if (ride.status !== 'completed') throw rideError('failed-precondition', 'Extra can only be paid after arrival.');
@@ -349,9 +408,10 @@ function rideCheckout({ ride, rideId, riderId, kind }) {
     }
     const amountPence = kind === 'extra_full' ? extra : Math.ceil(extra / 2);
     if (amountPence < 30) throw rideError('failed-precondition', 'That amount is below the card minimum.');
-    return { amountPence, commissionPence: 0, driverNetPence: amountPence, label: kind === 'extra_full' ? 'KonnectS ride extra (diversion)' : 'KonnectS ride extra — 50/50 share' };
+    const fee = commissionPence(amountPence, nowMs, launchStart);
+    return { amountPence, commissionPence: fee, driverNetPence: amountPence - fee, label: kind === 'extra_full' ? 'KonnectS ride extra (diversion)' : 'KonnectS ride extra — 50/50 share' };
   }
   throw rideError('invalid-argument', 'Unknown ride payment.');
 }
 
-module.exports = { rideCheckout, RIDE_EXTRA_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+module.exports = { rideCheckout, RIDE_EXTRA_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, LAUNCH_COMMISSION_RATE, DEFAULT_LAUNCH_START_DATE, parseLaunchStartDate, launchWindow, commissionRateAt, commissionPence, priceToPence };

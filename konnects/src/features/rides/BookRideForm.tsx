@@ -6,13 +6,14 @@ import {
   FARES, VEHICLE_CLASSES, estimatePence, formatMiles, formatPence, tripMiles, tripProblem, type VehicleClass,
 } from './model';
 import type { RideDraft } from './draft';
+import { VEHICLE_SERVICES, VEHICLE_SERVICE_LABELS } from '../vehicle/model';
 
 interface BookRideFormProps {
   draft: RideDraft;
   setDraft: Dispatch<SetStateAction<RideDraft>>;
   /** Writing the request: disables the form. */
   requesting: boolean;
-  onRequest: (quote: { pickup: Place; destination: Place; farePence: number }) => void;
+  onRequest: (quote: { pickup: Place; destination: Place; farePence: number; miles: number }) => void;
 }
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -89,8 +90,8 @@ export function BookRideForm({ draft, setDraft, requesting, onRequest }: BookRid
   };
 
   const submit = () => {
-    if (pickupPlace && destinationPlace && farePence !== null) {
-      onRequest({ pickup: pickupPlace, destination: destinationPlace, farePence });
+    if (pickupPlace && destinationPlace && farePence !== null && readyMiles !== null) {
+      onRequest({ pickup: pickupPlace, destination: destinationPlace, farePence, miles: readyMiles });
     } else {
       void lookUp();
     }
@@ -165,6 +166,27 @@ export function BookRideForm({ draft, setDraft, requesting, onRequest }: BookRid
           </button>
         )}
       </div>
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-300">What do you need?</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {VEHICLE_SERVICES.map((s) => (
+            <button key={s} type="button" aria-pressed={draft.serviceType === s}
+              onClick={() => setDraft((d) => ({ ...d, serviceType: s }))} disabled={requesting}
+              className={`min-h-10 rounded-full border px-3 py-1.5 text-sm font-medium transition cursor-pointer disabled:opacity-60 ${
+                draft.serviceType === s
+                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'}`}>
+              {VEHICLE_SERVICE_LABELS[s]}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          {draft.serviceType === 'passenger'
+            ? 'A driver with enough seats accepts. Their vehicle, seats and charge per mile are on their driver card.'
+            : 'Only drivers who offer this work, with the load capacity for it, see your request. Their vehicle photo, load size and charge per mile are on their driver card; price = per-mile × miles, confirmed before you pay.'}
+        </p>
+      </fieldset>
 
       <fieldset>
         <legend className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-300">Car size</legend>

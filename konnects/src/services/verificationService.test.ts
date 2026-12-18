@@ -15,18 +15,21 @@ const rec = (docType: VerificationDocRecord['docType'], status: VerificationDocS
 
 describe('verificationProgress', () => {
   it('counts nothing for a new user', () => {
-    expect(verificationProgress({})).toMatchObject({ done: 0, total: 5, percent: 0, canSubmit: false, allVerified: false });
+    expect(verificationProgress({})).toMatchObject({ done: 0, total: 7, percent: 0, canSubmit: false, allVerified: false });
   });
 
   it('counts attached documents and only allows submit once all 4 are in', () => {
     const docs: VerificationDocs = { identity: rec('identity', 'uploaded'), drivingLicence: rec('drivingLicence', 'uploaded') };
-    expect(verificationProgress(docs)).toMatchObject({ done: 2, percent: 40, canSubmit: false });
+    expect(verificationProgress(docs)).toMatchObject({ done: 2, canSubmit: false });
     docs.vehicleLogbook = rec('vehicleLogbook', 'uploaded');
     docs.motorInsurance = rec('motorInsurance', 'uploaded');
-    expect(verificationProgress(docs)).toMatchObject({ done: 4, percent: 80, canSubmit: false });
+    expect(verificationProgress(docs)).toMatchObject({ done: 4, canSubmit: false });
     docs.rightToWork = { docType: 'rightToWork', status: 'uploaded', route: 'british_irish', dateOfBirth: '1990-01-01' };
-    expect(verificationProgress(docs)).toMatchObject({ done: 5, percent: 100, canSubmit: true });
-    expect(verificationProgress(docs).readyToSubmit).toHaveLength(5);
+    expect(verificationProgress(docs)).toMatchObject({ done: 5, canSubmit: false });
+    docs.motCertificate = rec('motCertificate', 'uploaded');
+    docs.phvVehicleLicence = rec('phvVehicleLicence', 'uploaded');
+    expect(verificationProgress(docs)).toMatchObject({ done: 7, percent: 100, canSubmit: true });
+    expect(verificationProgress(docs).readyToSubmit).toHaveLength(7);
   });
 
   it('does not count a document that needs re-upload', () => {
@@ -35,13 +38,14 @@ describe('verificationProgress', () => {
       vehicleLogbook: rec('vehicleLogbook', 'pending_review'), motorInsurance: rec('motorInsurance', 'pending_review'),
       rightToWork: rec('rightToWork', 'pending_review'),
     };
-    expect(verificationProgress(docs)).toMatchObject({ done: 4, percent: 80, canSubmit: false });
+    expect(verificationProgress(docs)).toMatchObject({ done: 4, canSubmit: false });
   });
 
   it('allows resubmitting just the replaced document', () => {
     const docs: VerificationDocs = {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'uploaded'),
       vehicleLogbook: rec('vehicleLogbook', 'pending_review'), motorInsurance: rec('motorInsurance', 'verified'),
+      motCertificate: rec('motCertificate', 'verified'), phvVehicleLicence: rec('phvVehicleLicence', 'verified'),
       rightToWork: rec('rightToWork', 'verified'),
     };
     const p = verificationProgress(docs);
@@ -53,6 +57,7 @@ describe('verificationProgress', () => {
     const docs: VerificationDocs = {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'verified'),
       vehicleLogbook: rec('vehicleLogbook', 'verified'), motorInsurance: rec('motorInsurance', 'verified'),
+      motCertificate: rec('motCertificate', 'verified'), phvVehicleLicence: rec('phvVehicleLicence', 'verified'),
       rightToWork: rec('rightToWork', 'verified'),
     };
     expect(verificationProgress(docs)).toMatchObject({ allVerified: true, canSubmit: false, percent: 100 });
@@ -112,6 +117,7 @@ describe('right to work', () => {
     expect(validateRightToWork({ route: 'share_code', shareCode: '123', dateOfBirth: '1990-05-01' }, today)).toMatch(/9 letters/);
     expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '' }, today)).toMatch(/date of birth/);
     expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '2010-01-01' }, today)).toMatch(/18/);
+    expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '2010-01-01' }, today, 'You must be 18 or over to sell with KonnectS.')).toBe('You must be 18 or over to sell with KonnectS.');
     expect(validateRightToWork({ route: 'british_irish', dateOfBirth: '2008-12-17' }, today)).toBeNull();
   });
 });

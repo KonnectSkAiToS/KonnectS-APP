@@ -14,7 +14,7 @@ const listing = (over: Partial<Listing> = {}): Listing => ({
 
 const seller = (over: Partial<PublicProfile> = {}): PublicProfile => ({
   uid: 's1', username: 'sam', fullName: 'Sam Seller', avatarUrl: null, workerType: null, isWorker: true,
-  rating: 4.9, reviewCount: 3, verified: true, hourlyRate: null, ...over,
+  rating: 4.9, reviewCount: 3, verified: true, hourlyRate: null, vehicle: null, ...over,
 });
 
 describe('parseListing', () => {

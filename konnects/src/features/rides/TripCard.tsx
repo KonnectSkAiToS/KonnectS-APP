@@ -8,6 +8,8 @@ import {
 } from './model';
 import type { RidePaymentKind } from './rideService';
 import { ConfirmButton, RouteLine, TripProgress, VehicleBadge } from './RideParts';
+import { VehicleSummaryLine } from '../vehicle/VehicleProfileForm';
+import { parseVehicle, quoteForTrip } from '../vehicle/model';
 
 interface TripCardProps {
   ride: RideRequest;
@@ -89,6 +91,18 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{counterpartName}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">{role === 'rider' ? 'Your driver' : 'Your rider'}</p>
+              {role === 'rider' && (ride.driverVehicle
+                ? <>
+                    <VehicleSummaryLine vehicle={ride.driverVehicle} />
+                    {(() => {
+                      const v = parseVehicle(ride.driverVehicle);
+                      const q = v && ride.tripDistanceMiles ? quoteForTrip(v, ride.tripDistanceMiles, ride.serviceType ?? 'passenger') : null;
+                      return q && !q.problem
+                        ? <p className="text-xs text-slate-500 dark:text-slate-400">Driver price: {formatPence(q.pence)} for about {ride.tripDistanceMiles} miles</p>
+                        : null;
+                    })()}
+                  </>
+                : <p className="text-xs text-amber-700 dark:text-amber-300">Vehicle details not added yet — message your driver to confirm what they are driving.</p>)}
             </div>
           </div>
           <button type="button" onClick={() => onChat(counterpartId, counterpartName)} className={`${secondaryButton} shrink-0`}>

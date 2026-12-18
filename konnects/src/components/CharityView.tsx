@@ -40,7 +40,7 @@ export function CharityView({ onBack }: { onBack: () => void }) {
         
         {/* Donation Types */}
         <div className="grid grid-cols-2 gap-4">
-          <button onClick={() => alert('Donations open at launch — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
+          <button onClick={() => alert('Donations are coming soon — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
              <div className="w-12 h-12 bg-orange-50 text-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
                 <Gift size={24} />
              </div>
@@ -48,7 +48,7 @@ export function CharityView({ onBack }: { onBack: () => void }) {
              <p className="text-[10px] text-slate-400">Furniture, Clothes</p>
           </button>
           
-          <button onClick={() => alert('Donations open at launch — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
+          <button onClick={() => alert('Donations are coming soon — KonnectS will confirm charity partners before anything is collected.')} className="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm text-center group active:scale-95 transition-all">
              <div className="w-12 h-12 bg-emerald-50 text-emerald-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
                 <Package size={24} />
              </div>
@@ -79,9 +79,9 @@ export function CharityView({ onBack }: { onBack: () => void }) {
       <div className="mt-10 p-4 bg-slate-900 rounded-2xl text-white flex items-center justify-between">
          <div className="flex items-center space-x-3">
             <ShieldCheck size={20} className="text-emerald-500" />
-            <span className="text-xs font-bold">Donations open at launch</span>
+            <span className="text-xs font-bold">Donations coming soon</span>
          </div>
-         <span className="text-[10px] text-slate-400 font-semibold">Partners confirmed before launch</span>
+         <span className="text-[10px] text-slate-400 font-semibold">No partners confirmed yet</span>
       </div>
     </div>
   );

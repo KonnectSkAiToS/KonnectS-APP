@@ -9,6 +9,7 @@ describe('ride draft', () => {
       pickupPlace: { lat: 51.53, lng: -0.14, label: '12 High Street, Camden' },
       destinationPlace: null,
       vehicleClass: 'xl' as const,
+      serviceType: 'packers_movers' as const,
     };
     expect(parseDraft(JSON.stringify(draft))).toEqual(draft);
   });

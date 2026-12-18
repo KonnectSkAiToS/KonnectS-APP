@@ -8,6 +8,7 @@
 import { collection, deleteField, doc, documentId, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
 import type { UserProfile } from '../../types';
+import { parseVehicle, type VehicleProfile } from '../vehicle/model';
 
 export interface PublicProfile {
   uid: string;
@@ -20,9 +21,11 @@ export interface PublicProfile {
   reviewCount: number;
   verified: boolean;
   hourlyRate: number | null;
+  /** Driver/worker vehicle shown on their card; null on legacy profiles. */
+  vehicle: VehicleProfile | null;
 }
 
-type ProfileSource = Pick<UserProfile, 'username' | 'fullName' | 'isWorker' | 'isWorkerMode' | 'workerType' | 'rating' | 'reviewCount' | 'verificationStatus' | 'isPremiumWorker' | 'avatarUrl' | 'photoURL' | 'hourlyRate'> & { featured?: boolean };
+type ProfileSource = Pick<UserProfile, 'username' | 'fullName' | 'isWorker' | 'isWorkerMode' | 'workerType' | 'rating' | 'reviewCount' | 'verificationStatus' | 'isPremiumWorker' | 'avatarUrl' | 'photoURL' | 'hourlyRate' | 'vehicle'> & { featured?: boolean };
 
 /** The fields written to public_profiles/{uid}. Only keys the rules allow, with trust fields copied unchanged. */
 export function publicProfileFields(uid: string, profile: ProfileSource): Record<string, unknown> {
@@ -40,6 +43,10 @@ export function publicProfileFields(uid: string, profile: ProfileSource): Record
     featured: Boolean(profile.featured),
   };
   if (profile.workerType) fields.workerType = profile.workerType;
+  // Public-safe vehicle only (size/type/wheels/detail/make-model). The
+  // registration plate is private and never mirrored.
+  const vehicle = parseVehicle(profile.vehicle);
+  if (vehicle) fields.vehicle = vehicle;
   if (avatar) fields.avatarUrl = avatar;
   if (profile.isWorker && typeof profile.hourlyRate === 'number' && Number.isFinite(profile.hourlyRate) && profile.hourlyRate > 0) {
     fields.hourlyRate = profile.hourlyRate;
@@ -48,7 +55,7 @@ export function publicProfileFields(uid: string, profile: ProfileSource): Record
 }
 
 /** Optional fields that disappear from the mirror when the profile no longer has them. */
-const OPTIONAL_FIELDS = ['workerType', 'avatarUrl', 'hourlyRate'] as const;
+const OPTIONAL_FIELDS = ['workerType', 'avatarUrl', 'hourlyRate', 'vehicle'] as const;
 
 /** Mirrors the signed-in user's safe profile fields. Callers decide whether a failure matters. */
 export async function publishPublicProfile(uid: string, profile: ProfileSource): Promise<void> {
@@ -65,7 +72,10 @@ export async function publishPublicProfile(uid: string, profile: ProfileSource):
 export function publicProfileIsStale(stored: unknown, fields: Record<string, unknown>): boolean {
   if (!stored || typeof stored !== 'object') return true;
   const d = stored as Record<string, unknown>;
-  if (Object.entries(fields).some(([k, v]) => d[k] !== v)) return true;
+  // Vehicle is a map, so compare it by value, not identity.
+  if (Object.entries(fields).some(([k, v]) => k === 'vehicle'
+    ? JSON.stringify(parseVehicle(d.vehicle)) !== JSON.stringify(v)
+    : d[k] !== v)) return true;
   return OPTIONAL_FIELDS.some((k) => !(k in fields) && d[k] !== undefined);
 }
 
@@ -101,6 +111,7 @@ export function parsePublicProfile(uid: string, data: unknown): PublicProfile | 
     reviewCount: num(d.reviewCount),
     verified: d.verificationStatus === 'verified',
     hourlyRate: rate > 0 ? rate : null,
+    vehicle: parseVehicle(d.vehicle),
   };
 }
 

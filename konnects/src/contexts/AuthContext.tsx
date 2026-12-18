@@ -12,6 +12,7 @@ import { UserProfile } from '../types';
 import { appendUserToGoogleSheets } from '../lib/sheetsService';
 import { ensureLoginIndex } from '../lib/loginIndex';
 import { IntentInput, PendingIntent, createIntent, loadIntent, saveIntent } from '../features/auth/pendingIntent';
+import { buildEmailSignupProfile, verifiedMobileForProfile } from '../features/auth/signupProfile';
 import { authPath, parseAuthPath } from '../routes';
 
 // Firestore rejects `undefined` field values, so drop them before writing.
@@ -141,7 +142,7 @@ const DEFAULT_GUEST_PROFILE: UserProfile = {
   uid: 'guest-user',
   email: 'guest@konnects.dev',
   username: 'Guest Explorer',
-  rewardsPoints: 50,
+  rewardsPoints: 0,
   referralCode: 'GUEST123',
   carbonSavingsKg: 0,
   earnedBadges: [],
@@ -224,6 +225,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const signingUpRef = useRef(false);
+  // One attempt per account to backfill an SMS-verified number into a profile that lacks one.
+  const healedPhoneRef = useRef<string | null>(null);
   const phoneConfirmationRef = useRef<ConfirmationResult | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
@@ -380,8 +383,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   workerType: mockFields.workerType,
                   hourlyRate: mockFields.hourlyRate,
                   bio: mockFields.bio,
-                  mobileNumber: mockFields.mobileNumber || '',
-                  rewardsPoints: 100,
+                  // Only the SMS-verified number may be written (rules reject anything else,
+                  // including a demo persona's sample number); email/social users get ''
+                  // and MobileNumberGate collects the number via real OTP afterwards.
+                  mobileNumber: verifiedMobileForProfile(user.phoneNumber),
+                  rewardsPoints: 0,
                   referralCode: Math.random().toString(36).substring(7).toUpperCase(),
                   carbonSavingsKg: 0,
                   earnedBadges: [],
@@ -425,6 +431,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (snap.exists()) {
             const profileData = snap.data() as UserProfile;
             setProfile(profileData);
+            // An SMS-verified account whose profile has no mobile yet (created before
+            // the number was linked, or by an older build): save the verified number
+            // once instead of asking for another OTP. If this fails, MobileNumberGate
+            // still shows as the fallback.
+            if (user.phoneNumber && !profileData.mobileNumber?.trim() && healedPhoneRef.current !== user.uid) {
+              healedPhoneRef.current = user.uid;
+              const verifiedPhone = user.phoneNumber;
+              user.getIdToken(true)
+                .then(() => updateDoc(docRef, { mobileNumber: verifiedPhone }))
+                .catch((err) => console.warn('[AuthContext] Could not save verified mobile number:', err));
+            }
             if (!loginIndexed) {
               loginIndexed = true;
               ensureLoginIndex(profileData as any);
@@ -487,6 +504,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateProfile = async (updates: Partial<UserProfile>) => {
+    // A mobileNumber may only ever be the SMS-verified Auth number (the rules
+    // reject anything else). Drop an unverified value instead of showing it
+    // locally as if it had saved; the OTP gate is how a number is added.
+    if (updates.mobileNumber !== undefined && updates.mobileNumber !== verifiedMobileForProfile(user?.phoneNumber)) {
+      const { mobileNumber: _dropped, ...rest } = updates;
+      updates = rest;
+    }
     const current = profile || DEFAULT_GUEST_PROFILE;
     const updated = { ...current, ...updates };
     setProfile(updated as UserProfile);
@@ -627,25 +651,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const user = result.user;
       const docRef = doc(db, 'users', user.uid);
       
-      const newProfile: UserProfile = {
+      // Never write a typed-in mobile number here: it is unverified, and the
+      // rules only accept an empty mobileNumber or the SMS-verified claim, so
+      // writing it made this setDoc fail and left the new account with no
+      // profile (and no mobile gate, which needs a profile). The profile is
+      // created with an empty mobile and MobileNumberGate then collects and
+      // verifies the number through the real SMS OTP flow.
+      const newProfile = buildEmailSignupProfile({
         uid: user.uid,
         email: user.email || '',
-        username: data.username || 'User',
-        firstName: data.firstName || '',
-        lastName: data.lastName || '',
-        fullName: `${data.firstName || ''} ${data.lastName || ''}`.trim(),
-        dateOfBirth: data.dateOfBirth || '',
-        gender: data.gender || '',
-        mobileNumber: data.mobileNumber || '',
-        rewardsPoints: 0,
-        carbonSavingsKg: 0,
-        earnedBadges: [],
+        username: data.username,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        dateOfBirth: data.dateOfBirth,
+        gender: data.gender,
+        authPhoneNumber: user.phoneNumber,
         referralCode: Math.random().toString(36).substring(7).toUpperCase(),
-        isWorker: false,
-        hasCompletedOnboarding: false,
-        requiresEmailVerification: true,
-        createdAt: serverTimestamp(),
-      };
+      }, serverTimestamp()) as unknown as UserProfile;
       try {
         await setDoc(docRef, newProfile);
       } catch (firestoreError) {
@@ -756,7 +778,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           uid: loggedUser.uid,
           email: loggedUser.email || '',
           username: username,
-          rewardsPoints: 50,
+          rewardsPoints: 0,
           carbonSavingsKg: 0,
           earnedBadges: [],
           referralCode: Math.random().toString(36).substring(7).toUpperCase(),

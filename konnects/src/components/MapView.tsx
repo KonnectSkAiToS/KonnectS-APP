@@ -19,7 +19,6 @@ export function MapView({ onBack }: { onBack: () => void }) {
   const [center, setCenter] = useState({ lat: 51.5074, lng: -0.1278 }); // London
   const [activeBookings, setActiveBookings] = useState<ServiceBooking[]>([]);
   const [workerLocations, setWorkerLocations] = useState<Record<string, { lat: number; lng: number; eta: number; speed: number }>>({});
-  const [simulateDemo] = useState(false);
   
   // Custom Map Error & Fallback state
   const [mapLoadError, setMapLoadError] = useState(Boolean((window as any).gmapsHasFailed) || !GOOGLE_MAPS_API_KEY);
@@ -48,75 +47,7 @@ export function MapView({ onBack }: { onBack: () => void }) {
     return () => unsubscribe();
   }, [profile?.uid]);
 
-  // Combined real/simulated bookings list
-  const mockBooking: ServiceBooking = {
-    id: 'sim-booking-plumber',
-    customerId: profile?.uid || 'user-123',
-    serviceType: 'Urgent Plumber',
-    description: 'Resolving bathroom pipe leakage',
-    status: 'accepted',
-    price: 38,
-    pickupLocation: {
-      lat: 51.5134,
-      lng: -0.1128,
-      address: 'Holborn, London'
-    },
-    expiresAt: null,
-    createdAt: null
-  };
-
-  const bookingsToDisplay = simulateDemo 
-    ? [...activeBookings, mockBooking]
-    : activeBookings;
-
-  // Real-time worker position simulation
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setWorkerLocations(prev => {
-        const next = { ...prev };
-        bookingsToDisplay.forEach(booking => {
-          const destLat = booking.pickupLocation?.lat || booking.location?.lat || 51.5074;
-          const destLng = booking.pickupLocation?.lng || booking.location?.lng || -0.1278;
-          
-          if (!next[booking.id]) {
-            // Start worker about ~0.01 degree offset (approx 1.2km)
-            next[booking.id] = {
-              lat: destLat + 0.007,
-              lng: destLng - 0.006,
-              eta: 10,
-              speed: 28
-            };
-          } else {
-            const curr = next[booking.id];
-            const latDiff = destLat - curr.lat;
-            const lngDiff = destLng - curr.lng;
-            const dist = Math.sqrt(latDiff * latDiff + lngDiff * lngDiff);
-            
-            if (dist > 0.0003) {
-              const step = 0.06 + Math.random() * 0.04; // Smooth interpolation steps
-              next[booking.id] = {
-                lat: curr.lat + latDiff * step,
-                lng: curr.lng + lngDiff * step,
-                eta: Math.max(1, curr.eta - 1),
-                speed: Math.floor(Math.random() * 12) + 18
-              };
-            } else {
-              // Stay closely near the service location
-              next[booking.id] = {
-                lat: destLat,
-                lng: destLng,
-                eta: 0,
-                speed: 0
-              };
-            }
-          }
-        });
-        return next;
-      });
-    }, 4000);
-
-    return () => clearInterval(interval);
-  }, [bookingsToDisplay]);
+  const bookingsToDisplay = activeBookings;
 
   // Setup Global auth failure and console error interception to catch ApiProjectMapError
   useEffect(() => {
@@ -471,7 +402,7 @@ export function MapView({ onBack }: { onBack: () => void }) {
          
          <div className="flex justify-between items-center mb-4">
             <h3 className="font-black text-[10px] uppercase tracking-widest text-slate-400">
-              {bookingsToDisplay.length > 0 ? "Live Job Tracker" : "Recommended for you"}
+              {bookingsToDisplay.length > 0 ? "Your active jobs" : "No active jobs"}
             </h3>
 
          </div>
@@ -480,65 +411,21 @@ export function MapView({ onBack }: { onBack: () => void }) {
             {bookingsToDisplay.length === 0 ? (
                <div className="p-5 bg-slate-50 rounded-3xl text-center">
                   <p className="text-xs text-slate-500 font-bold">No active service jobs.</p>
-                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">When you book a service, your provider's live location and ETA will appear here.</p>
+                  <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">When you book a service, it will appear here. Live provider location is not available yet.</p>
                </div>
             ) : (
-              bookingsToDisplay.map(booking => {
-                const loc = workerLocations[booking.id] || { lat: 51.5074, lng: -0.1278, eta: 10, speed: 28 };
-                return (
+              bookingsToDisplay.map(booking => (
                   <div key={booking.id} className="p-5 bg-slate-900 text-white rounded-[32px] border border-slate-800 shadow-xl relative overflow-hidden">
-                    <div className="absolute top-0 right-0 p-4 opacity-5 animate-pulse">
-                      <Briefcase size={48} />
-                    </div>
-                    
-                    <div className="flex justify-between items-start mb-3 relative z-10">
-                      <div>
-                        <span className="px-2.5 py-1 bg-indigo-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest inline-block mb-2 animate-pulse">
-                          Worker On The Way
-                        </span>
-                        <h4 className="font-bold text-sm capitalize">{booking.serviceType}</h4>
-                        <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{booking.description}</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[10px] text-emerald-400 font-black uppercase tracking-wider">ETA</p>
-                        <p className="text-lg font-black">{loc.eta} min</p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-white/5 relative z-10">
-                      <div>
-                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Estimated Speed</p>
-                        <p className="font-bold text-xs text-white">{loc.speed} mph</p>
-                      </div>
-                      <div>
-                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">GPS Position Status</p>
-                        <p className="font-bold text-xs text-indigo-400">
-                          {loc.eta > 0 ? `${(loc.eta * 0.15).toFixed(2)} miles away` : "Arrived at location"}
-                        </p>
-                      </div>
-                    </div>
-                    
-                    <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden mt-4">
-                      <motion.div 
-                        className="h-full bg-indigo-500"
-                        animate={{ width: `${Math.min(100, Math.max(10, 100 - (loc.eta * 10)))}%` }}
-                        transition={{ duration: 1 }}
-                      />
-                    </div>
+                    <span className="px-2.5 py-1 bg-indigo-500 text-white rounded-lg text-[8px] font-black uppercase tracking-widest inline-block mb-2">
+                      Accepted
+                    </span>
+                    <h4 className="font-bold text-sm capitalize">{booking.serviceType}</h4>
+                    <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">{booking.description}</p>
+                    <p className="text-[10px] text-slate-400 mt-3">Live location and ETA are not available yet — message your provider in chat for updates.</p>
                   </div>
-                );
-              })
+                ))
             )}
 
-            {bookingsToDisplay.length === 0 && (
-               <div className="p-4 bg-slate-50 rounded-2xl flex items-center justify-between">
-                  <div>
-                     <p className="font-bold text-sm">Best Rated Mechanic</p>
-                     <p className="text-xs text-slate-500">0.8 miles away • London Central</p>
-                  </div>
-                  <button className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold">Details</button>
-               </div>
-            )}
          </div>
       </div>
     </div>

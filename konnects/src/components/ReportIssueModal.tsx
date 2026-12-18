@@ -254,21 +254,6 @@ export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModa
     e.target.value = '';
   };
 
-  // Simulated evidence snapshot (for quick testing or headless browsers)
-  const handleSampleEvidence = () => {
-    haptics.success();
-    const sampleData = 'https://images.unsplash.com/photo-1584438784894-089d6a62b8fa?q=80&w=800&auto=format&fit=crop';
-    const newPhoto: EvidencePhoto = {
-      id: `sample_${Date.now()}`,
-      dataUrl: sampleData,
-      capturedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      sizeKb: 65,
-      source: 'sample'
-    };
-    setPhotos((prev) => [...prev, newPhoto].slice(0, 3));
-    stopCameraStream();
-  };
-
   // Remove photo from evidence list
   const removePhoto = (id: string) => {
     haptics.light();
@@ -585,13 +570,6 @@ export function ReportIssueModal({ isOpen, onClose, activeTab }: ReportIssueModa
                                 className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer border-none"
                               >
                                 Upload Photo
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleSampleEvidence}
-                                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer border border-slate-700"
-                              >
-                                Use Test Photo
                               </button>
                             </div>
                           </div>

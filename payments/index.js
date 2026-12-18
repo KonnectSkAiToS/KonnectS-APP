@@ -25,6 +25,12 @@ const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
 // Days a sale stays pending before the seller can withdraw it (see lib.js SALE_HOLD_DAYS). 0 = straight away.
 const SALE_HOLD_DAYS = defineString('SALE_HOLD_DAYS', { default: '7' });
+// Advertised 0% commission for the first two months: launch start date
+// (YYYY-MM-DD); 0% until start + 2 calendar months, then standard 5%.
+// Default is the advertised launch date. Kamal must confirm the exact start
+// date before deploy and set this (and the app's VITE_LAUNCH_START_DATE) to
+// the real date if launch slips. See commission config in lib.js.
+const LAUNCH_START_DATE = defineString('LAUNCH_START_DATE', { default: '2026-12-17' });
 const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,https://konnects1.web.app,https://konnects1.firebaseapp.com' });
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
@@ -186,8 +192,8 @@ exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async 
 
 // Buyer pays for a marketplace bag (or one item). Separate charges and transfers: the card payment is
 // made to KonnectS's own Stripe account, whether or not the seller has linked a bank yet. The webhook
-// then credits the seller's in-app wallet with their share (items + delivery, minus KonnectS's 5%
-// commission on the items), and the seller withdraws it with requestSellerWithdrawal.
+// then credits the seller's in-app wallet with their share (items + delivery, minus commission on
+// the items: 0% in the launch window, 5% after), and the seller withdraws it with requestSellerWithdrawal.
 // Prices and delivery come from Firestore and the server, never from the app.
 exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
@@ -203,7 +209,7 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   const items = snaps.map(snap => ({ id: snap.id, ...snap.data() }));
 
   let bag;
-  try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping }); }
+  try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping, launchStart: LAUNCH_START_DATE.value() }); }
   catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
 
   const origins = allowedOrigins();
@@ -211,7 +217,7 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   const meta = {
     itemIds: itemIds.join(','), buyerId: req.auth.uid, sellerId: bag.sellerId,
     itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
-    commissionPence: String(bag.commissionPence), delivery: bag.method,
+    commissionPence: String(bag.commissionPence), commissionRate: String(bag.commissionRate), delivery: bag.method,
   };
   // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
   const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
@@ -446,14 +452,14 @@ exports.createRideCheckoutSession = callable('createRideCheckoutSession', async 
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(rideId)) throw new HttpsError('invalid-argument', 'Missing ride.');
   const snap = await db.doc(`ride_requests/${rideId}`).get();
   let pay;
-  try { pay = rideCheckout({ ride: snap.exists ? snap.data() : null, rideId, riderId: req.auth.uid, kind }); }
+  try { pay = rideCheckout({ ride: snap.exists ? snap.data() : null, rideId, riderId: req.auth.uid, kind, launchStart: LAUNCH_START_DATE.value() }); }
   catch (err) { if (err.rideCode) throw new HttpsError(err.rideCode, err.message); throw err; }
   const ride = snap.data();
   const origins = allowedOrigins();
   const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
   const meta = {
     kind: 'ride', rideId, paymentKind: kind, riderId: req.auth.uid, driverId: ride.driverId,
-    amountPence: String(pay.amountPence), commissionPence: '0',
+    amountPence: String(pay.amountPence), commissionPence: String(pay.commissionPence),
   };
   const expiry = checkoutExpiry(Date.now());
   const session = await stripe().checkout.sessions.create({
@@ -500,6 +506,11 @@ async function recordRidePayment(s) {
     if (order.exists) return { refundDue: order.data().status === 'refund_due' }; // webhook retry: counted once
     const ride = rideSnap.exists ? rideSnap.data() : null;
     const amount = s.amount_total;
+    // Commission fixed at checkout time (0% in the launch window, 5% after),
+    // carried in metadata so the webhook never re-prices a paid ride.
+    const commission = Number.isInteger(Number(m.commissionPence)) && Number(m.commissionPence) >= 0 && Number(m.commissionPence) < amount
+      ? Number(m.commissionPence) : 0;
+    const driverNet = amount - commission;
     // Re-derive what should have been paid; a session that no longer matches
     // the ride (already paid, driver changed, wrong amount) is refunded.
     let expected = null;
@@ -516,7 +527,7 @@ async function recordRidePayment(s) {
     }
     tx.set(orderRef, {
       kind: 'ride', rideId: m.rideId, paymentKind: kind, riderId: m.riderId, driverId: m.driverId,
-      grossAmount: amount, platformFee: 0, sellerNetAmount: amount, currency: 'gbp',
+      grossAmount: amount, platformFee: commission, sellerNetAmount: driverNet, currency: 'gbp',
       chargeModel: 'separate_charges_and_transfers',
       paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
       status: 'paid', livemode, createdAt: FieldValue.serverTimestamp(),
@@ -525,19 +536,19 @@ async function recordRidePayment(s) {
     if (kind === 'base') {
       const settleNow = ride.status === 'completed' && !credit.exists;
       tx.update(rideRef, {
-        paymentStatus: 'paid', paidAmountPence: amount, paymentSessionId: s.id,
+        paymentStatus: 'paid', paidAmountPence: amount, paymentCommissionPence: commission, paymentSessionId: s.id,
         paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
         paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
-        ...(settleNow ? { paymentSettled: true, driverEarningsPence: earnings + amount } : {}),
+        ...(settleNow ? { paymentSettled: true, driverEarningsPence: earnings + driverNet } : {}),
       });
-      if (settleNow) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount, livemode, rideId: m.rideId, paymentKind: kind });
+      if (settleNow) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId: m.rideId, paymentKind: kind });
     } else {
       tx.update(rideRef, {
         extraStatus: kind === 'extra_full' ? 'paid_full' : 'paid_half',
-        extraPaidAmountPence: amount, extraPaymentSessionId: s.id,
-        driverEarningsPence: earnings + amount, updatedAt: FieldValue.serverTimestamp(),
+        extraPaidAmountPence: amount, extraCommissionPence: commission, extraPaymentSessionId: s.id,
+        driverEarningsPence: earnings + driverNet, updatedAt: FieldValue.serverTimestamp(),
       });
-      if (!credit.exists) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount, livemode, rideId: m.rideId, paymentKind: kind });
+      if (!credit.exists) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId: m.rideId, paymentKind: kind });
     }
     return { refundDue: false };
   });
@@ -570,15 +581,18 @@ exports.settleRidePayment = callable('settleRidePayment', async req => {
     if (ride.status !== 'completed' || ride.paymentStatus !== 'paid' || ride.paymentSettled) return { settled: false };
     const amount = ride.paidAmountPence;
     if (!Number.isInteger(amount) || amount <= 0 || !ride.paymentSessionId) return { settled: false };
+    const commission = Number.isInteger(ride.paymentCommissionPence) && ride.paymentCommissionPence >= 0 && ride.paymentCommissionPence < amount
+      ? ride.paymentCommissionPence : 0;
+    const driverNet = amount - commission;
     const creditRef = walletDoc(ride.driverId).collection('transactions').doc(`ride_base_${ride.paymentSessionId}`);
     const [wallet, payout, credit] = await Promise.all([
       tx.get(walletDoc(ride.driverId)), tx.get(payoutDoc(ride.driverId)), tx.get(creditRef),
     ]);
     if (!credit.exists) {
-      creditDriverInTx(tx, { driverId: ride.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount, livemode, rideId, paymentKind: 'base' });
+      creditDriverInTx(tx, { driverId: ride.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId, paymentKind: 'base' });
       tx.update(rideRef, {
         paymentSettled: true,
-        driverEarningsPence: (Number.isInteger(ride.driverEarningsPence) ? ride.driverEarningsPence : 0) + amount,
+        driverEarningsPence: (Number.isInteger(ride.driverEarningsPence) ? ride.driverEarningsPence : 0) + driverNet,
         updatedAt: FieldValue.serverTimestamp(),
       });
     }

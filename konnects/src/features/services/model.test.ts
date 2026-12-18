@@ -14,6 +14,7 @@ const worker = (over: Partial<PublicProfile> & { uid: string }): PublicProfile =
   reviewCount: 0,
   verified: false,
   hourlyRate: null,
+  vehicle: null,
   ...over,
 });
 

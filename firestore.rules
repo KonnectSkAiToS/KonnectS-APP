@@ -67,6 +67,49 @@ service cloud.firestore {
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isWorkerMode', false) == true;
     }
 
+    // Vehicle profile (features/vehicle): size, type and wheels are required
+    // before a driver can see or accept rides. This map is public-safe (it is
+    // mirrored to public_profiles and copied onto an accepted ride), so a
+    // registration plate must never be in it: the plate lives only in the
+    // private users/{uid}.vehicleRegistration field.
+    function isValidVehicle(v) {
+      return v is map &&
+             v.keys().hasAll(['size', 'type', 'wheels', 'makeModel', 'photoUrl',
+                              'licenceCategory', 'services', 'seats',
+                              'maxDistanceMiles', 'maxHours', 'pricePerMilePence']) &&
+             v.keys().hasOnly(['size', 'type', 'wheels', 'makeModel', 'photoUrl',
+                               'licenceCategory', 'services', 'seats', 'loadCapacityKg',
+                               'loadVolumeM3', 'houseSize', 'maxDistanceMiles', 'maxHours',
+                               'pricePerMilePence', 'detail', 'year']) &&
+             v.size in ['small', 'medium', 'large', 'extra_large'] &&
+             v.type in ['motorcycle', 'car', 'van', 'luton_van', 'pickup', 'truck_lorry',
+                        'tanker_lorry', 'minibus', 'bus', 'other'] &&
+             v.wheels in ['2', '3', '4', '6', '8+', 'other'] &&
+             v.makeModel is string && v.makeModel.size() > 0 && v.makeModel.size() <= 60 &&
+             v.photoUrl is string && v.photoUrl.size() <= 2048 && v.photoUrl.matches('https://.*') &&
+             v.licenceCategory in ['AM', 'A1', 'A2', 'A', 'B', 'C1', 'C', 'D1', 'D'] &&
+             v.services is list && v.services.size() >= 1 && v.services.size() <= 3 &&
+             v.services.hasOnly(['passenger', 'commercial', 'packers_movers']) &&
+             v.seats is int && v.seats >= 0 && v.seats <= 60 &&
+             (!('passenger' in v.services) || v.seats >= 1) &&
+             (!('loadCapacityKg' in v) || (v.loadCapacityKg is number && v.loadCapacityKg >= 1 && v.loadCapacityKg <= 44000)) &&
+             (!('loadVolumeM3' in v) || (v.loadVolumeM3 is number && v.loadVolumeM3 >= 0.1 && v.loadVolumeM3 <= 120)) &&
+             (!('commercial' in v.services || 'packers_movers' in v.services) ||
+               ('loadCapacityKg' in v && 'loadVolumeM3' in v)) &&
+             (!('houseSize' in v) || v.houseSize in ['studio', 'one_bed', 'two_bed', 'three_bed', 'four_bed_plus']) &&
+             (!('packers_movers' in v.services) || 'houseSize' in v) &&
+             v.maxDistanceMiles is number && v.maxDistanceMiles >= 1 && v.maxDistanceMiles <= 1000 &&
+             v.maxHours is number && v.maxHours >= 0.5 && v.maxHours <= 24 &&
+             v.pricePerMilePence is int && v.pricePerMilePence >= 10 && v.pricePerMilePence <= 2000 &&
+             (!('detail' in v) || (v.detail is string && v.detail.size() > 0 && v.detail.size() <= 80)) &&
+             (!('year' in v) || (v.year is int && v.year >= 1990 && v.year <= 2035)) &&
+             (v.type != 'other' || ('detail' in v && v.detail.size() > 0));
+    }
+
+    function hasCompleteVehicle(data) {
+      return 'vehicle' in data && isValidVehicle(data.vehicle);
+    }
+
     // ---------- 1. Users ----------
     match /users/{userId} {
       // mobileNumber may only ever hold the phone number Firebase Auth has verified by SMS
@@ -138,6 +181,10 @@ service cloud.firestore {
                )) &&
                (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
                (!('requiresEmailVerification' in data) || data.requiresEmailVerification is bool) &&
+               (!('vehicle' in data) || isValidVehicle(data.vehicle)) &&
+               (!('vehicleRegistration' in data) ||
+                 (data.vehicleRegistration is string &&
+                  data.vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}'))) &&
                (!('hasCompletedOnboarding' in data) ||
                  data.hasCompletedOnboarding == false ||
                  data.keys().hasAll(['onboardingRole', 'neighborhood']));
@@ -154,7 +201,7 @@ service cloud.firestore {
           'rewardsPoints', 'referralCode', 'carbonSavingsKg', 'earnedBadges',
           'loginCount', 'createdAt', 'appLanguage', 'darkMode',
           'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
-          'requiresEmailVerification'
+          'requiresEmailVerification', 'vehicle', 'vehicleRegistration'
         ]);
       }
 
@@ -211,7 +258,8 @@ service cloud.firestore {
           'darkMode', 'skills', 'verificationPhoto', 'loginCount',
           'workHistory', 'pastProjects', 'certifications', 'hasUploadedDocs',
           'displayName', 'photoURL', 'hasCompletedTour', 'email',
-          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
+          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
+          'vehicle', 'vehicleRegistration'
         ]) &&
         (!changed().hasAny(['mobileNumber']) || incoming().mobileNumber == verifiedPhone()) &&
         pointsChangeIsSafe() &&
@@ -266,7 +314,7 @@ service cloud.firestore {
         return data.keys().hasOnly([
                  'uid', 'username', 'fullName', 'avatarUrl', 'workerType', 'skills', 'hourlyRate',
                  'availabilityStatus', 'bio', 'location', 'isWorker', 'isWorkerMode', 'rating', 'reviewCount',
-                 'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt'
+                 'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt', 'vehicle'
                ]) &&
                data.uid == request.auth.uid &&
                data.username is string && data.username.size() <= 64 &&
@@ -282,6 +330,11 @@ service cloud.firestore {
                data.get('verificationStatus', '') == ownDoc().get('verificationStatus', '') &&
                data.get('isPremiumWorker', false) == ownDoc().get('isPremiumWorker', false) &&
                data.get('featured', false) == ownDoc().get('featured', false) &&
+               // Vehicle may be mirrored for the driver card, but only the
+               // owner's real one: never forged, never a plate (isValidVehicle
+               // rejects extra keys). Legacy mirrors without it stay valid.
+               (!('vehicle' in data) ||
+                (isValidVehicle(data.vehicle) && data.vehicle == ownDoc().get('vehicle', null))) &&
                (!('updatedAt' in data) || data.updatedAt == request.time);
       }
 
@@ -1030,7 +1083,7 @@ service cloud.firestore {
         return d.keys().hasOnly(['docType', 'status', 'storage', 'path', 'fileName', 'contentType',
                                  'size', 'source', 'uploadedAt', 'updatedAt']) &&
           d.docType == docType &&
-          docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance'] &&
+          docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
           d.status == 'uploaded' &&
           d.storage in ['firebase', 'aws'] &&
           d.path is string && d.path.size() > 0 && d.path.size() <= 300 &&
@@ -1156,13 +1209,17 @@ service cloud.firestore {
     // once the driver's ID, licence, V5C, insurance and right to work are verified).
     function isVerifiedDriver() {
       return inWorkerMode() &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('driverVerified', false) == true;
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('driverVerified', false) == true &&
+             // No vehicle profile, no ride queue: existing drivers without
+             // size/type/wheels are prompted in the app, not silently available.
+             hasCompleteVehicle(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
     }
 
     match /ride_requests/{rideId} {
       function isValidRideCreate(data) {
         return data.keys().hasOnly(['riderId', 'riderName', 'pickup', 'destination',
-                 'pickupLat', 'pickupLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt']) &&
+                 'pickupLat', 'pickupLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt',
+                 'serviceType', 'tripDistanceMiles']) &&
                data.riderId == request.auth.uid &&
                data.pickup is string && data.pickup.size() > 0 && data.pickup.size() <= 300 &&
                data.destination is string && data.destination.size() > 0 && data.destination.size() <= 300 &&
@@ -1172,12 +1229,16 @@ service cloud.firestore {
                data.createdAt == request.time &&
                (!('pickupLat' in data) || (data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90)) &&
                (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180)) &&
-               (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100));
+               (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100)) &&
+               (!('serviceType' in data) || data.serviceType in ['passenger', 'commercial', 'packers_movers']) &&
+               (!('tripDistanceMiles' in data) || (data.tripDistanceMiles is number && data.tripDistanceMiles > 0 && data.tripDistanceMiles <= 1000));
       }
       allow read: if isSignedIn() && (
         resource.data.get('riderId', '') == request.auth.uid ||
         resource.data.get('driverId', '') == request.auth.uid ||
-        (resource.data.get('status', '') == 'searching' && isVerifiedDriver())
+        (resource.data.get('status', '') == 'searching' && isVerifiedDriver() &&
+         resource.data.get('serviceType', 'passenger') in
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vehicle.services)
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
@@ -1191,9 +1252,15 @@ service cloud.firestore {
          existing().status == 'searching' &&
          !('driverId' in existing()) &&
          existing().riderId != request.auth.uid &&
-         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         changed().hasOnly(['driverId', 'driverName', 'driverVehicle', 'driverPerMilePence', 'status', 'updatedAt']) &&
          incoming().driverId == request.auth.uid &&
          incoming().driverName is string && incoming().driverName.size() <= 100 &&
+         // Rider sees the vehicle before pickup, and it must be the
+         // driver's own profile vehicle, not a claimed one.
+         incoming().driverVehicle == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vehicle &&
+         incoming().driverPerMilePence == incoming().driverVehicle.pricePerMilePence &&
+         existing().get('serviceType', 'passenger') in incoming().driverVehicle.services &&
+         (!('tripDistanceMiles' in existing()) || existing().tripDistanceMiles <= incoming().driverVehicle.maxDistanceMiles) &&
          incoming().status == 'accepted') ||
         // Assigned driver progresses own ride one step at a time.
         (isOwner(existing().get('driverId', '')) &&
@@ -1206,10 +1273,12 @@ service cloud.firestore {
         (isOwner(existing().get('driverId', '')) &&
          existing().get('paymentStatus', 'unpaid') != 'paid' &&
          existing().status in ['accepted', 'driver_arriving'] &&
-         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         changed().hasOnly(['driverId', 'driverName', 'driverVehicle', 'driverPerMilePence', 'status', 'updatedAt']) &&
          incoming().status == 'searching' &&
          !('driverId' in incoming()) &&
-         !('driverName' in incoming())) ||
+         !('driverName' in incoming()) &&
+         !('driverVehicle' in incoming()) &&
+         !('driverPerMilePence' in incoming())) ||
         // Driver requests extra for a diversion after arrival (base fare
         // already paid). Capped at the fare and at £50, once only. The
         // rider accepts (pays full) or rejects (pays half) via Stripe

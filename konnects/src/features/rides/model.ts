@@ -6,6 +6,8 @@
  * one step at a time. firestore.rules enforces the same steps.
  */
 
+import type { VehicleProfile, VehicleService } from '../vehicle/model';
+
 export type VehicleClass = 'standard' | 'xl';
 export type RideStatus = 'searching' | 'accepted' | 'driver_arriving' | 'in_progress' | 'completed' | 'cancelled';
 export type RideRole = 'rider' | 'driver';
@@ -21,16 +23,20 @@ export interface RideRequest {
   riderName?: string;
   driverId?: string;
   driverName?: string;
+  /** Snapshot of the driver's vehicle at accept time; absent on legacy rides. */
+  driverVehicle?: VehicleProfile;
   pickup: string;
   destination: string;
   pickupLat?: number;
   pickupLng?: number;
   vehicleClass: VehicleClass;
-  fareEstimatePence: number;
-  /** Seam for driver-set pricing (vehicle onboarding PR): when both are set,
-   * the minimum fare at accept is driverPerMilePence x tripDistanceMiles. */
-  driverPerMilePence?: number;
+  /** Passenger ride, commercial, or packers & movers. Absent on legacy rides = passenger. */
+  serviceType?: VehicleService;
+  /** Road miles for the trip, so a driver's per-mile price can quote it. */
   tripDistanceMiles?: number;
+  /** Set at accept from the driver's vehicle; #123 minimum fare = this x tripDistanceMiles. */
+  driverPerMilePence?: number;
+  fareEstimatePence: number;
   status: RideStatus;
   paymentStatus?: RidePaymentStatus;
   paidAmountPence?: number;

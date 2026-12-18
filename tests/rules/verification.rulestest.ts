@@ -57,7 +57,7 @@ const seedAgent = (uid: string) => seed((db) => setDoc(doc(db, 'support_agents',
 
 describe('verification_documents: owner', () => {
   it('lets you add each of the 4 documents', async () => {
-    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance']) {
+    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence']) {
       await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', t), record('vic', t)));
     }
     await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'motorInsurance'), record('vic', 'motorInsurance', {
@@ -251,12 +251,21 @@ describe('ride_requests: only verified drivers in worker mode see and accept req
   }));
   const accept = (uid: string) => updateDoc(doc(as(uid), 'ride_requests', 'r1'), {
     driverId: uid, driverName: uid, status: 'accepted', updatedAt: serverTimestamp(),
+    driverVehicle: {
+      size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+      photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B', services: ['passenger'],
+      seats: 4, maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+    }, driverPerMilePence: 150,
   });
   const searching = (uid: string) => getDocs(query(collection(as(uid), 'ride_requests'), where('status', '==', 'searching')));
 
   beforeEach(async () => {
     await seedUser('rita', { isWorker: false });
-    await seedUser('dev', { isWorkerMode: true, driverVerified: true });     // verified driver, worker mode
+    await seedUser('dev', { isWorkerMode: true, driverVerified: true, vehicle: {
+      size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+      photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B', services: ['passenger'],
+      seats: 4, maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+    } }); // verified driver, worker mode, complete vehicle
     await seedUser('una', { isWorkerMode: true });                          // worker mode, not verified
     await seedUser('uma', { isWorkerMode: false, driverVerified: true });   // verified, but in user mode
     await seedRide();

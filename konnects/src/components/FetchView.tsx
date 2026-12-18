@@ -65,7 +65,7 @@ export function FetchView({ onBack }: { onBack: () => void }) {
           </div>
           <div>
             <h3 className="font-bold">Forgotten something?</h3>
-            <p className="text-xs text-slate-500 italic">We'll fetch it and drop it to you in minutes.</p>
+            <p className="text-xs text-slate-500 italic">Request a local fetcher to collect and drop off your item.</p>
           </div>
         </div>
 
@@ -111,9 +111,9 @@ export function FetchView({ onBack }: { onBack: () => void }) {
           <div className="flex items-center justify-between py-4 border-t border-slate-50">
              <div className="flex items-center space-x-2 text-slate-500">
                 <Clock size={16} />
-                <span className="text-xs font-medium">Estimated: 12-18 mins</span>
+                <span className="text-xs font-medium">Timing and price are agreed with your fetcher</span>
              </div>
-             <span className="font-bold text-slate-900">£8.50</span>
+             
           </div>
 
           <button 
@@ -144,7 +144,7 @@ export function FetchView({ onBack }: { onBack: () => void }) {
          <ShieldCheck size={18} className="text-indigo-600 mt-0.5" />
          <div>
             <p className="text-xs font-bold text-indigo-900">Safety First</p>
-            <p className="text-[10px] text-indigo-700">All our fetchers are background-checked and Right to Work verified.</p>
+            <p className="text-[10px] text-indigo-700">Only share pickup details you are comfortable with. Check the fetcher’s profile and verification badge before handing over valuables.</p>
          </div>
       </div>
     </div>

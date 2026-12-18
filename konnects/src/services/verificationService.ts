@@ -26,7 +26,7 @@
  * Right to work is a fifth item with no file: a GOV.UK share code plus date of birth (staff check it on
  * gov.uk/view-right-to-work), or a statement that the user is a British or Irish citizen.
  *
- * Driving: once staff approve all five, the support portal sets users/{uid}.driverVerified = true. Only
+ * Driving: once staff approve all seven, the support portal sets users/{uid}.driverVerified = true. Only
  * then can a worker-mode account see or accept ride requests (firestore.rules, ride_requests).
  *
  * Privacy: documents are never copied to public_profiles, and the Firestore records hold only a storage
@@ -42,7 +42,7 @@ import { awsStorageEnabled, deleteFromAws, getAwsFileUrl, uploadToAws } from '..
 
 // ---------- What we ask for ----------
 
-export type VerificationFileDocType = 'identity' | 'drivingLicence' | 'vehicleLogbook' | 'motorInsurance';
+export type VerificationFileDocType = 'identity' | 'drivingLicence' | 'vehicleLogbook' | 'motorInsurance' | 'motCertificate' | 'phvVehicleLicence';
 export type VerificationDocType = VerificationFileDocType | 'rightToWork';
 
 export interface VerificationRequirement {
@@ -87,6 +87,20 @@ export const VERIFICATION_REQUIREMENTS: VerificationRequirement[] = [
     accepts: 'Current certificate that covers hire and reward (or courier use for deliveries)',
     notes: ['Must be in date and name you as a driver.', 'A PDF from your insurer is best.'],
     check: 'Reviewed by our team.',
+  },
+  {
+    id: 'motCertificate', kind: 'file',
+    title: 'MOT certificate',
+    accepts: 'Current MOT certificate for this vehicle (or proof it is MOT-exempt / under 3 years old)',
+    notes: ['Must be in date and show this vehicle\'s registration.', PHOTO_TIPS],
+    check: 'Reviewed by our team. Private: customers never see it.',
+  },
+  {
+    id: 'phvVehicleLicence', kind: 'file',
+    title: 'Taxi / private hire vehicle licence',
+    accepts: 'Council or TfL taxi/PHV vehicle licence for passenger work (max 8 passenger seats), or your operator licence',
+    notes: ['Needed before carrying paying passengers.', 'Commercial-only drivers: upload your operator/goods licence instead.'],
+    check: 'Reviewed by our team. Private: customers never see it.',
   },
   {
     id: 'rightToWork',
@@ -216,6 +230,7 @@ export const formatShareCode = (code: string) => code.replace(/^(.{3})(.{3})(.{3
 export function validateRightToWork(
   input: { route: 'share_code' | 'british_irish'; shareCode?: string; dateOfBirth: string },
   today = new Date(),
+  underAgeMessage = 'You must be 18 or over to drive with KonnectS.',
 ): string | null {
   if (input.route === 'share_code') {
     const code = normaliseShareCode(input.shareCode || '');
@@ -226,7 +241,7 @@ export function validateRightToWork(
   const dob = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (Number.isNaN(dob.getTime()) || dob > today) return 'Enter a real date of birth.';
   const eighteen = new Date(dob.getFullYear() + 18, dob.getMonth(), dob.getDate());
-  if (eighteen > today) return 'You must be 18 or over to drive with KonnectS.';
+  if (eighteen > today) return underAgeMessage;
   return null;
 }
 

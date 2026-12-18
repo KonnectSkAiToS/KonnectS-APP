@@ -22,11 +22,6 @@ const SHOW_DEMO_OTP =
 const generateOtpCode = () => Math.floor(100000 + Math.random() * 900000).toString();
 
 const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
-const isValidMobile = (v: string) => {
-  const digits = v.replace(/\D/g, '');
-  return /^\+?[0-9\s().-]+$/.test(v.trim()) && digits.length >= 7 && digits.length <= 15;
-};
-
 /** Shared look for every text field on the auth screens (sign-up). */
 const authInput = 'h-11 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 text-base sm:text-sm font-medium text-slate-900 outline-none transition-all placeholder:text-slate-500 focus:border-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900/20';
 const authIcon = 'absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none';
@@ -148,12 +143,10 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
           if (!isValidEmail(formData.email)) {
             throw new Error("Please enter a valid email address.");
           }
-          if (formData.mobileNumber.includes('@')) {
-            throw new Error("The mobile number field contains an email address. Please enter your phone number, e.g. +44 7700 900123.");
-          }
-          if (!isValidMobile(formData.mobileNumber)) {
-            throw new Error("Please enter a valid mobile number with country code, e.g. +44 7700 900123.");
-          }
+          // No mobile number is collected here: a typed-in number is unverified and
+          // cannot be saved to the profile (the rules only accept the SMS-verified
+          // number). After the account is created, the mobile gate collects it and
+          // verifies it with a real SMS code.
           if (formData.password.length < 6) {
             throw new Error("Password must be at least 6 characters.");
           }
@@ -183,7 +176,6 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
             username: formData.username.trim(),
             firstName: formData.firstName.trim(),
             lastName: formData.lastName.trim(),
-            mobileNumber: formData.mobileNumber.trim(),
             dateOfBirth: formData.dob,
             gender: formData.gender,
           },
@@ -745,16 +737,12 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                       <Mail size={18} aria-hidden="true" className={authIcon} />
                       <input name="email" type="email" placeholder="Email address" aria-label="Email address" autoComplete="email" value={formData.email} onChange={handleChange} required className={`${authInput} pl-11 pr-4`} />
                     </div>
-                    <div className="relative">
-                      <Phone size={18} aria-hidden="true" className={authIcon} />
-                      <input name="mobileNumber" type="tel" placeholder="Mobile number (e.g. +44...)" aria-label="Mobile number" inputMode="tel" autoComplete="tel" value={formData.mobileNumber} onChange={handleChange} required className={`${authInput} pl-11 pr-4`} />
-                    </div>
                     <PasswordField name="password" placeholder="Password" value={formData.password} onChange={handleChange} icon={Lock} autoComplete="new-password" />
                     <PasswordField name="confirmPassword" placeholder="Confirm password" value={formData.confirmPassword} onChange={handleChange} icon={ShieldCheck} autoComplete="new-password" />
                   </div>
 
                   <p role="status" className="text-xs text-slate-600">
-                    We’ll email you a verification link after you create your account.
+                    We’ll email you a verification link after you create your account. Then we’ll text you a code to verify your mobile number.
                   </p>
                 </>
               )}
@@ -791,7 +779,7 @@ export function LoginView({ initialMode, onClose }: { initialMode?: 'signup' | '
                   </div>
 
                   <p role="status" className="text-left text-xs text-slate-600">
-                    We’ll send a verification link to {formData.email}.
+                    We’ll send a verification link to {formData.email}. After that, you’ll verify your mobile number with a text code.
                   </p>
 
                   {/* OTP DELIVERY PREFERENCE SELECTOR */}

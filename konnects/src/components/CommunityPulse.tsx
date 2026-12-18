@@ -79,13 +79,6 @@ export function CommunityPulse() {
         rsvpedUsers: editList
       });
       
-      // Award rewards points dynamically to local user representation on register
-      if (!rsvpList.includes(user.uid) && item.pointsReward) {
-        const userRef = doc(db, 'users', user.uid);
-        await updateDoc(userRef, {
-          rewardsPoints: increment(item.pointsReward)
-        });
-      }
     } catch (err) {
       console.error("RSVP update failed:", err);
     }
@@ -106,7 +99,7 @@ export function CommunityPulse() {
         dateOrReplies: newDateOrReplies.trim() || (newCategory === 'discussion' ? '0 replies' : 'Dates TBA'),
         supportersCount: 1,
         rsvpedUsers: [],
-        pointsReward: newCategory === 'discussion' ? 0 : 15,
+        pointsReward: 0,
         createdAt: serverTimestamp()
       });
 
@@ -281,12 +274,6 @@ export function CommunityPulse() {
                       </span>
                       <h4 className="font-semibold text-[#0f172a] dark:text-slate-100 text-sm">{item.title}</h4>
                     </div>
-
-                    {item.pointsReward && item.pointsReward > 0 && (
-                      <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-400 px-2.5 py-1 rounded-full shrink-0 border border-emerald-100/50">
-                        +{item.pointsReward} Points
-                      </span>
-                    )}
                   </div>
 
                   <p className="text-xs text-slate-500 leading-relaxed">{item.description}</p>

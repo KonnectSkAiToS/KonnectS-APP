@@ -9,6 +9,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../lib/firebase';
 import { REQUEST_TTL_MS, type LatLng, type RideRequest, type RideStatus, type VehicleClass } from './model';
+import type { VehicleProfile, VehicleService } from '../vehicle/model';
 
 const rides = () => collection(db, 'ride_requests');
 
@@ -53,6 +54,8 @@ export interface NewRide {
   destination: string;
   pickupPoint: LatLng | null;
   vehicleClass: VehicleClass;
+  serviceType: VehicleService;
+  tripDistanceMiles: number;
   fareEstimatePence: number;
 }
 
@@ -64,6 +67,8 @@ export async function requestRide(ride: NewRide): Promise<string> {
     destination: ride.destination.slice(0, 300),
     ...(ride.pickupPoint ? { pickupLat: ride.pickupPoint.lat, pickupLng: ride.pickupPoint.lng } : {}),
     vehicleClass: ride.vehicleClass,
+    serviceType: ride.serviceType,
+    tripMiles: Math.round(ride.tripDistanceMiles * 10) / 10,
     fareEstimatePence: ride.fareEstimatePence,
     status: 'searching',
     createdAt: serverTimestamp(),
@@ -76,14 +81,15 @@ const update = (rideId: string, patch: Record<string, unknown>) =>
 
 export const cancelRide = (rideId: string) => update(rideId, { status: 'cancelled' });
 
-export const acceptRide = (rideId: string, driverId: string, driverName: string) =>
-  update(rideId, { driverId, driverName: driverName.slice(0, 100), status: 'accepted' });
+/** The vehicle snapshot must equal the driver's own profile vehicle (rules check). */
+export const acceptRide = (rideId: string, driverId: string, driverName: string, driverVehicle: VehicleProfile) =>
+  update(rideId, { driverId, driverName: driverName.slice(0, 100), driverVehicle, driverPerMilePence: driverVehicle.pricePerMilePence, status: 'accepted' });
 
 export const advanceRide = (rideId: string, status: RideStatus) => update(rideId, { status });
 
 /** The driver hands the ride back so another driver can take it. */
 export const releaseRide = (rideId: string) =>
-  update(rideId, { status: 'searching', driverId: deleteField(), driverName: deleteField() });
+  update(rideId, { status: 'searching', driverId: deleteField(), driverName: deleteField(), driverVehicle: deleteField(), driverPerMilePence: deleteField() });
 
 export type RidePaymentKind = 'base' | 'extra_full' | 'extra_half';
 

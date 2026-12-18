@@ -15,6 +15,8 @@ const DOC_TYPES = [
   { id: 'drivingLicence', title: 'Driving licence (front)' },
   { id: 'vehicleLogbook', title: 'Vehicle logbook (V5C)' },
   { id: 'motorInsurance', title: 'Motor insurance certificate' },
+  { id: 'motCertificate', title: 'MOT certificate' },
+  { id: 'phvVehicleLicence', title: 'Taxi / private hire vehicle licence' },
   { id: 'rightToWork', title: 'Right to work in the UK' },
 ] as const;
 const shareCode = (c = '') => c.replace(/^(.{3})(.{3})(.{3})$/, '$1 $2 $3');
