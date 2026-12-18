@@ -2,7 +2,7 @@
 
 Firebase Cloud Functions, codebase `payments`, region `europe-west2` (London).
 This is steps 1 and 2 of the payments plan: workers connect a bank account through Stripe, and a
-small server keeps their payout status in Firestore. Checkout is included: buyers pay KonnectS by card (separate charges and transfers), even if the seller has not linked a bank yet. The seller's share (items + delivery, minus KonnectS's 5% commission on the items) goes into their in-app wallet, and they withdraw it to their bank once payouts are on and their seller verification is approved. Refunds come next.
+small server keeps their payout status in Firestore. Checkout is included: buyers pay KonnectS by card (separate charges and transfers), even if the seller has not linked a bank yet. The seller's share (items + delivery, minus commission on the items: 0% in the launch window, 5% after — see Commission below) goes into their in-app wallet, and they withdraw it to their bank once payouts are on and their seller verification is approved. Refunds come next.
 
 ## What it does
 
@@ -13,7 +13,7 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
 | `createCheckoutSession` | the app (buyer, shopping bag "Pay") | Stripe Checkout for a bag from one seller: item prices from Firestore, delivery set by the server (£4.99 standard, £3.50 group). The charge is on the KonnectS account, with a `transfer_group`; no seller account needed |
 | `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` / `async_payment_succeeded` writes `orders/{sessionId}` (with `grossAmount`, `deliveryFee`, `platformFee`, `sellerNetAmount`, `payoutStatus`), marks the items sold and credits the seller's wallet, once per session |
-| `createRideCheckoutSession` | the app (rider, ride "Pay") | Stripe Checkout for a ride: base = minimum fare shown at accept, held until completion then credited to the driver's wallet; diversion extra after arrival paid in full on accept or half on reject (50/50). Amounts from the ride doc, 0% commission at launch |
+| `createRideCheckoutSession` | the app (rider, ride "Pay") | Stripe Checkout for a ride: base = minimum fare shown at accept, held until completion then credited to the driver's wallet; diversion extra after arrival paid in full on accept or half on reject (50/50). Amounts from the ride doc; commission 0% in the launch window, 5% after |
 | `settleRidePayment` / `refundRidePayment` | the app | Settle: completed + paid ride credits driver wallet once. Refund: paid ride cancelled before completion |
 | `syncSellerWallet` | the app (payout card opens) | Moves sales past their hold from pending to available |
 | `requestSellerWithdrawal` | the app (seller, "Withdraw to bank") | Checks the seller verification gate (`compliance.js`), then transfers the whole available balance to the seller's Stripe account |
@@ -43,6 +43,28 @@ Everything else still uses the v1 endpoints, which Stripe supports for v2 accoun
 (`/v1/accounts/{id}`), the Express dashboard link and the `account.updated` webhook. So the webhook set up
 below does not change, and the **Accounts v1 support** switch in Stripe is not needed. Accounts created
 before this change keep working and keep using v1 onboarding links.
+
+## Commission: 0% for the first two months, then 5%
+
+Advertised launch offer, implemented as dated config (not 0% forever, and
+not 5% from day one):
+
+- `LAUNCH_START_DATE` parameter (this codebase) and `VITE_LAUNCH_START_DATE`
+  (app build) hold the launch start date, `YYYY-MM-DD`. Both must match.
+- Commission is **0%** until start + 2 calendar months (exclusive, UTC),
+  then the standard **5%** — on marketplace items (not delivery) and on
+  ride fares/extras. Service bookings have no in-app payment capture yet;
+  when they do, they must use the same `commissionRateAt` in `lib.js`.
+- Safe default for both values is the advertised launch date,
+  **2026-12-17**: 0% through 2027-02-16, 5% from 2027-02-17. An
+  unset/invalid value falls back to that default.
+- **Kamal must confirm the exact start date before merge/deploy.** If the
+  real launch slips, set both values to the real start date first, or the
+  0% window will end two months after 2026-12-17 regardless.
+- The fee is fixed at Checkout time and carried in Stripe metadata, so a
+  sale/ride paid inside the window is never re-charged by a late webhook.
+- There is no premium subscription: the old Worker "15% to 5% premium"
+  upgrade (a timer, no payment) has been removed from the app.
 
 ## Safety switch
 
@@ -156,5 +178,5 @@ capped at the fare and at £50, once only: rider accepts and pays in full, or
 rejects and pays half (driver absorbs the other half). Rejecting an extra
 never refunds the base fare; a paid ride cancelled before completion is
 refunded with `refundRidePayment`. Duplicate/extra payments for an already
-paid ride are refunded by the webhook. Launch commission on rides is 0%.
+paid ride are refunded by the webhook. Ride commission follows the same dated launch window as the marketplace (below).
 No new Stripe webhook events are needed (same `checkout.session.*`).

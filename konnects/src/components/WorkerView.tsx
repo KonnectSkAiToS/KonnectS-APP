@@ -24,6 +24,7 @@ import { SellerVerificationChecklist } from '../features/sellerCompliance';
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
 import { formatMoney } from '../features/quotes/model';
+import { commissionInfo } from '../lib/commission';
 import { roleLabel } from '../features/services/model';
 import { loadExperienceYears, loadServicesOffered, loadWorkHistory, savePortfolio, type WorkHistoryEntry } from '../features/services/portfolioStore';
 
@@ -123,10 +124,6 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [receiptPhoto, setReceiptPhoto] = useState<string | null>(null);
   const [hmrcLogs, setHmrcLogs] = useState<any[]>([]);
 
-  // Premium Upgrade State
-  const [isUpgradingPremium, setIsUpgradingPremium] = useState(false);
-  const [showPremiumSuccess, setShowPremiumSuccess] = useState(false);
-
   // Speech TTS Companion Voice Synthesizer
   const playTTS = (text: string) => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -146,6 +143,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [isSubmittingOnboard, setIsSubmittingOnboard] = useState(false);
 
   // Derived earnings based on user rating parameter
+  const commission = commissionInfo();
   const isNewUser = !profile?.rating || profile.rating === 0;
   const earningsTotal = isNewUser ? 0 : 142.50;
   const ratingToDisplay = isNewUser ? "No rating" : `${profile.rating.toFixed(1)}/5.0`;
@@ -446,27 +444,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     }
   };
 
-  const handleSubscribePremium = async () => {
-    setIsUpgradingPremium(true);
-    setTimeout(async () => {
-      try {
-        if (profile?.uid) {
-          await updateDoc(doc(db, 'users', profile.uid), {
-            isPremiumWorker: true,
-            featured: true
-          });
-        }
-        setShowPremiumSuccess(true);
-        setIsUpgradingPremium(false);
-        const text = "Upgrade completed! Welcome to KonnectS Premium Worker status. Reduction check: Platform Commission set to 5%. Profile search boost triggered.";
-        playTTS(text);
-        alert(text);
-      } catch (err) {
-        console.error("Premium upgrade error:", err);
-        setIsUpgradingPremium(false);
-      }
-    }, 1800);
-  };  const handleDownloadTaxSummary = () => {
+  const handleDownloadTaxSummary = () => {
     const totalMileage = hmrcLogs.filter(l => l.type === 'mileage').reduce((acc, curr) => acc + (curr.distance || 0), 0);
     const mileageAllowance = totalMileage * 0.45;
     const totalReceipts = hmrcLogs.filter(l => l.type === 'receipt').reduce((acc, curr) => acc + (curr.amount || 0), 0);
@@ -2270,44 +2248,20 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
             </p>
           </div>
 
-          {/* Premium Subscription Upgrade Offer */}
+          {/* True commission: dated 0% launch window, then standard 5%.
+              No premium tier exists, so nothing here can be bought. */}
           <div className="bg-gradient-to-br from-[#fffbeb] via-[#fffbeb] to-amber-50 border border-amber-200/80 p-6 rounded-[32px] relative overflow-hidden shadow-sm flex flex-col space-y-4">
-            <div className="absolute top-1 right-2 scale-75 select-none pointer-events-none text-9xl text-amber-300 opacity-20">👑</div>
             <div>
               <div className="flex items-center space-x-1.5 mb-1.5">
-                <span className="text-xl">👑</span>
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-800 bg-amber-200/50 px-2.5 py-1 rounded-full border border-amber-350/45">Premium Worker Tier Upgrade</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-amber-800 bg-amber-200/50 px-2.5 py-1 rounded-full border border-amber-350/45">
+                  {commission.inLaunchWindow ? 'Launch offer' : 'Commission'}
+                </span>
               </div>
-              <h4 className="text-sm font-black text-slate-800 leading-tight">Cut commission fees from 15% to 5% instantly</h4>
+              <h4 className="text-sm font-black text-slate-800 leading-tight">{commission.headline}</h4>
               <p className="text-[11px] text-slate-500 leading-normal mt-1 max-w-sm">
-                Unlock high Listing Rank Boost, customized "Featured Practitioner" badge, and slashed commission rates to maximize your take-home pay. Check out securely below:
+                {commission.detail}
               </p>
             </div>
-
-            {profile?.isPremiumWorker ? (
-              <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100 flex items-center space-x-2.5 text-emerald-700">
-                <CheckCircle2 size={18} className="shrink-0" />
-                <div>
-                  <span className="text-xs font-black uppercase tracking-wider block">👑 Active Premium Worker Subscription</span>
-                  <span className="text-[9px] text-emerald-600 block mt-0.5">Thank you for subscribing! Slashed commissions (5%) and profile highlights are active!</span>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <button
-                  type="button"
-                  disabled={isUpgradingPremium}
-                  onClick={handleSubscribePremium}
-                  className="w-full py-4 bg-amber-500 hover:bg-amber-600 font-black text-slate-900 border-none rounded-2xl text-[10px] uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center justify-center space-x-1 cursor-pointer"
-                >
-                  {isUpgradingPremium ? (
-                    <div className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin"></div>
-                  ) : (
-                    <span>Subscribe via UK Multi-Card Checkout (£14.99/mo)</span>
-                  )}
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
