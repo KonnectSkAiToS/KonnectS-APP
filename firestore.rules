@@ -283,6 +283,13 @@ service cloud.firestore {
                  incoming().neighborhood.radiusKm is number &&
                  incoming().neighborhood.radiusKm >= 1 &&
                  incoming().neighborhood.radiusKm <= 50)) &&
+               (incoming().get('onboardingRole', '') == existing().get('onboardingRole', '') ||
+                incoming().onboardingRole in ['service_provider', 'community_member']) &&
+               (incoming().get('photoURL', '') == existing().get('photoURL', '') ||
+                (incoming().photoURL is string && incoming().photoURL.size() <= 2048 &&
+                 incoming().photoURL.matches('https://.*'))) &&
+               (incoming().get('displayName', '') == existing().get('displayName', '') ||
+                (incoming().displayName is string && incoming().displayName.size() <= 100)) &&
                (incoming().get('hasCompletedOnboarding', false) == false ||
                 incoming().keys().hasAll(['onboardingRole', 'neighborhood']));
       }
@@ -293,6 +300,16 @@ service cloud.firestore {
                     incoming().get('mobileNumber', '') in ['', verifiedPhone()] &&
                     incoming().createdAt == request.time &&
                     incoming().get('rewardsPoints', 0) <= 100;
+
+      // Vehicle-only save fast path, first so a granting rule short-circuits
+      // before the general profile rule below is evaluated.
+      allow update: if isOwner(userId) &&
+        changed().hasOnly(['vehicle', 'vehicleRegistration', 'updatedAt']) &&
+        (!('vehicle' in incoming()) || isValidVehicle(incoming().vehicle)) &&
+        (!('vehicleRegistration' in incoming()) ||
+         incoming().vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}')) &&
+        (incoming().get('updatedAt', null) == existing().get('updatedAt', null) ||
+         incoming().updatedAt == request.time);
 
       allow update: if isRealUser() && (
         isOwner(userId) &&
