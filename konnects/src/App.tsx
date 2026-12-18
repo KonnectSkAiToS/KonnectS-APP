@@ -13,6 +13,7 @@ import { HomeView } from "./components/HomeView";
 import { MarketplaceView } from "./features/marketplace";
 import { ServicesView } from "./features/services";
 import { RidesView } from "./features/rides";
+import { ErrandDetail, ShopDropView } from "./features/errands";
 import { ProfileView } from "./components/ProfileView";
 import { WorkspaceHub } from "./components/WorkspaceHub";
 import { LoginView } from "./components/LoginView";
@@ -59,6 +60,7 @@ import { payloadString } from "./features/auth/pendingIntent";
 import {
   chatPath,
   isKnownPath,
+  parseRidesPath,
   marketplacePath,
   parseChatPath,
   pathForTab,
@@ -681,8 +683,18 @@ function AppContent() {
         return (
           <ServicesView onChat={openChat} />
         );
-      case "rides":
+      case "rides": {
+        const ridesRoute = parseRidesPath(location.pathname);
+        if (ridesRoute?.view === "shop") return <ShopDropView />;
+        if (ridesRoute?.view === "errand") {
+          return (
+            <div className="mx-auto min-h-screen w-full max-w-md px-4 pb-28 pt-6 text-left sm:px-6 md:max-w-2xl lg:max-w-5xl lg:px-8 lg:pb-12 xl:max-w-6xl">
+              <ErrandDetail id={ridesRoute.id} onChat={openChat} />
+            </div>
+          );
+        }
         return <RidesView onChat={openChat} />;
+      }
       case "profile":
         if (isGuest) return guestAccountCta;
         return <ProfileView />;

@@ -175,3 +175,17 @@ describe('isKnownPath', () => {
     (p) => expect(isKnownPath(p)).toBe(false),
   );
 });
+
+describe('rides paths', () => {
+  it('parses rides, Shop & Drop and one errand', async () => {
+    const { parseRidesPath, ridesPath, isKnownPath } = await import('./routes');
+    expect(parseRidesPath('/rides')).toEqual({ view: 'rides' });
+    expect(parseRidesPath('/rides/shop')).toEqual({ view: 'shop' });
+    expect(parseRidesPath('/rides/shop/abc_123')).toEqual({ view: 'errand', id: 'abc_123' });
+    expect(parseRidesPath('/rides/other')).toBeNull();
+    expect(parseRidesPath('/rides/shop/a/b')).toBeNull();
+    expect(ridesPath({ view: 'errand', id: 'abc' })).toBe('/rides/shop/abc');
+    expect(isKnownPath('/rides/shop/abc')).toBe(true);
+    expect(isKnownPath('/rides/nope')).toBe(false);
+  });
+});
