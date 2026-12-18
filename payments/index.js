@@ -6,6 +6,8 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
+const tax = require('./taxCalculator');
+const taxArchive = require('./taxArchive');
 const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
@@ -235,11 +237,22 @@ async function recordSale(s) {
     const p = payout.exists && (payout.data().livemode === true) === livemode ? payout.data() : null;
     const hasBank = sellerCanWithdraw(p);
     const w = walletBalances(wallet.data(), livemode);
+    // HMRC reserve: hold back the extra tax this sale adds to the seller's tax year so far.
+    const taxYear = tax.taxYearFor(new Date(nowMs));
+    const sameYear = w.taxYear === taxYear;
+    const ytdGross = sameYear ? w.taxYearGross : 0;
+    const ytdFees = sameYear ? w.taxYearFees : 0;
+    const hold = tax.TAX_YEARS[taxYear]
+      ? tax.splitSale({ grossPence: split.grossAmount, platformFeePence: split.platformFee, ytdGrossPence: ytdGross, ytdFeesPence: ytdFees, taxYear }).estimatedTaxHold
+      : 0;
+    const netWithdrawableAmount = split.sellerNetAmount - hold;
+    const month = new Date(nowMs).toISOString().slice(0, 7);
     tx.set(orderRef, {
       itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
       // Older field names, kept for anything that already reads them.
       amountPence: split.grossAmount, itemsPence: split.itemsAmount, deliveryPence: split.deliveryFee, commissionPence: split.platformFee,
       grossAmount: split.grossAmount, deliveryFee: split.deliveryFee, platformFee: split.platformFee, sellerNetAmount: split.sellerNetAmount,
+      estimatedTaxHold: hold, netWithdrawableAmount, taxYear,
       currency: 'gbp', delivery: m.delivery || null,
       chargeModel: 'separate_charges_and_transfers',
       paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
@@ -250,16 +263,30 @@ async function recordSale(s) {
     for (const id of itemIds) {
       tx.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
+    if (hold > 0) {
+      tx.create(walletRef.collection('transactions').doc(`taxhold_${s.id}`), {
+        type: 'tax_reserve_hold', orderId: s.id, amount: hold, currency: 'gbp', taxYear, livemode, createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    // KonnectS's own income (the platform fee), by month, for the Corporation Tax and VAT summary.
+    if (livemode) {
+      tx.set(db.doc(`company_tax_ledger/${month}`), {
+        orders: FieldValue.increment(1), grossSalesPence: FieldValue.increment(split.grossAmount),
+        platformFeePence: FieldValue.increment(split.platformFee), updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
     tx.create(creditRef, {
-      type: 'sale_credit', orderId: s.id, amount: split.sellerNetAmount, currency: 'gbp',
+      type: 'sale_credit', orderId: s.id, amount: netWithdrawableAmount, currency: 'gbp',
       status: hasBank ? 'held' : 'held_no_bank', released: false,
       availableAt: Timestamp.fromMillis(saleAvailableAtMs(nowMs, Number(SALE_HOLD_DAYS.value()))),
       livemode, createdAt: FieldValue.serverTimestamp(),
     });
     tx.set(walletRef, walletFields({
       ...w,
-      pendingBalance: w.pendingBalance + split.sellerNetAmount,
+      pendingBalance: w.pendingBalance + netWithdrawableAmount,
+      taxReserveBalance: w.taxReserveBalance + hold,
       totalEarned: w.totalEarned + split.sellerNetAmount,
+      taxYear, taxYearGross: ytdGross + split.grossAmount, taxYearFees: ytdFees + split.platformFee,
     }, livemode), { merge: true });
   });
 }
@@ -291,6 +318,8 @@ async function releaseMatured(tx, uid, wallet, livemode) {
 function walletFields(w, livemode) {
   return {
     pendingBalance: w.pendingBalance, availableBalance: w.availableBalance, totalEarned: w.totalEarned, totalWithdrawn: w.totalWithdrawn,
+    taxReserveBalance: w.taxReserveBalance || 0,
+    ...(w.taxYear ? { taxYear: w.taxYear, taxYearGross: w.taxYearGross || 0, taxYearFees: w.taxYearFees || 0 } : {}),
     withdrawalInProgress: w.withdrawalInProgress || FieldValue.delete(),
     currency: 'gbp', livemode, updatedAt: FieldValue.serverTimestamp(),
   };
@@ -307,6 +336,27 @@ exports.syncSellerWallet = callable('syncSellerWallet', async req => {
     const w = await releaseMatured(tx, uid, walletBalances(snap.data(), livemode), livemode);
     tx.set(walletDoc(uid), walletFields(w, livemode), { merge: true });
     return { pendingBalance: w.pendingBalance, availableBalance: w.availableBalance };
+  });
+});
+
+// Moves the seller's HMRC tax reserve into their available balance. The app shows a warning first
+// (KonnectS does not pay HMRC for them), and sends { confirm: true } once they accept it.
+exports.releaseTaxReserve = callable('releaseTaxReserve', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.data?.confirm !== true) throw new HttpsError('failed-precondition', 'Confirm that you will pay your own tax to HMRC first.');
+  const uid = req.auth.uid;
+  const livemode = stripe().__mode === 'live';
+  const walletRef = walletDoc(uid);
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(walletRef);
+    const w = walletBalances(snap.data(), livemode);
+    if (w.withdrawalInProgress) throw new HttpsError('failed-precondition', 'A withdrawal is in progress. Try again when it has finished.');
+    if (w.taxReserveBalance <= 0) return { released: 0, availableBalance: w.availableBalance };
+    const ref = walletRef.collection('transactions').doc();
+    tx.create(ref, { type: 'tax_reserve_release', amount: w.taxReserveBalance, currency: 'gbp', livemode, createdAt: FieldValue.serverTimestamp() });
+    const next = { ...w, availableBalance: w.availableBalance + w.taxReserveBalance, taxReserveBalance: 0 };
+    tx.set(walletRef, walletFields(next, livemode), { merge: true });
+    return { released: w.taxReserveBalance, availableBalance: next.availableBalance };
   });
 });
 
@@ -446,8 +496,6 @@ exports.stripeWebhook = onRequest(
 // ---------------------------------------------------------------------------
 // HMRC tax estimates, payroll ledger and the S3 tax filing archive (see README.md, "Tax").
 // ---------------------------------------------------------------------------
-const tax = require('./taxCalculator');
-const taxArchive = require('./taxArchive');
 
 const AWS_ACCESS_KEY_ID = defineSecret('AWS_ACCESS_KEY_ID');
 const AWS_SECRET_ACCESS_KEY = defineSecret('AWS_SECRET_ACCESS_KEY');

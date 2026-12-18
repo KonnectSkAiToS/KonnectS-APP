@@ -144,7 +144,11 @@ test('wallet from the other Stripe mode reads as empty', () => {
   const w = { livemode: false, pendingBalance: 500, availableBalance: 300, withdrawalInProgress: 'w1' };
   assert.strictEqual(walletBalances(w, false).availableBalance, 300);
   assert.strictEqual(walletBalances(w, false).withdrawalInProgress, 'w1');
-  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, withdrawalInProgress: null });
+  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, taxReserveBalance: 0, taxYear: null, taxYearGross: 0, taxYearFees: 0, withdrawalInProgress: null });
+  const t = walletBalances({ livemode: true, taxReserveBalance: 260, taxYear: '2026-27', taxYearGross: 9000, taxYearFees: 400 }, true);
+  assert.strictEqual(t.taxReserveBalance, 260);
+  assert.strictEqual(t.taxYear, '2026-27');
+  assert.strictEqual(walletBalances({ livemode: false, taxReserveBalance: 260 }, true).taxReserveBalance, 0);
   assert.strictEqual(walletBalances(undefined, false).pendingBalance, 0);
   assert.strictEqual(walletBalances({ livemode: false, pendingBalance: -5 }, false).pendingBalance, 0);
 });

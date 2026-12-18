@@ -231,6 +231,13 @@ function walletBalances(data, livemode) {
     availableBalance: n(data?.availableBalance),
     totalEarned: n(data?.totalEarned),
     totalWithdrawn: n(data?.totalWithdrawn),
+    // HMRC tax reserve: held back from each sale, kept apart from availableBalance. The seller can
+    // move it to available at any time (releaseTaxReserve).
+    taxReserveBalance: n(data?.taxReserveBalance),
+    // Running totals for the current UK tax year, used to estimate the tax each new sale adds.
+    taxYear: same && typeof data?.taxYear === 'string' ? data.taxYear : null,
+    taxYearGross: n(data?.taxYearGross),
+    taxYearFees: n(data?.taxYearFees),
     withdrawalInProgress: same && typeof data?.withdrawalInProgress === 'string' ? data.withdrawalInProgress : null,
   };
 }
