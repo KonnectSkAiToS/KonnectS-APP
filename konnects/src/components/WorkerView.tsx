@@ -20,6 +20,7 @@ import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
+import { SellerVerificationChecklist } from '../features/sellerCompliance';
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
 import { formatMoney } from '../features/quotes/model';
@@ -2254,6 +2255,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'earnings_tax' && (
         <section className="mb-10 space-y-6 animate-fade-in text-left">
+          <SellerVerificationChecklist />
           <PayoutSetupCard />
 
           <div className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 p-6 rounded-[32px] text-white overflow-hidden relative shadow-lg">

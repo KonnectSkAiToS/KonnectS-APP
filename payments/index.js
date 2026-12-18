@@ -6,6 +6,7 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
+const { getStorage } = require('firebase-admin/storage');
 const tax = require('./taxCalculator');
 const taxArchive = require('./taxArchive');
 const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
@@ -90,11 +91,21 @@ async function requireWorker(req) {
 }
 
 async function saveStatus(uid, account) {
-  await payoutDoc(uid).set({
-    ...payoutStatusFromAccount(account),
+  const status = payoutStatusFromAccount(account);
+  const batch = db.batch();
+  batch.set(payoutDoc(uid), {
+    ...status,
     livemode: account.livemode === true,
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
+  // Withdrawal gate (compliance.js): mirror "bank linked" onto the seller's compliance record.
+  if (typeof compliance?.stripeAccountLinked === 'function') {
+    batch.set(db.doc(`users/${uid}/compliance/verification`), {
+      stripeAccountLinked: compliance.stripeAccountLinked(status),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+  await batch.commit();
 }
 
 // Creates (once) a Stripe Express account for the signed-in worker and returns a one-time link to
@@ -693,3 +704,20 @@ exports.exportTaxArchive = adminCallable('exportTaxArchive', async req => {
   const { PutObjectCommand } = require('@aws-sdk/client-s3');
   return taxArchive.archiveFiling({ db, s3: s3(), PutObjectCommand, bucket: AWS_S3_TAX_BUCKET.value().trim(), filing, createdBy: req.auth.uid, FieldValue });
 }, [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_S3_TAX_BUCKET]);
+
+// Admins review a seller's ID proof for withdrawals (konnects admin panel, Sellers tab). The file is private
+// (storage.rules), so the admin gets a 5-minute signed link to exactly the file the seller's record names.
+// Deploy note: the functions service account needs "Service Account Token Creator" to sign URLs.
+exports.getSellerVerificationFileUrl = onCall({ region: 'europe-west2', maxInstances: 5 }, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const isAdmin = req.auth.token.admin === true || (await db.doc(`admins/${req.auth.uid}`).get()).exists;
+  if (!isAdmin) throw new HttpsError('permission-denied', 'Admins only.');
+  const uid = req.data?.uid;
+  if (typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid is required.');
+  const snap = await db.doc(`users/${uid}/compliance/verification`).get();
+  const path = compliance.sellerIdProofPath(uid, snap.exists ? snap.data() : null);
+  if (!path) throw new HttpsError('not-found', 'This seller has no ID proof on file.');
+  const [url] = await getStorage().bucket().file(path).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + 5 * 60 * 1000 });
+  logger.info('seller ID proof opened', { admin: req.auth.uid, uid });
+  return { url };
+});

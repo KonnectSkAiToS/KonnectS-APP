@@ -54,5 +54,37 @@ service firebase.storage {
         && request.resource.contentType in ['image/jpeg', 'image/webp'];
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+    // Seller withdrawal ID proof: seller_verifications/{uid}/{timestamp}.{ext}. The seller uploads; only
+    // admins (custom claim) or the server (payments getSellerVerificationFileUrl, signed 5-minute link) read it.
+    // Never overwritten or deleted by the seller, so what an admin approved stays on file.
+    match /seller_verifications/{uid}/{file} {
+      allow read: if request.auth != null && request.auth.token.get('admin', false) == true;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && resource == null
+        && file.matches('[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)')
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'];
+    }
+
+    // Showcase portfolio photos: portfolio/{uid}/{itemId}/{n}.jpg. The app
+    // resizes and re-encodes every photo (which strips EXIF/GPS) before upload.
+    // Only the owner may add or delete; files are never overwritten in place.
+    // Size and type limits must match konnects/src/features/showcase/photo.ts.
+    match /portfolio/{uid}/{itemId}/{file} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && resource == null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && itemId.matches('[A-Za-z0-9_-]{1,128}')
+        && file.matches('[A-Za-z0-9_-]{1,40}[.](jpg|webp)')
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/webp'];
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
   }
 }
