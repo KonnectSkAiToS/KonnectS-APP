@@ -1,9 +1,12 @@
-import { Car, Clock, Loader2, MessageSquare, Navigation, Pencil, RotateCcw, X } from 'lucide-react';
+import { useState } from 'react';
+import { Car, CheckCircle2, Clock, CreditCard, Loader2, MessageSquare, Navigation, Pencil, RotateCcw, X } from 'lucide-react';
 import { Avatar, panel, primaryButton, secondaryButton } from '../showcase/ui';
 import {
-  directionsUrl, driverCanRelease, formatPence, isExpired, nextDriverStep, pickupPoint, riderCanCancel,
+  directionsUrl, driverCanRelease, extraCapPence, extraHalfPence, formatPence, isBasePaid, isExpired,
+  nextDriverStep, paymentStatusLabel, pickupPoint, riderCanCancel, riderCanPayBase,
   statusHeadline, timeAgo, type RideRequest, type RideRole, type RideStatus,
 } from './model';
+import type { RidePaymentKind } from './rideService';
 import { ConfirmButton, RouteLine, TripProgress, VehicleBadge } from './RideParts';
 
 interface TripCardProps {
@@ -20,10 +23,16 @@ interface TripCardProps {
   onAdvance?: (status: RideStatus) => void;
   /** Driver: hand the ride back to other drivers. */
   onRelease?: () => void;
+  /** Rider: start Stripe Checkout for base fare / extra. */
+  onPay?: (kind: RidePaymentKind) => void;
+  /** Driver, completed: request extra for a diversion. */
+  onRequestExtra?: (extraAmountPence: number, reason: string) => void;
+  /** Rider, cancelled after paying: refund the base fare. */
+  onRefund?: () => void;
 }
 
 /** A ride in progress, for the rider or the driver on it. */
-export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRetry, onAdvance, onRelease }: TripCardProps) {
+export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRetry, onAdvance, onRelease, onPay }: TripCardProps) {
   const expired = isExpired(ride, now);
   const searching = ride.status === 'searching' && !expired;
   const counterpartId = role === 'rider' ? ride.driverId : ride.riderId;
@@ -88,6 +97,37 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
         </div>
       )}
 
+      {ride.status !== 'searching' && (
+        <div className="space-y-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700" aria-label="Payment">
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+            {isBasePaid(ride) ? <CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" /> : <CreditCard size={16} aria-hidden="true" />}
+            {paymentStatusLabel(ride, role)}
+          </p>
+          {role === 'rider' && riderCanPayBase(ride) && onPay && (
+            <>
+              <button type="button" onClick={() => onPay('base')} disabled={busy} className={`${primaryButton} w-full`}>
+                {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+                Pay {formatPence(ride.fareEstimatePence)} now
+              </button>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                This is the minimum fare shown when your driver accepted. If a diversion costs extra,
+                your driver can ask after arrival — you choose to pay it in full, or reject and pay half.
+              </p>
+            </>
+          )}
+          {role === 'driver' && !isBasePaid(ride) && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              The rider pays the minimum fare in the app. You can hand the ride back before pickup if it stays unpaid.
+            </p>
+          )}
+          {role === 'driver' && isBasePaid(ride) && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Fare is linked and held by KonnectS. It goes into your wallet when the trip is completed.
+            </p>
+          )}
+        </div>
+      )}
+
       {role === 'driver' && (
         <div className="space-y-2">
           {step && onAdvance && (
@@ -112,7 +152,7 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
             </ConfirmButton>
           )}
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Collect the fare from the rider at the end of the trip. The estimate is a guide: agree any change with the rider.
+            If a diversion costs extra, you can request it after arrival. The rider pays it in full, or rejects and pays half.
           </p>
         </div>
       )}
@@ -135,10 +175,106 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
               <X size={16} aria-hidden="true" />
             </ConfirmButton>
           )}
-          {ride.status !== 'searching' && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">Pay your driver directly at the end of the trip.</p>
+
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Payment actions for a finished ride. Completed rides leave the live card,
+ * so without this the rider had nowhere to pay after arrival.
+ */
+export function RidePaymentCard({ ride, role, busy, onPay, onRequestExtra, onRefund }: {
+  ride: RideRequest; role: RideRole; busy: boolean;
+  onPay?: (kind: RidePaymentKind) => void;
+  onRequestExtra?: (extraAmountPence: number, reason: string) => void;
+  onRefund?: () => void;
+}) {
+  const [extraPounds, setExtraPounds] = useState('');
+  const [reason, setReason] = useState('Diversion / road closure');
+  const cap = extraCapPence(ride);
+  const extra = ride.extraAmountPence ?? 0;
+  const needsAction = ride.status === 'completed' || (ride.status === 'cancelled' && isBasePaid(ride));
+  if (!needsAction) return null;
+  return (
+    <section className={`${panel} space-y-3 p-5`} aria-label="Ride payment">
+      <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+        {ride.status === 'completed' ? 'Trip completed — payment' : 'Cancelled ride — payment'}
+      </h2>
+      <p className="text-sm text-slate-600 dark:text-slate-300">
+        {paymentStatusLabel(ride, role)}
+        {ride.driverEarningsPence ? ` · Driver earnings ${formatPence(ride.driverEarningsPence)}` : ''}
+      </p>
+
+      {role === 'rider' && riderCanPayBase(ride) && onPay && (
+        <button type="button" onClick={() => onPay('base')} disabled={busy} className={`${primaryButton} w-full`}>
+          Pay {formatPence(ride.fareEstimatePence)} now
+        </button>
+      )}
+      {role === 'rider' && ride.status === 'cancelled' && isBasePaid(ride) && onRefund && (
+        <button type="button" onClick={onRefund} disabled={busy} className={`${primaryButton} w-full`}>
+          Get my {formatPence(ride.paidAmountPence ?? ride.fareEstimatePence)} refund
+        </button>
+      )}
+
+      {ride.extraStatus === 'requested' && extra > 0 && (
+        <div className="space-y-2 rounded-xl bg-amber-50 p-4 dark:bg-amber-950/40">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+            Driver requested {formatPence(extra)} extra{ride.extraReason ? ` — ${ride.extraReason}` : ''}
+          </p>
+          {role === 'rider' && onPay ? (
+            <>
+              <button type="button" onClick={() => onPay('extra_full')} disabled={busy} className={`${primaryButton} w-full`}>
+                Accept — pay {formatPence(extra)}
+              </button>
+              <button type="button" onClick={() => onPay('extra_half')} disabled={busy} className={`${secondaryButton} w-full`}>
+                Reject — pay half {formatPence(extraHalfPence(extra))}
+              </button>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Rejecting still pays half; your driver absorbs the other half.
+                The minimum fare you already paid is not refunded.
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Waiting for the rider: accept pays {formatPence(extra)}, reject pays half {formatPence(extraHalfPence(extra))}.
+            </p>
           )}
         </div>
+      )}
+      {(ride.extraStatus === 'paid_full' || ride.extraStatus === 'paid_half') && (
+        <p className="text-sm text-emerald-700 dark:text-emerald-300">
+          Extra paid: {formatPence(ride.extraPaidAmountPence ?? 0)}
+          {ride.extraStatus === 'paid_half' ? ' (50/50 — driver absorbed the rest)' : ''}
+        </p>
+      )}
+
+      {role === 'driver' && ride.status === 'completed' && isBasePaid(ride) && !ride.extraStatus && onRequestExtra && (
+        <form className="space-y-2" onSubmit={(e) => {
+          e.preventDefault();
+          const pence = Math.round(Number(extraPounds) * 100);
+          if (Number.isInteger(pence) && pence > 0 && pence <= cap) onRequestExtra(pence, reason.trim() || 'Diversion');
+        }}>
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+            Extra for diversion (£, max {formatPence(cap)})
+            <input value={extraPounds} onChange={(e) => setExtraPounds(e.target.value)} inputMode="decimal"
+              placeholder="5.00" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-800" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+            Reason
+            <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-800" />
+          </label>
+          <button type="submit" disabled={busy} className={`${secondaryButton} w-full`}>Request extra</button>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Rider can accept and pay in full, or reject and pay half. You absorb the other half if they reject.
+          </p>
+        </form>
+      )}
+      {role === 'driver' && ride.status === 'completed' && !isBasePaid(ride) && (
+        <p className="text-xs text-slate-500 dark:text-slate-400">Waiting for the rider to pay the fare in the app.</p>
       )}
     </section>
   );

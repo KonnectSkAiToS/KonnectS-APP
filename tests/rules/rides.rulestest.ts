@@ -210,3 +210,35 @@ it('never lets anyone delete a ride', async () => {
   await assertFails(deleteDoc(ride(as('cora'))));
   await assertFails(deleteDoc(ride(as('dave'))));
 });
+
+describe('ride payment fields and diversion extra', () => {
+  const paidDone = { ...accepted, status: 'completed', paymentStatus: 'paid', paidAmountPence: 710 };
+  it('clients can never forge payment status or amounts', async () => {
+    await seedRide('r1', accepted);
+    await assertFails(updateDoc(ride(as('cora')), { paymentStatus: 'paid', paidAmountPence: 710 }));
+    await assertFails(updateDoc(ride(as('dave')), { paymentStatus: 'paid', driverEarningsPence: 710 }));
+    await assertFails(addDoc(collection(as('cora'), 'ride_requests'), newRide('cora', { paymentStatus: 'paid' })));
+  });
+  it('driver requests extra once, capped at fare and £50, only after paid completion', async () => {
+    await seedRide('r1', paidDone);
+    await assertFails(updateDoc(ride(as('cora')), { extraAmountPence: 500, extraReason: 'Diversion', extraStatus: 'requested' }));
+    await assertFails(updateDoc(ride(as('will')), { extraAmountPence: 500, extraReason: 'Diversion', extraStatus: 'requested' }));
+    await assertFails(updateDoc(ride(as('dave')), { extraAmountPence: 711, extraReason: 'Diversion', extraStatus: 'requested' }));
+    await assertFails(updateDoc(ride(as('dave')), { extraAmountPence: 500, extraReason: '', extraStatus: 'requested' }));
+    await assertSucceeds(updateDoc(ride(as('dave')), { extraAmountPence: 500, extraReason: 'Road closure diversion', extraStatus: 'requested', updatedAt: serverTimestamp() }));
+    // Once only: no second request, and rider cannot mark it paid/declined for free.
+    await assertFails(updateDoc(ride(as('dave')), { extraAmountPence: 100, extraReason: 'More', extraStatus: 'requested' }));
+    await assertFails(updateDoc(ride(as('cora')), { extraStatus: 'paid_half', extraPaidAmountPence: 250 }));
+    await assertFails(updateDoc(ride(as('cora')), { extraStatus: 'declined' }));
+  });
+  it('no extra before completion or before the base fare is paid', async () => {
+    await seedRide('r1', { ...accepted, status: 'in_progress', paymentStatus: 'paid' });
+    await assertFails(updateDoc(ride(as('dave')), { extraAmountPence: 500, extraReason: 'Diversion', extraStatus: 'requested' }));
+    await seedRide('r2', { ...accepted, status: 'completed' });
+    await assertFails(updateDoc(ride(as('dave'), 'r2'), { extraAmountPence: 500, extraReason: 'Diversion', extraStatus: 'requested' }));
+  });
+  it('driver cannot hand back a ride once the rider has paid', async () => {
+    await seedRide('r1', { ...accepted, paymentStatus: 'paid', paidAmountPence: 710 });
+    await assertFails(updateDoc(ride(as('dave')), { status: 'searching', driverId: deleteField(), driverName: deleteField() }));
+  });
+});

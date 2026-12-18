@@ -203,3 +203,28 @@ test('refundReversal: takes back a held credit, leaves an available one for revi
   assert.equal(refundReversal({ credit: { amount: 850, reversed: true }, wallet }).action, 'already');
   assert.equal(refundReversal({ credit: null, wallet }).action, 'none');
 });
+
+const { rideCheckout } = require('./lib');
+const rideDoc = (o) => ({ riderId: 'cora', driverId: 'dave', status: 'accepted', fareEstimatePence: 710, ...o });
+test('ride base fare: minimum shown at accept, 0% commission, rider only', () => {
+  assert.deepStrictEqual(rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'cora', kind: 'base' }),
+    { amountPence: 710, commissionPence: 0, driverNetPence: 710, label: 'KonnectS ride fare' });
+  for (const status of ['driver_arriving', 'in_progress', 'completed']) {
+    assert.strictEqual(rideCheckout({ ride: rideDoc({ status }), rideId: 'r1', riderId: 'cora', kind: 'base' }).amountPence, 710);
+  }
+  assert.throws(() => rideCheckout({ ride: rideDoc({ status: 'searching', driverId: undefined }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /driver must accept/);
+  assert.throws(() => rideCheckout({ ride: rideDoc({ status: 'cancelled' }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /cannot be paid/);
+  assert.throws(() => rideCheckout({ ride: rideDoc({ paymentStatus: 'paid' }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /already paid/);
+  assert.throws(() => rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'dave', kind: 'base' }), /Only the rider/);
+  assert.throws(() => rideCheckout({ ride: null, rideId: 'r1', riderId: 'cora', kind: 'base' }), /no longer exists/);
+});
+test('ride extra: accept pays full £5, reject pays half £2.50, capped', () => {
+  const done = rideDoc({ status: 'completed', paymentStatus: 'paid', extraStatus: 'requested', extraAmountPence: 500 });
+  assert.strictEqual(rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }).amountPence, 500);
+  assert.strictEqual(rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }).amountPence, 250);
+  assert.strictEqual(rideCheckout({ ride: { ...done, extraAmountPence: 501 }, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }).amountPence, 251);
+  assert.throws(() => rideCheckout({ ride: { ...done, extraAmountPence: 711 }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /not valid/);
+  assert.throws(() => rideCheckout({ ride: { ...done, paymentStatus: 'unpaid' }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /fare first/);
+  assert.throws(() => rideCheckout({ ride: { ...done, extraStatus: 'paid_half' }, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }), /No extra/);
+  assert.throws(() => rideCheckout({ ride: { ...done, status: 'in_progress' }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /after arrival/);
+});

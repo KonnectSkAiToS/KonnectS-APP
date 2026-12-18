@@ -1202,12 +1202,29 @@ service cloud.firestore {
           (existing().status == 'driver_arriving' && incoming().status == 'in_progress') ||
           (existing().status == 'in_progress' && incoming().status == 'completed'))) ||
         // Assigned driver hands the ride back before pickup: it is open to other drivers again.
+        // Not once the rider has paid: payment is linked to this driver.
         (isOwner(existing().get('driverId', '')) &&
+         existing().get('paymentStatus', 'unpaid') != 'paid' &&
          existing().status in ['accepted', 'driver_arriving'] &&
          changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
          incoming().status == 'searching' &&
          !('driverId' in incoming()) &&
-         !('driverName' in incoming()))
+         !('driverName' in incoming())) ||
+        // Driver requests extra for a diversion after arrival (base fare
+        // already paid). Capped at the fare and at £50, once only. The
+        // rider accepts (pays full) or rejects (pays half) via Stripe
+        // Checkout; payment fields themselves are server-only.
+        (isOwner(existing().get('driverId', '')) &&
+         existing().status == 'completed' &&
+         existing().get('paymentStatus', 'unpaid') == 'paid' &&
+         !('extraStatus' in existing()) &&
+         changed().hasOnly(['extraAmountPence', 'extraReason', 'extraStatus', 'updatedAt']) &&
+         incoming().extraStatus == 'requested' &&
+         incoming().extraAmountPence is int && incoming().extraAmountPence > 0 &&
+         incoming().extraAmountPence <= existing().fareEstimatePence &&
+         incoming().extraAmountPence <= 5000 &&
+         incoming().extraReason is string && incoming().extraReason.size() > 0 &&
+         incoming().extraReason.size() <= 200)
       );
       allow delete: if false;
     }

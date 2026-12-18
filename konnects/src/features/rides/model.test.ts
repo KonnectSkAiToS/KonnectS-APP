@@ -165,3 +165,26 @@ describe('maps', () => {
     expect(pickupPoint({ pickupLat: 51.5 })).toBeNull();
   });
 });
+
+import { extraCapPence, extraHalfPence, paymentStatusLabel, riderCanPayBase } from './model';
+describe('ride payment', () => {
+  it('rider can pay the minimum fare from accept until after completion, never while searching/cancelled/paid', () => {
+    for (const status of ['accepted', 'driver_arriving', 'in_progress', 'completed'] as const) {
+      expect(riderCanPayBase(ride({ status, driverId: 'dave' }))).toBe(true);
+    }
+    expect(riderCanPayBase(ride({ status: 'searching' }))).toBe(false);
+    expect(riderCanPayBase(ride({ status: 'cancelled', driverId: 'dave' }))).toBe(false);
+    expect(riderCanPayBase(ride({ status: 'completed', driverId: 'dave', paymentStatus: 'paid' }))).toBe(false);
+  });
+  it('extra is capped at the fare and £50; reject pays half', () => {
+    expect(extraCapPence(ride())).toBe(710);
+    expect(extraCapPence(ride({ fareEstimatePence: 9000 }))).toBe(5000);
+    expect(extraHalfPence(500)).toBe(250);
+    expect(extraHalfPence(501)).toBe(251);
+  });
+  it('labels payment state for both sides', () => {
+    expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'rider')).toMatch(/Not paid yet — pay £7\.10/);
+    expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'driver')).toBe('Not paid yet');
+    expect(paymentStatusLabel(ride({ status: 'completed', paymentStatus: 'paid', paidAmountPence: 710 }), 'driver')).toBe('Paid £7.10');
+  });
+});

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Car, CheckCircle2, Users, XCircle } from 'lucide-react';
 import {
-  FARES, TRIP_STEPS, formatPence, timeAgo, tripStepIndex, type RideRequest,
+  FARES, TRIP_STEPS, formatPence, paymentStatusLabel, timeAgo, tripStepIndex, type RideRequest,
 } from './model';
 import { secondaryButton } from '../showcase/ui';
 
@@ -117,7 +117,7 @@ export function HistoryRow({ ride, now, counterpart }: { ride: RideRequest; now:
         <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">To {ride.destination}</p>
         <p className="truncate text-xs text-slate-500 dark:text-slate-400">
           {done ? 'Completed' : 'Cancelled'}{' · '}{timeAgo(ride.updatedAt ?? ride.createdAt, now)}
-          {counterpart ? ` · ${counterpart}` : ''}
+          {counterpart ? ` · ${counterpart}` : ''}{' · '}{paymentStatusLabel(ride, 'rider')}
         </p>
       </div>
       <p className={`shrink-0 text-sm font-semibold ${done ? 'text-slate-900 dark:text-white' : 'text-slate-400 line-through'}`}>

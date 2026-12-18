@@ -13,6 +13,8 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
 | `createCheckoutSession` | the app (buyer, shopping bag "Pay") | Stripe Checkout for a bag from one seller: item prices from Firestore, delivery set by the server (£4.99 standard, £3.50 group). The charge is on the KonnectS account, with a `transfer_group`; no seller account needed |
 | `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` / `async_payment_succeeded` writes `orders/{sessionId}` (with `grossAmount`, `deliveryFee`, `platformFee`, `sellerNetAmount`, `payoutStatus`), marks the items sold and credits the seller's wallet, once per session |
+| `createRideCheckoutSession` | the app (rider, ride "Pay") | Stripe Checkout for a ride: base = minimum fare shown at accept, held until completion then credited to the driver's wallet; diversion extra after arrival paid in full on accept or half on reject (50/50). Amounts from the ride doc, 0% commission at launch |
+| `settleRidePayment` / `refundRidePayment` | the app | Settle: completed + paid ride credits driver wallet once. Refund: paid ride cancelled before completion |
 | `syncSellerWallet` | the app (payout card opens) | Moves sales past their hold from pending to available |
 | `requestSellerWithdrawal` | the app (seller, "Withdraw to bank") | Checks the seller verification gate (`compliance.js`), then transfers the whole available balance to the seller's Stripe account |
 
@@ -141,3 +143,18 @@ Stripe payouts and charges enabled (`stripeAccountLinked`, mirrored by `stripeWe
 ID proof verified, right to work share code verified, and `status == 'approved'` (admins only, in the app's
 admin panel, Seller payouts tab). `getSellerVerificationFileUrl` gives admins a 5-minute link to the seller's ID
 in `seller_verifications/{uid}/`; the functions service account needs "Service Account Token Creator" to sign it.
+
+
+## Ride payments
+
+Rider pays the minimum fare shown in the app as soon as a driver accepts, so
+payment is linked before the trip (still payable during/after the trip if
+unpaid). The webhook marks the ride paid; the fare is held by KonnectS and
+credited to the driver's wallet (`ride_credit`, same hold as sales) when the
+trip completes. After arrival the driver may request extra for a diversion,
+capped at the fare and at £50, once only: rider accepts and pays in full, or
+rejects and pays half (driver absorbs the other half). Rejecting an extra
+never refunds the base fare; a paid ride cancelled before completion is
+refunded with `refundRidePayment`. Duplicate/extra payments for an already
+paid ride are refunded by the webhook. Launch commission on rides is 0%.
+No new Stripe webhook events are needed (same `checkout.session.*`).

@@ -12,13 +12,14 @@ import { BookRideForm } from './BookRideForm';
 import { DriverRegistration } from './DriverRegistration';
 import { EMPTY_DRAFT, loadDraft, saveDraft, type RideDraft } from './draft';
 import type { Place } from './geocode';
-import { isFinished, isLive, pickupPoint, type RideRequest, type RideStatus } from './model';
+import { isBasePaid, isFinished, isLive, pickupPoint, type RideRequest, type RideStatus } from './model';
 import { HistoryRow } from './RideParts';
 import { RideRequestList } from './RideRequestList';
 import {
-  acceptRide, advanceRide, cancelRide, releaseRide, requestRide, rideWriteError,
+  acceptRide, advanceRide, cancelRide, refundRidePayment, releaseRide, requestRide, requestRideExtra,
+  ridePaymentError, rideWriteError, settleRidePayment, startRidePayment, type RidePaymentKind,
 } from './rideService';
-import { TripCard } from './TripCard';
+import { RidePaymentCard, TripCard } from './TripCard';
 import { useDriverRides, useNow, useOpenRequests, useRiderRides } from './useRides';
 
 const HISTORY_SIZE = 6;
@@ -26,7 +27,7 @@ const HISTORY_SIZE = 6;
 const STEP_DONE: Partial<Record<RideStatus, string>> = {
   driver_arriving: 'The rider can see you are on your way.',
   in_progress: 'Trip started. Have a good drive.',
-  completed: 'Trip completed. Remember to collect the fare.',
+  completed: 'Trip completed. The fare goes into your wallet once paid.',
 };
 
 /**
@@ -142,6 +143,43 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
   const release = (ride: RideRequest) =>
     run(ride.id, () => releaseRide(ride.id), 'update', 'Ride handed back to other drivers.');
 
+  const pay = async (ride: RideRequest, kind: RidePaymentKind) => {
+    setBusyId(ride.id);
+    try {
+      window.location.href = await startRidePayment(ride.id, kind);
+    } catch (err) {
+      console.warn('[rides] payment failed to start', err);
+      toast.error(ridePaymentError(err));
+      setBusyId(null);
+    }
+  };
+  const requestExtra = (ride: RideRequest, pence: number, reason: string) =>
+    run(ride.id, () => requestRideExtra(ride.id, pence, reason), 'update', 'Extra requested. The rider can accept in full or reject and pay half.');
+  const refund = (ride: RideRequest) =>
+    run(ride.id, async () => { await refundRidePayment(ride.id); }, 'update', 'Refund started.');
+
+  // A completed, paid ride settles into the driver's wallet (server-side, once).
+  const settleKey = [...(rider.rides ?? []), ...(driver.rides ?? [])]
+    .filter((r) => r.status === 'completed' && isBasePaid(r) && !r.paymentSettled)
+    .map((r) => r.id).join(',');
+  useEffect(() => {
+    for (const id of settleKey.split(',').filter(Boolean)) {
+      settleRidePayment(id).catch((err) => console.warn('[rides] settle failed', err));
+    }
+  }, [settleKey]);
+
+  // Back from Stripe Checkout.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('ridePayment');
+    if (!result) return;
+    toast[result === 'done' ? 'success' : 'info'](
+      result === 'done' ? 'Payment received. Thank you.' : 'Payment cancelled — you can pay from your ride below.');
+    params.delete('ridePayment');
+    window.history.replaceState(null, '', window.location.pathname + (params.toString() ? `?${params}` : ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // A driver-side failure only blocks the screen when the person is driving.
   const loadFailed = Boolean(rider.error || (workerMode && driver.error));
   const riderLoading = Boolean(uid) && !rider.rides && !rider.error;
@@ -160,8 +198,17 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
           onChat={onChat}
           onCancel={() => void cancel(riderLive)}
           onEditAndRetry={() => void cancelAndEdit(riderLive)}
+          onPay={(kind) => void pay(riderLive, kind)}
         />
       )}
+      {(rider.rides ?? []).filter((r) => isFinished(r.status)).slice(0, 1).map((ride) => (
+        <RidePaymentCard key={`pay-rider-${ride.id}`} ride={ride} role="rider" busy={busyId === ride.id}
+          onPay={(kind) => void pay(ride, kind)} onRefund={() => void refund(ride)} />
+      ))}
+      {(driver.rides ?? []).filter((r) => r.status === 'completed').slice(0, 1).map((ride) => (
+        <RidePaymentCard key={`pay-driver-${ride.id}`} ride={ride} role="driver" busy={busyId === ride.id}
+          onRequestExtra={(pence, reason) => void requestExtra(ride, pence, reason)} />
+      ))}
       {driverLive && (
         <TripCard
           ride={driverLive}
@@ -260,7 +307,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
                 {[
                   'Add your pickup and destination to see the price for each car size.',
                   'A KonnectS driver nearby accepts. You can follow the trip here and message them.',
-                  'Pay the driver directly at the end of the trip.',
+                  'Pay the minimum fare in the app when your driver accepts. Extra for a diversion is agreed after arrival.',
                 ].map((text, i) => (
                   <li key={text} className="flex gap-3">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">

@@ -311,4 +311,42 @@ function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
   };
 }
 
-module.exports = { checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+// ---------------------------------------------------------------------------
+// Ride payments. The rider pays the minimum fare shown in the app as soon as
+// a driver accepts, so payment is linked before the trip. After arrival the
+// driver may request extra for a diversion (capped at the fare and at £50):
+// the rider accepts and pays it in full, or rejects and pays half (50/50,
+// driver absorbs the rest). Rejecting never refunds the base fare.
+// Launch commission on rides is 0% (first two months), so the driver keeps
+// the whole fare; KonnectS carries the Stripe fee.
+const RIDE_EXTRA_CAP_PENCE = 5000;
+function rideError(code, message) { const e = new Error(message); e.rideCode = code; return e; }
+function rideCheckout({ ride, rideId, riderId, kind }) {
+  if (!ride) throw rideError('not-found', 'That ride no longer exists.');
+  if (ride.riderId !== riderId) throw rideError('permission-denied', 'Only the rider can pay for this ride.');
+  if (!ride.driverId || ride.driverId === riderId) throw rideError('failed-precondition', 'A driver must accept first.');
+  const fare = ride.fareEstimatePence;
+  if (!Number.isInteger(fare) || fare < 30 || fare > 100000) throw rideError('failed-precondition', 'This fare cannot be paid by card.');
+  if (kind === 'base') {
+    if (ride.paymentStatus === 'paid') throw rideError('failed-precondition', 'This ride is already paid.');
+    if (!['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status)) {
+      throw rideError('failed-precondition', 'This ride cannot be paid now.');
+    }
+    return { amountPence: fare, commissionPence: 0, driverNetPence: fare, label: 'KonnectS ride fare' };
+  }
+  if (kind === 'extra_full' || kind === 'extra_half') {
+    if (ride.status !== 'completed') throw rideError('failed-precondition', 'Extra can only be paid after arrival.');
+    if (ride.paymentStatus !== 'paid') throw rideError('failed-precondition', 'Pay the ride fare first.');
+    if (ride.extraStatus !== 'requested') throw rideError('failed-precondition', 'No extra payment is waiting on this ride.');
+    const extra = ride.extraAmountPence;
+    if (!Number.isInteger(extra) || extra <= 0 || extra > Math.min(fare, RIDE_EXTRA_CAP_PENCE)) {
+      throw rideError('failed-precondition', 'That extra amount is not valid.');
+    }
+    const amountPence = kind === 'extra_full' ? extra : Math.ceil(extra / 2);
+    if (amountPence < 30) throw rideError('failed-precondition', 'That amount is below the card minimum.');
+    return { amountPence, commissionPence: 0, driverNetPence: amountPence, label: kind === 'extra_full' ? 'KonnectS ride extra (diversion)' : 'KonnectS ride extra — 50/50 share' };
+  }
+  throw rideError('invalid-argument', 'Unknown ride payment.');
+}
+
+module.exports = { rideCheckout, RIDE_EXTRA_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

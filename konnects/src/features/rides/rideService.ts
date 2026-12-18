@@ -6,7 +6,8 @@ import {
   Timestamp, addDoc, collection, deleteField, doc, limit, onSnapshot, orderBy, query,
   serverTimestamp, updateDoc, where, type FirestoreError,
 } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../lib/firebase';
 import { REQUEST_TTL_MS, type LatLng, type RideRequest, type RideStatus, type VehicleClass } from './model';
 
 const rides = () => collection(db, 'ride_requests');
@@ -83,6 +84,50 @@ export const advanceRide = (rideId: string, status: RideStatus) => update(rideId
 /** The driver hands the ride back so another driver can take it. */
 export const releaseRide = (rideId: string) =>
   update(rideId, { status: 'searching', driverId: deleteField(), driverName: deleteField() });
+
+export type RidePaymentKind = 'base' | 'extra_full' | 'extra_half';
+
+const createRideCheckoutSession = httpsCallable<
+  { rideId: string; kind: RidePaymentKind; returnUrl: string }, { url: string }
+>(functions, 'createRideCheckoutSession');
+
+/**
+ * Starts Stripe Checkout for the ride fare (base = minimum fare shown at
+ * accept) or an approved extra. The server re-reads the ride and sets the
+ * amount; the app never sends a price. Returns Stripe's page.
+ */
+export async function startRidePayment(rideId: string, kind: RidePaymentKind): Promise<string> {
+  const { data } = await createRideCheckoutSession({
+    rideId, kind, returnUrl: window.location.origin + window.location.pathname,
+  });
+  return data.url;
+}
+
+const settleRidePaymentFn = httpsCallable<{ rideId: string }, { settled: boolean }>(functions, 'settleRidePayment');
+/** After completion, moves the held base fare into the driver's wallet (once). */
+export const settleRidePayment = (rideId: string) => settleRidePaymentFn({ rideId }).then((r) => r.data);
+
+const refundRidePaymentFn = httpsCallable<{ rideId: string }, { refunded: boolean }>(functions, 'refundRidePayment');
+/** Refunds a paid ride that was cancelled before completion. */
+export const refundRidePayment = (rideId: string) => refundRidePaymentFn({ rideId }).then((r) => r.data);
+
+/** Driver, after arrival: ask for extra money for a diversion (rules cap it). */
+export const requestRideExtra = (rideId: string, extraAmountPence: number, extraReason: string) =>
+  update(rideId, { extraAmountPence, extraReason: extraReason.slice(0, 200), extraStatus: 'requested' });
+
+// Rejecting an extra is not free: "Reject — pay half" starts checkout for
+// half the extra (kind 'extra_half'); the driver absorbs the other half.
+// Accepting pays the full extra (kind 'extra_full'). Either way the base
+// minimum paid at accept stays paid and is not refunded.
+
+export function ridePaymentError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  const msg = (err as { message?: string })?.message || '';
+  if (code.endsWith('not-found') && !msg) return 'Card payments are not switched on yet. Please try again later.';
+  if (code.endsWith('unavailable')) return 'Connection problem. Check your internet and try again.';
+  if (!msg || msg === 'internal') return 'Something went wrong starting the payment. Please try again.';
+  return msg;
+}
 
 /** A message a person can act on, for a failed ride write. */
 export function rideWriteError(err: unknown, action: 'request' | 'accept' | 'update'): string {

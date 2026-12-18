@@ -9,6 +9,9 @@
 export type VehicleClass = 'standard' | 'xl';
 export type RideStatus = 'searching' | 'accepted' | 'driver_arriving' | 'in_progress' | 'completed' | 'cancelled';
 export type RideRole = 'rider' | 'driver';
+/** Set only by the payment server (Stripe webhook), never by the app. Absent = unpaid (old rides). */
+export type RidePaymentStatus = 'unpaid' | 'paid' | 'refunded' | 'refund_due';
+export type RideExtraStatus = 'requested' | 'paid_full' | 'paid_half';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -25,6 +28,14 @@ export interface RideRequest {
   vehicleClass: VehicleClass;
   fareEstimatePence: number;
   status: RideStatus;
+  paymentStatus?: RidePaymentStatus;
+  paidAmountPence?: number;
+  paymentSettled?: boolean;
+  driverEarningsPence?: number;
+  extraAmountPence?: number;
+  extraReason?: string;
+  extraStatus?: RideExtraStatus;
+  extraPaidAmountPence?: number;
   /** Firestore Timestamp, or null while the server time is still pending. */
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -106,6 +117,36 @@ export function isExpired(ride: Pick<RideRequest, 'status' | 'createdAt'>, now: 
 /** Still going: not finished. An expired request stays "live" until the rider cancels it. */
 export function isLive(ride: Pick<RideRequest, 'status'>): boolean {
   return !isFinished(ride.status);
+}
+
+/** Driver extra (diversion) requests are capped at the fare, and at £50. */
+export const EXTRA_CAP_PENCE = 5000;
+export function extraCapPence(ride: Pick<RideRequest, 'fareEstimatePence'>): number {
+  return Math.min(ride.fareEstimatePence, EXTRA_CAP_PENCE);
+}
+/** 50/50 compromise: rider pays half (rounded up), driver absorbs the rest. */
+export function extraHalfPence(extraAmountPence: number): number {
+  return Math.ceil(extraAmountPence / 2);
+}
+export function isBasePaid(ride: Pick<RideRequest, 'paymentStatus'>): boolean {
+  return ride.paymentStatus === 'paid';
+}
+/**
+ * Rider pays the minimum fare shown in the app as soon as a driver accepts,
+ * so payment is linked before the trip. Still payable on the trip and after
+ * it ends if unpaid — never a dead end. Not payable while searching (no
+ * driver yet) or after cancellation.
+ */
+export function riderCanPayBase(ride: Pick<RideRequest, 'status' | 'paymentStatus' | 'driverId'>): boolean {
+  return Boolean(ride.driverId) && !isBasePaid(ride)
+    && ['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status);
+}
+export function paymentStatusLabel(ride: Pick<RideRequest, 'status' | 'paymentStatus' | 'paidAmountPence' | 'fareEstimatePence'>, role: RideRole): string {
+  if (ride.paymentStatus === 'paid') return `Paid ${formatPence(ride.paidAmountPence ?? ride.fareEstimatePence)}`;
+  if (ride.paymentStatus === 'refunded') return 'Payment refunded';
+  if (ride.paymentStatus === 'refund_due') return 'Refund on its way';
+  if (ride.status === 'searching') return 'Pay when a driver accepts';
+  return role === 'rider' ? `Not paid yet — pay ${formatPence(ride.fareEstimatePence)}` : 'Not paid yet';
 }
 
 /** The rules let a rider cancel until the trip starts. */
@@ -217,7 +258,7 @@ export function rideUpdateNotice(
       case 'in_progress':
         return { title: 'Trip started', message: `You're on your way to ${to}.` };
       case 'completed':
-        return { title: 'Trip completed', message: `You've arrived at ${to}. The estimate was ${formatPence(ride.fareEstimatePence)}: pay your driver directly.` };
+        return { title: 'Trip completed', message: `You've arrived at ${to}. Fare ${formatPence(ride.fareEstimatePence)}: pay in the app if you haven't already.` };
       case 'searching':
         // Only reached when a driver hands the ride back.
         return { title: 'Finding you another driver', message: `Your driver couldn't make it. Your ride to ${to} is open to other drivers again.` };
