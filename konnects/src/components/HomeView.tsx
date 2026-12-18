@@ -188,7 +188,7 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
       {showCharity && <CharityView onBack={() => setShowCharity(false)} />}
       {showMap && <MapView onBack={() => setShowMap(false)} />}
 
-      <div className="flex-1 overflow-y-auto no-scrollbar pb-24 select-none text-left">
+      <div className="flex-1 overflow-y-auto no-scrollbar pb-48 lg:pb-24 select-none text-left">
         {/* Page title */}
         <div className="pt-2 pb-5">
           <h1 className="text-2xl font-semibold text-slate-900 leading-tight">
