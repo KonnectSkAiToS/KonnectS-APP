@@ -173,8 +173,8 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
     const params = new URLSearchParams(window.location.search);
     const result = params.get('ridePayment');
     if (!result) return;
-    toast[result === 'done' ? 'success' : 'info'](
-      result === 'done' ? 'Payment received. Thank you.' : 'Payment cancelled — you can pay from your ride below.');
+    if (result === 'done') toast.success('Payment received. Thank you.');
+    else toast.info('Payment cancelled — you can pay from your ride below.');
     params.delete('ridePayment');
     window.history.replaceState(null, '', window.location.pathname + (params.toString() ? `?${params}` : ''));
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REQUEST_TTL_MS, directionsUrl, driverCanRelease, estimatePence, formatMiles, formatPence, haversineMiles,
   isExpired, nextDriverStep, openRequestsFor, pickupPoint, riderCanCancel, rideUpdateNotice, statusHeadline,
+  extraCapPence, extraHalfPence, paymentStatusLabel, riderCanPayBase,
   timeAgo, toMillis, tripMiles, tripProblem, tripStepIndex, type RideRequest,
 } from './model';
 
@@ -165,8 +166,6 @@ describe('maps', () => {
     expect(pickupPoint({ pickupLat: 51.5 })).toBeNull();
   });
 });
-
-import { extraCapPence, extraHalfPence, paymentStatusLabel, riderCanPayBase } from './model';
 describe('ride payment', () => {
   it('rider can pay the minimum fare from accept until after completion, never while searching/cancelled/paid', () => {
     for (const status of ['accepted', 'driver_arriving', 'in_progress', 'completed'] as const) {
