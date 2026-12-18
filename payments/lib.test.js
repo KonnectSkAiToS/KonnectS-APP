@@ -120,3 +120,46 @@ test('a bag is refused when it cannot be one Stripe payment', () => {
   assert.throws(() => bagCheckout({ items: [item({ price: 0 })], buyerId: 'b' }), /free or under 30p/);
   assert.throws(() => bagCheckout({ items: [], buyerId: 'b' }), /empty/);
 });
+
+const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage } = require('./lib');
+
+test('sale split: seller keeps items and delivery minus 5% on the items', () => {
+  assert.deepStrictEqual(saleSplit({ amountTotal: 12499, itemsPence: 12000, deliveryPence: 499, commissionPence: 600 }),
+    { grossAmount: 12499, itemsAmount: 12000, deliveryFee: 499, platformFee: 600, sellerNetAmount: 11899 });
+  // Old sessions without the breakdown fall back to commission on total minus delivery.
+  assert.strictEqual(saleSplit({ amountTotal: 1000 }).platformFee, 50);
+  assert.throws(() => saleSplit({ amountTotal: 0 }));
+});
+test('sale hold', () => {
+  assert.strictEqual(saleAvailableAtMs(0, 7), 7 * 86400000);
+  assert.strictEqual(saleAvailableAtMs(1000, 0), 1000);
+  assert.strictEqual(saleAvailableAtMs(0, 'x'), 7 * 86400000);
+});
+test('withdrawals need payouts on, not just an account', () => {
+  assert.strictEqual(sellerCanWithdraw(null), false);
+  assert.strictEqual(sellerCanWithdraw({ stripeAccountId: 'acct_1', transfersEnabled: true, payoutsEnabled: false }), false);
+  assert.strictEqual(sellerCanWithdraw({ stripeAccountId: 'acct_1', transfersEnabled: true, payoutsEnabled: true }), true);
+});
+test('wallet from the other Stripe mode reads as empty', () => {
+  const w = { livemode: false, pendingBalance: 500, availableBalance: 300, withdrawalInProgress: 'w1' };
+  assert.strictEqual(walletBalances(w, false).availableBalance, 300);
+  assert.strictEqual(walletBalances(w, false).withdrawalInProgress, 'w1');
+  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, withdrawalInProgress: null });
+  assert.strictEqual(walletBalances(undefined, false).pendingBalance, 0);
+  assert.strictEqual(walletBalances({ livemode: false, pendingBalance: -5 }, false).pendingBalance, 0);
+});
+test('only matured credits from the same mode are released', () => {
+  const credits = [
+    { id: 'a', amount: 100, availableAtMs: 10, livemode: false },
+    { id: 'b', amount: 200, availableAtMs: 99, livemode: false },
+    { id: 'c', amount: 300, availableAtMs: 10, livemode: true },
+  ];
+  assert.deepStrictEqual(releasableCredits(credits, 50, false), { ids: ['a'], amount: 100 });
+  assert.deepStrictEqual(releasableCredits(credits, 100, false), { ids: ['a', 'b'], amount: 300 });
+});
+test('only definite Stripe refusals roll a withdrawal back', () => {
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeInvalidRequestError' }), true);
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeConnectionError' }), false);
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeAPIError' }), false);
+  assert.match(withdrawalErrorMessage({ code: 'balance_insufficient' }), /clearing/);
+});

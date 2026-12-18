@@ -4,9 +4,14 @@ const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
 const { defineSecret, defineString, defineBoolean } = require('firebase-functions/params');
 const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
-const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+
+// Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
+// If that file is missing, withdrawals are refused (fail closed), never let through.
+let compliance = null;
+try { compliance = require('./compliance'); } catch (err) { if (err?.code !== 'MODULE_NOT_FOUND') throw err; }
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -15,6 +20,8 @@ const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
+// Days a sale stays pending before the seller can withdraw it (see lib.js SALE_HOLD_DAYS). 0 = straight away.
+const SALE_HOLD_DAYS = defineString('SALE_HOLD_DAYS', { default: '7' });
 const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,https://konnects1.web.app,https://konnects1.firebaseapp.com' });
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
@@ -164,9 +171,11 @@ exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async 
 });
 
 
-// Buyer pays for a marketplace bag (or one item). Destination charge: Stripe takes the card payment,
-// sends the seller their share to their connected account and keeps KonnectS 5% commission on the
-// items. Prices and delivery come from Firestore and the server, never from the app.
+// Buyer pays for a marketplace bag (or one item). Separate charges and transfers: the card payment is
+// made to KonnectS's own Stripe account, whether or not the seller has linked a bank yet. The webhook
+// then credits the seller's in-app wallet with their share (items + delivery, minus KonnectS's 5%
+// commission on the items), and the seller withdraws it with requestSellerWithdrawal.
+// Prices and delivery come from Firestore and the server, never from the app.
 exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
@@ -184,11 +193,6 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping }); }
   catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
 
-  const sellerSnap = await payoutDoc(bag.sellerId).get();
-  const sellerPayout = sellerSnap.exists && sameMode(sellerSnap.data()) ? sellerSnap.data() : null;
-  if (!sellerCanBePaid(sellerPayout)) {
-    throw new HttpsError('failed-precondition', 'This seller has not set up payouts yet, so they cannot take card payments.');
-  }
   const origins = allowedOrigins();
   const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
   const meta = {
@@ -196,19 +200,201 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
     itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
     commissionPence: String(bag.commissionPence), delivery: bag.method,
   };
+  // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
+  const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
     line_items: bag.lines,
-    payment_intent_data: {
-      application_fee_amount: bag.commissionPence,
-      transfer_data: { destination: sellerSnap.data().stripeAccountId },
-      metadata: meta,
-    },
+    payment_intent_data: { transfer_group: transferGroup, metadata: meta },
     metadata: meta,
     success_url: `${back}?checkout=done`,
     cancel_url: `${back}?checkout=cancelled`,
   }, { idempotencyKey: `konnects-bag-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
   return { url: session.url };
+});
+
+// Records a paid bag once: the order, the items as sold, and the seller's share as a held credit in
+// their wallet. A transaction keyed on the Checkout Session id, so a webhook Stripe sends twice (or
+// both completed and async_payment_succeeded) is only counted once.
+async function recordSale(s) {
+  const m = s.metadata || {};
+  // Bags carry itemIds; sessions made before bags carry a single itemId.
+  const itemIds = (m.itemIds || m.itemId || '').split(',').filter(Boolean);
+  if (s.payment_status !== 'paid' || !itemIds.length || !m.buyerId || !m.sellerId) return;
+  const livemode = s.livemode === true;
+  const split = saleSplit({
+    amountTotal: s.amount_total, itemsPence: Number(m.itemsPence), deliveryPence: Number(m.deliveryPence), commissionPence: Number(m.commissionPence),
+  });
+  const orderRef = db.doc(`orders/${s.id}`);
+  const walletRef = walletDoc(m.sellerId);
+  const creditRef = walletRef.collection('transactions').doc(`sale_${s.id}`);
+  const nowMs = Date.now();
+  await db.runTransaction(async tx => {
+    const [credit, wallet, payout] = await Promise.all([tx.get(creditRef), tx.get(walletRef), tx.get(payoutDoc(m.sellerId))]);
+    if (credit.exists) return; // already recorded
+    const p = payout.exists && (payout.data().livemode === true) === livemode ? payout.data() : null;
+    const hasBank = sellerCanWithdraw(p);
+    const w = walletBalances(wallet.data(), livemode);
+    tx.set(orderRef, {
+      itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
+      // Older field names, kept for anything that already reads them.
+      amountPence: split.grossAmount, itemsPence: split.itemsAmount, deliveryPence: split.deliveryFee, commissionPence: split.platformFee,
+      grossAmount: split.grossAmount, deliveryFee: split.deliveryFee, platformFee: split.platformFee, sellerNetAmount: split.sellerNetAmount,
+      currency: 'gbp', delivery: m.delivery || null,
+      chargeModel: 'separate_charges_and_transfers',
+      paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+      payoutStatus: hasBank ? 'held' : 'held_pending_onboarding',
+      status: 'paid', livemode,
+      createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    for (const id of itemIds) {
+      tx.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    tx.create(creditRef, {
+      type: 'sale_credit', orderId: s.id, amount: split.sellerNetAmount, currency: 'gbp',
+      status: hasBank ? 'held' : 'held_no_bank', released: false,
+      availableAt: Timestamp.fromMillis(saleAvailableAtMs(nowMs, Number(SALE_HOLD_DAYS.value()))),
+      livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletRef, walletFields({
+      ...w,
+      pendingBalance: w.pendingBalance + split.sellerNetAmount,
+      totalEarned: w.totalEarned + split.sellerNetAmount,
+    }, livemode), { merge: true });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Seller wallet: wallets/{uid} and wallets/{uid}/transactions/{id}. Written only here (Admin SDK);
+// Firestore rules let the seller read their own and let nobody write.
+// ---------------------------------------------------------------------------
+const walletDoc = uid => db.doc(`wallets/${uid}`);
+
+// Moves held sale credits whose hold has ended from pending to available. Runs inside a transaction.
+async function releaseMatured(tx, uid, wallet, livemode) {
+  const walletRef = walletDoc(uid);
+  const q = await tx.get(walletRef.collection('transactions').where('released', '==', false).limit(300));
+  const credits = q.docs.filter(d => d.data().type === 'sale_credit').map(d => ({
+    id: d.id, amount: d.data().amount, livemode: d.data().livemode === true, availableAtMs: d.data().availableAt?.toMillis?.() ?? NaN,
+  }));
+  const ready = releasableCredits(credits, Date.now(), livemode);
+  for (const id of ready.ids) {
+    tx.update(walletRef.collection('transactions').doc(id), { released: true, releasedAt: FieldValue.serverTimestamp() });
+  }
+  return {
+    ...wallet,
+    pendingBalance: Math.max(0, wallet.pendingBalance - ready.amount),
+    availableBalance: wallet.availableBalance + ready.amount,
+  };
+}
+
+function walletFields(w, livemode) {
+  return {
+    pendingBalance: w.pendingBalance, availableBalance: w.availableBalance, totalEarned: w.totalEarned, totalWithdrawn: w.totalWithdrawn,
+    withdrawalInProgress: w.withdrawalInProgress || FieldValue.delete(),
+    currency: 'gbp', livemode, updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+// The app calls this when the payout card opens, so sales past their hold show as available.
+exports.syncSellerWallet = callable('syncSellerWallet', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = req.auth.uid;
+  const livemode = stripe().__mode === 'live';
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(walletDoc(uid));
+    if (!snap.exists) return { pendingBalance: 0, availableBalance: 0 };
+    const w = await releaseMatured(tx, uid, walletBalances(snap.data(), livemode), livemode);
+    tx.set(walletDoc(uid), walletFields(w, livemode), { merge: true });
+    return { pendingBalance: w.pendingBalance, availableBalance: w.availableBalance };
+  });
+});
+
+// Sends the seller's whole available balance to their bank (a Stripe transfer to their connected
+// account, which Stripe then pays out). Safe to tap twice: a withdrawal in progress locks the
+// wallet, and a retry finishes that same withdrawal instead of starting a second one.
+exports.requestSellerWithdrawal = callable('requestSellerWithdrawal', async req => {
+  await requireWorker(req);
+  const uid = req.auth.uid;
+  // Hard gate before any money moves: throws failed-precondition listing every missing check.
+  if (typeof compliance?.assertWithdrawalAllowed !== 'function') {
+    throw new HttpsError('failed-precondition', 'Withdrawals open once your seller verification is approved. Your balance stays safe until then.');
+  }
+  await compliance.assertWithdrawalAllowed(db, uid);
+  const s = stripe();
+  const livemode = s.__mode === 'live';
+  const payoutSnap = await payoutDoc(uid).get();
+  const payout = payoutSnap.exists && sameMode(payoutSnap.data()) ? payoutSnap.data() : null;
+  if (!sellerCanWithdraw(payout)) {
+    throw new HttpsError('failed-precondition', 'Link your bank account with Stripe first. Your balance stays safe until you do.');
+  }
+
+  // Step 1 (transaction): lock the wallet, take the available balance and log a payout_transfer.
+  const walletRef = walletDoc(uid);
+  const job = await db.runTransaction(async tx => {
+    const snap = await tx.get(walletRef);
+    let w = walletBalances(snap.data(), livemode);
+    if (w.withdrawalInProgress) {
+      const open = await tx.get(walletRef.collection('transactions').doc(w.withdrawalInProgress));
+      if (open.exists && open.data().status === 'processing') return { id: open.id, ...open.data(), resumed: true };
+    }
+    w = await releaseMatured(tx, uid, { ...w, withdrawalInProgress: null }, livemode);
+    if (w.availableBalance <= 0) {
+      tx.set(walletRef, walletFields(w, livemode), { merge: true });
+      return null;
+    }
+    const ref = walletRef.collection('transactions').doc();
+    const data = {
+      type: 'payout_transfer', amount: w.availableBalance, currency: 'gbp', status: 'processing',
+      destination: payout.stripeAccountId, transferGroup: `withdraw_${uid}_${ref.id}`, idempotencyKey: `konnects-withdraw-${ref.id}`,
+      livemode, createdAt: FieldValue.serverTimestamp(),
+    };
+    tx.create(ref, data);
+    tx.set(walletRef, walletFields({ ...w, availableBalance: 0, withdrawalInProgress: ref.id }, livemode), { merge: true });
+    return { id: ref.id, ...data };
+  });
+  if (!job) throw new HttpsError('failed-precondition', 'You have nothing to withdraw yet. Sales can be withdrawn a few days after the buyer pays.');
+
+  const txRef = walletRef.collection('transactions').doc(job.id);
+  // Step 2: the Stripe transfer. A resumed withdrawal first checks whether Stripe already made it.
+  let transfer;
+  try {
+    if (job.resumed) {
+      const found = await s.transfers.list({ transfer_group: job.transferGroup, limit: 1 });
+      transfer = found.data[0];
+    }
+    if (!transfer) {
+      transfer = await s.transfers.create({
+        amount: job.amount, currency: 'gbp', destination: job.destination, transfer_group: job.transferGroup,
+        metadata: { firebaseUid: uid, walletTransactionId: job.id },
+      }, { idempotencyKey: job.idempotencyKey });
+    }
+  } catch (err) {
+    logger.error('Withdrawal transfer failed', { uid, id: job.id, type: err?.type, code: err?.code, reason: err?.message });
+    if (!transferDefinitelyFailed(err)) {
+      // Unknown outcome: keep the lock. The next tap checks Stripe and finishes this same withdrawal.
+      throw new HttpsError('unavailable', 'Stripe did not answer in time. Your withdrawal is being checked: please try again in a minute.');
+    }
+    // Step 3a (transaction): Stripe refused, so give the money back to the balance and record why.
+    await db.runTransaction(async tx => {
+      const [snap, open] = await Promise.all([tx.get(walletRef), tx.get(txRef)]);
+      if (!open.exists || open.data().status !== 'processing') return;
+      const w = walletBalances(snap.data(), livemode);
+      tx.update(txRef, { status: 'failed', error: String(err?.message || 'Transfer failed').slice(0, 300), failedAt: FieldValue.serverTimestamp() });
+      tx.set(walletRef, walletFields({ ...w, availableBalance: w.availableBalance + open.data().amount, withdrawalInProgress: null }, livemode), { merge: true });
+    });
+    throw new HttpsError('failed-precondition', withdrawalErrorMessage(err));
+  }
+
+  // Step 3b (transaction): record the transfer and unlock.
+  await db.runTransaction(async tx => {
+    const [snap, open] = await Promise.all([tx.get(walletRef), tx.get(txRef)]);
+    if (!open.exists || open.data().status !== 'processing') return;
+    const w = walletBalances(snap.data(), livemode);
+    tx.update(txRef, { status: 'paid', transferId: transfer.id, paidAt: FieldValue.serverTimestamp() });
+    tx.set(walletRef, walletFields({ ...w, totalWithdrawn: w.totalWithdrawn + open.data().amount, withdrawalInProgress: null }, livemode), { merge: true });
+  });
+  return { amount: job.amount, transferId: transfer.id };
 });
 
 // Stripe calls this when a connected account changes. Register it in the Stripe dashboard as a
@@ -232,28 +418,8 @@ exports.stripeWebhook = onRequest(
       return;
     }
     try {
-      if (event.type === 'checkout.session.completed') {
-        const s = event.data.object;
-        const m = s.metadata || {};
-        // Bags carry itemIds; sessions made before bags carry a single itemId.
-        const itemIds = (m.itemIds || m.itemId || '').split(',').filter(Boolean);
-        if (s.payment_status === 'paid' && itemIds.length && m.buyerId && m.sellerId) {
-          const batch = db.batch();
-          batch.set(db.doc(`orders/${s.id}`), {
-            itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
-            amountPence: s.amount_total,
-            itemsPence: Number(m.itemsPence) || s.amount_total,
-            deliveryPence: Number(m.deliveryPence) || 0,
-            delivery: m.delivery || null,
-            commissionPence: Number(m.commissionPence) || commissionPence(s.amount_total),
-            status: 'paid', livemode: s.livemode === true,
-            createdAt: FieldValue.serverTimestamp(),
-          }, { merge: true });
-          for (const id of itemIds) {
-            batch.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-          }
-          await batch.commit();
-        }
+      if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+        await recordSale(event.data.object);
       }
       if (event.type === 'account.updated') {
         const account = event.data.object;
