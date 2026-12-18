@@ -73,10 +73,10 @@ service cloud.firestore {
     // registration plate must never be in it: the plate lives only in the
     // private users/{uid}.vehicleRegistration field.
     function isValidVehicle(v) {
+      // Required fields are accessed directly below: a missing one errors
+      // the expression and denies, so no separate hasAll list is evaluated
+      // (keeps profile updates under the 1000-expression limit).
       return v is map &&
-             v.keys().hasAll(['size', 'type', 'wheels', 'makeModel', 'photoUrl',
-                              'licenceCategory', 'services', 'seats',
-                              'maxDistanceMiles', 'maxHours', 'pricePerMilePence']) &&
              v.keys().hasOnly(['size', 'type', 'wheels', 'makeModel', 'photoUrl',
                                'licenceCategory', 'services', 'seats', 'loadCapacityKg',
                                'loadVolumeM3', 'houseSize', 'maxDistanceMiles', 'maxHours',
@@ -216,20 +216,23 @@ service cloud.firestore {
 
       // Trust / money-like fields are admin- or server-controlled. Users can
       // only nudge points by a small, non-negative amount and cannot touch the rest.
+      // Field comparisons, not changed() diffs: each diff() re-evaluates
+      // over the whole profile and pushed vehicle updates past the
+      // 1000-expression limit. Same semantics for these scalar fields.
       function pointsChangeIsSafe() {
-        return !changed().hasAny(['rewardsPoints']) ||
+        return incoming().get('rewardsPoints', 0) == existing().get('rewardsPoints', 0) ||
                (incoming().rewardsPoints >= 0 &&
                 incoming().rewardsPoints - existing().get('rewardsPoints', 0) <= 100);
       }
 
       function loginCountIsSafe() {
-        return !changed().hasAny(['loginCount']) ||
+        return incoming().get('loginCount', 0) == existing().get('loginCount', 0) ||
                incoming().loginCount == existing().get('loginCount', 0) + 1;
       }
 
       // 'verified' is only ever granted by an admin and cannot be removed/forged by the user.
       function verificationIsSafe() {
-        return !changed().hasAny(['verificationStatus']) ||
+        return incoming().get('verificationStatus', '') == existing().get('verificationStatus', '') ||
                (existing().get('verificationStatus', '') != 'verified' &&
                 incoming().verificationStatus in ['unverified', 'pending', 'in_progress', 'rejected']);
       }
@@ -237,13 +240,52 @@ service cloud.firestore {
       // The email on the profile may only be set to the address the user is actually signed in with
       // (Firebase only changes that after the new address has been verified by a link).
       function emailIsSafe() {
-        return !changed().hasAny(['email']) || incoming().email == request.auth.token.email;
+        return incoming().get('email', '') == existing().get('email', '') ||
+               incoming().email == request.auth.token.email;
       }
 
       // A full profile (email, phone, DOB, documents) is private to its owner and admins.
       // Other users see only the safe subset in /public_profiles/{uid}.
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin();
+
+      // Update validation is deliberately slimmer than isValidUser (create):
+      // the stored profile was validated when written, changed keys are
+      // allowlisted below, and trust fields have their own safety checks.
+      // Re-validating every optional field plus the vehicle on each update
+      // exceeded Firestore's 1000-expression limit and denied legit vehicle
+      // saves. Vehicle/registration/nested maps are validated when changed.
+      function isValidUserUpdate() {
+        return incoming().uid == userId &&
+               incoming().email is string && incoming().email.size() <= 256 &&
+               incoming().username is string && incoming().username.size() <= 64 &&
+               (incoming().get('isWorker', false) == existing().get('isWorker', false) ||
+                incoming().isWorker is bool) &&
+               (incoming().get('isWorkerMode', false) == existing().get('isWorkerMode', false) ||
+                incoming().isWorkerMode is bool) &&
+               (!('vehicle' in incoming()) || incoming().get('vehicle', null) == existing().get('vehicle', null) ||
+                isValidVehicle(incoming().vehicle)) &&
+               (!('vehicleRegistration' in incoming()) || incoming().get('vehicleRegistration', '') == existing().get('vehicleRegistration', '') ||
+                incoming().vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}')) &&
+               (!('contactPreferences' in incoming()) || incoming().get('contactPreferences', null) == existing().get('contactPreferences', null) ||
+                (incoming().contactPreferences is map &&
+                 incoming().contactPreferences.keys().hasOnly(['preferredMethod', 'serviceUpdates', 'communityUpdates', 'productNews']) &&
+                 incoming().contactPreferences.preferredMethod in ['email', 'sms', 'both'] &&
+                 incoming().contactPreferences.serviceUpdates is bool &&
+                 incoming().contactPreferences.communityUpdates is bool &&
+                 incoming().contactPreferences.productNews is bool)) &&
+               (!('neighborhood' in incoming()) || incoming().get('neighborhood', null) == existing().get('neighborhood', null) ||
+                (incoming().neighborhood is map &&
+                 incoming().neighborhood.keys().hasOnly(['name', 'radiusKm']) &&
+                 incoming().neighborhood.name is string &&
+                 incoming().neighborhood.name.size() > 0 &&
+                 incoming().neighborhood.name.size() <= 100 &&
+                 incoming().neighborhood.radiusKm is number &&
+                 incoming().neighborhood.radiusKm >= 1 &&
+                 incoming().neighborhood.radiusKm <= 50)) &&
+               (incoming().get('hasCompletedOnboarding', false) == false ||
+                incoming().keys().hasAll(['onboardingRole', 'neighborhood']));
+      }
 
       allow create: if isRealUser() && isOwner(userId) &&
                     isValidUser(incoming()) &&
@@ -270,15 +312,16 @@ service cloud.firestore {
           'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
           'vehicle', 'vehicleRegistration'
         ]) &&
-        (!changed().hasAny(['mobileNumber']) || incoming().mobileNumber == verifiedPhone()) &&
+        (incoming().get('mobileNumber', '') == existing().get('mobileNumber', '') ||
+         incoming().mobileNumber == verifiedPhone()) &&
         pointsChangeIsSafe() &&
         loginCountIsSafe() &&
         verificationIsSafe() &&
         emailIsSafe() &&
-        isValidUser(incoming()) &&
+        isValidUserUpdate() &&
         incoming().createdAt == existing().createdAt &&
-        incoming().uid == existing().uid &&
-        (!changed().hasAny(['updatedAt']) || incoming().updatedAt == request.time)
+        (incoming().get('updatedAt', null) == existing().get('updatedAt', null) ||
+         incoming().updatedAt == request.time)
       ) || isAdmin();
 
       allow delete: if false;
@@ -1182,7 +1225,11 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get, list: if isSupport();        // NOTE: exposes full profiles (email, phone, documents) to staff
-      allow update: if isSupport() && audited(incoming().get('lastSupportAuditId', null)) && (
+      // Audit-id presence first: owner profile updates (no audit id) exit
+      // here instead of evaluating support/audit checks, which counted
+      // toward the same 1000-expression budget as the owner rule above.
+      allow update: if incoming().get('lastSupportAuditId', null) is string &&
+        isSupport() && audited(incoming().lastSupportAuditId) && (
         (changed().hasOnly(['verificationStatus', 'verificationNote', 'verifiedBy', 'verifiedAt', 'driverVerified', 'lastSupportAuditId', 'updatedAt']) &&
           incoming().verificationStatus in ['verified', 'rejected', 'pending'] &&
           // driverVerified (unlocks offering rides) is only ever set by staff, together with a verification decision
