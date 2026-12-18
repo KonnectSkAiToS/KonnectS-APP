@@ -1070,6 +1070,76 @@ service cloud.firestore {
       allow delete: if isRealUser() && isOwner(userId) && existing().status in ['uploaded', 'needs_reupload'];
     }
 
+    // Seller withdrawal compliance (konnects/src/features/sellerCompliance/). Buyers never need it.
+    // A seller may sell at once; withdrawing their balance needs ID, a right to work share code,
+    // a linked Stripe account and admin approval. payments/compliance.js checks all four on the server.
+    // The seller fills in ID + share code and submits (unverified/rejected -> pending_review).
+    // Only admins approve or reject; stripeAccountLinked is written only by the payment server.
+    match /users/{userId}/compliance/{docId} {
+      // fresh: written in this request (a new upload), so uploadedAt must be now.
+      function sellerIdProofOk(p, fresh) {
+        return p is map && p.keys().hasOnly(['documentType', 'storagePath', 'uploadedAt']) &&
+          p.documentType in ['passport', 'driving_licence', 'brp', 'other'] &&
+          p.storagePath is string &&
+          p.storagePath.matches('seller_verifications/' + userId + '/[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)') &&
+          p.uploadedAt is timestamp && (!fresh || p.uploadedAt == request.time);
+      }
+      function sellerRightToWorkOk(r) {
+        return r is map && r.keys().hasOnly(['shareCode', 'dateOfBirth', 'verified']) &&
+          r.shareCode is string && r.shareCode.matches('[A-Z0-9]{9}') &&
+          r.dateOfBirth is string && r.dateOfBirth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
+          r.verified == false;
+      }
+      // Server/admin-owned fields the seller can never set or change.
+      function sellerKeptServerFields() {
+        return resource == null
+          ? !incoming().keys().hasAny(['stripeAccountLinked', 'reviewedBy', 'reviewedAt', 'rejectionReason'])
+          : !changed().hasAny(['stripeAccountLinked', 'reviewedBy', 'reviewedAt', 'rejectionReason']);
+      }
+      function sellerFieldOk(name, ok) {
+        return !(name in incoming()) || (resource != null && !changed().hasAny([name])) || ok;
+      }
+      function sellerWriteOk() {
+        let d = incoming();
+        return docId == 'verification' &&
+          (resource == null || resource.data.get('status', 'unverified') in ['unverified', 'rejected']) &&
+          d.keys().hasOnly(['status', 'idProof', 'rightToWork', 'stripeAccountLinked', 'reviewedBy', 'reviewedAt',
+                            'rejectionReason', 'submittedAt', 'updatedAt']) &&
+          sellerKeptServerFields() &&
+          d.status in ['unverified', 'pending_review'] &&
+          sellerFieldOk('idProof', 'idProof' in d && sellerIdProofOk(d.idProof, true)) &&
+          sellerFieldOk('rightToWork', 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork)) &&
+          (d.status != 'pending_review' ||
+            ('idProof' in d && sellerIdProofOk(d.idProof, false) && 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork) &&
+             d.submittedAt == request.time)) &&
+          (!('submittedAt' in d) || (resource != null && !changed().hasAny(['submittedAt'])) || d.submittedAt == request.time) &&
+          d.updatedAt == request.time;
+      }
+      // Admin decision: approve (marks the ID and the share code verified) or reject with a reason.
+      function adminDecisionOk() {
+        let d = incoming();
+        return docId == 'verification' && resource != null &&
+          changed().hasOnly(['status', 'idProof', 'rightToWork', 'reviewedBy', 'reviewedAt', 'rejectionReason', 'updatedAt']) &&
+          d.reviewedBy == request.auth.uid && d.reviewedAt == request.time && d.updatedAt == request.time &&
+          ((d.status == 'approved' && d.rejectionReason == null &&
+            d.idProof.storagePath == resource.data.idProof.storagePath && d.idProof.get('verified', false) == true &&
+            d.rightToWork.shareCode == resource.data.rightToWork.shareCode && d.rightToWork.verified == true) ||
+           (d.status == 'rejected' && d.rejectionReason is string &&
+            d.rejectionReason.size() > 0 && d.rejectionReason.size() <= 500 &&
+            !changed().hasAny(['idProof']) && d.rightToWork.shareCode == resource.data.rightToWork.shareCode &&
+            d.rightToWork.verified == false));
+      }
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isRealUser() && isOwner(userId) && sellerWriteOk();
+      allow update: if (isRealUser() && isOwner(userId) && sellerWriteOk()) || (isAdmin() && adminDecisionOk());
+      allow delete: if false;
+    }
+    // Admin review queue: every seller waiting for review.
+    match /{path=**}/compliance/{docId} {
+      allow list: if isAdmin();
+    }
+
     // The old reels/posts/photos feed is retired (docs/SHOWCASE_SPEC.md):
     // its media never worked across devices. Locked; data is left in place.
     match /worker_reels/{reelId} { allow read, write: if false; }

@@ -6,6 +6,8 @@ const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
+const { getStorage } = require('firebase-admin/storage');
+const { stripeAccountLinked, sellerIdProofPath } = require('./compliance');
 const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
 
 admin.initializeApp();
@@ -81,11 +83,20 @@ async function requireWorker(req) {
 }
 
 async function saveStatus(uid, account) {
-  await payoutDoc(uid).set({
-    ...payoutStatusFromAccount(account),
+  const status = payoutStatusFromAccount(account);
+  const batch = db.batch();
+  batch.set(payoutDoc(uid), {
+    ...status,
     livemode: account.livemode === true,
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
+  // Withdrawal gate (compliance.js): mirror "bank linked" onto the seller's compliance record.
+  // Only the server writes this field (firestore.rules).
+  batch.set(db.doc(`users/${uid}/compliance/verification`), {
+    stripeAccountLinked: stripeAccountLinked(status),
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  await batch.commit();
 }
 
 // Creates (once) a Stripe Express account for the signed-in worker and returns a one-time link to
@@ -276,3 +287,20 @@ exports.stripeWebhook = onRequest(
     }
   },
 );
+
+// Admins review a seller's ID proof for withdrawals (konnects admin panel, Sellers tab). The file is private
+// (storage.rules), so the admin gets a 5-minute signed link to exactly the file the seller's record names.
+// Deploy note: the functions service account needs "Service Account Token Creator" to sign URLs.
+exports.getSellerVerificationFileUrl = onCall({ region: 'europe-west2', maxInstances: 5 }, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const isAdmin = req.auth.token.admin === true || (await db.doc(`admins/${req.auth.uid}`).get()).exists;
+  if (!isAdmin) throw new HttpsError('permission-denied', 'Admins only.');
+  const uid = req.data?.uid;
+  if (typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid is required.');
+  const snap = await db.doc(`users/${uid}/compliance/verification`).get();
+  const path = sellerIdProofPath(uid, snap.exists ? snap.data() : null);
+  if (!path) throw new HttpsError('not-found', 'This seller has no ID proof on file.');
+  const [url] = await getStorage().bucket().file(path).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + 5 * 60 * 1000 });
+  logger.info('seller ID proof opened', { admin: req.auth.uid, uid });
+  return { url };
+});
