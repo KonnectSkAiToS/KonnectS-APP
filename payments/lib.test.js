@@ -261,6 +261,11 @@ test('ride extra: accept pays full £5, reject pays half £2.50, capped', () => 
   assert.throws(() => rideCheckout({ ride: { ...done, status: 'in_progress' }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /after arrival/);
 });
 
+test('ride minimum derives from driver per-mile x distance when set', () => {
+  const r = rideDoc({ driverPerMilePence: 200, tripDistanceMiles: 4.25 });
+  assert.strictEqual(rideCheckout({ ride: r, rideId: 'r1', riderId: 'cora', kind: 'base' }).amountPence, 850);
+});
+
 test('ride commission follows the same window: 0% at launch, 5% after', () => {
   const inWindow = rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'cora', kind: 'base', nowMs: Date.UTC(2026, 11, 18) });
   assert.deepStrictEqual(

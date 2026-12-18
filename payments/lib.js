@@ -383,7 +383,12 @@ function rideCheckout({ ride, rideId, riderId, kind, nowMs, launchStart }) {
   if (!ride) throw rideError('not-found', 'That ride no longer exists.');
   if (ride.riderId !== riderId) throw rideError('permission-denied', 'Only the rider can pay for this ride.');
   if (!ride.driverId || ride.driverId === riderId) throw rideError('failed-precondition', 'A driver must accept first.');
-  const fare = ride.fareEstimatePence;
+  // Seam for driver-set per-mile pricing (vehicle onboarding): minimum at
+  // accept is per-mile x distance when both are on the ride, else estimate.
+  const fare = (Number.isInteger(ride.driverPerMilePence) && ride.driverPerMilePence > 0
+    && typeof ride.tripDistanceMiles === 'number' && ride.tripDistanceMiles > 0)
+    ? Math.round(ride.driverPerMilePence * ride.tripDistanceMiles)
+    : ride.fareEstimatePence;
   if (!Number.isInteger(fare) || fare < 30 || fare > 100000) throw rideError('failed-precondition', 'This fare cannot be paid by card.');
   if (kind === 'base') {
     if (ride.paymentStatus === 'paid') throw rideError('failed-precondition', 'This ride is already paid.');
