@@ -2325,7 +2325,7 @@ export function SettingsEditor() {
                     <span className="text-[10px] font-mono text-amber-500 font-bold">40 files • 28,450 lines</span>
                   </div>
                   <p className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    HomeView, ServicesView, WorkerView, AdminDashboard, MarketplaceView, RidesView, FetchView, CharityView, ChatView, CommunityMap, ConflictResolution.
+                    HomeView, ServicesView, WorkerView, AdminDashboard, MarketplaceView, RidesView, FetchView, CharityView, ChatView, ConflictResolution.
                   </p>
                 </div>
 

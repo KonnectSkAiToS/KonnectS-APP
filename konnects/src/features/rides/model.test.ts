@@ -157,8 +157,8 @@ describe('wording', () => {
 
 describe('maps', () => {
   it('links directions to a point or an address', () => {
-    expect(directionsUrl({ lat: 51.5, lng: -0.12 })).toBe('https://www.google.com/maps/dir/?api=1&destination=51.5%2C-0.12');
-    expect(directionsUrl("King's Cross")).toBe("https://www.google.com/maps/dir/?api=1&destination=King's%20Cross");
+    expect(directionsUrl({ lat: 51.5, lng: -0.12 })).toBe('geo:51.5,-0.12?q=51.5,-0.12');
+    expect(directionsUrl("King's Cross")).toBe("geo:0,0?q=King's%20Cross");
   });
 
   it('only uses a pickup point when both coordinates are there', () => {

@@ -10,6 +10,7 @@ import { raiseSafetyAlert, storedPickupPin, type RidePaymentKind } from './rideS
 import { ConfirmButton, RouteLine, TripProgress, VehicleBadge } from './RideParts';
 import { VehicleSummaryLine } from '../vehicle/VehicleProfileForm';
 import { parseVehicle, quoteForTrip } from '../vehicle/model';
+import { AppMap } from '../map/AppMap';
 
 interface TripCardProps {
   ride: RideRequest;
@@ -66,6 +67,14 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
         </p>
       ) : (
         <TripProgress ride={ride} />
+      )}
+
+      {pickupPoint(ride) && ride.status !== 'completed' && ride.status !== 'cancelled' && (
+        <AppMap
+          pins={[{ id: 'pickup', kind: 'pickup', lat: ride.pickupLat!, lng: ride.pickupLng!, label: ride.pickup }]}
+          className="h-44 sm:h-56"
+          label="Map of the pickup point"
+        />
       )}
 
       <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
@@ -162,9 +171,10 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
               {step.label}
             </button>
           )}
-          <a href={directionsUrl(directionsTarget)} target="_blank" rel="noopener noreferrer" className={`${secondaryButton} w-full`}>
+          {/* geo: opens the driver's own maps app on a phone; desktops have no handler, so it is phone-only. */}
+          <a href={directionsUrl(directionsTarget)} className={`${secondaryButton} w-full sm:hidden`}>
             <Navigation size={16} aria-hidden="true" />
-            {ride.status === 'in_progress' ? 'Directions to destination' : 'Directions to pickup'}
+            {ride.status === 'in_progress' ? 'Navigate to destination' : 'Navigate to pickup'}
           </a>
           {driverCanRelease(ride.status) && onRelease && (
             <ConfirmButton
