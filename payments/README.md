@@ -2,7 +2,7 @@
 
 Firebase Cloud Functions, codebase `payments`, region `europe-west2` (London).
 This is steps 1 and 2 of the payments plan: workers connect a bank account through Stripe, and a
-small server keeps their payout status in Firestore. Checkout is included: buyers pay by card, Stripe sends the seller their share and keeps KonnectS 5% commission (Kamalesh, 2026-12-15). Refunds come next.
+small server keeps their payout status in Firestore. Checkout is included: buyers pay KonnectS by card (separate charges and transfers), even if the seller has not linked a bank yet. The seller's share (items + delivery, minus KonnectS's 5% commission on the items) goes into their in-app wallet, and they withdraw it to their bank once payouts are on and their seller verification is approved. Refunds come next.
 
 ## What it does
 
@@ -11,11 +11,24 @@ small server keeps their payout status in Firestore. Checkout is included: buyer
 | `createPayoutOnboardingLink` | the app (worker, "Set up payouts") | Creates the worker's Stripe account once (Accounts v2: recipient with Express dashboard), returns a link to Stripe's own sign-up page |
 | `refreshPayoutStatus` | the app, when the worker comes back | Reads the account from Stripe and updates `payout_accounts/{uid}` |
 | `createPayoutDashboardLink` | the app ("Payout history") | Short-lived link to the worker's Stripe Express dashboard |
-| `createCheckoutSession` | the app (buyer, shopping bag "Pay") | Stripe Checkout for a bag from one seller: item prices from Firestore, delivery set by the server (£4.99 standard, £3.50 group), destination charge to the seller, 5% commission on the items |
-| `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` writes `orders/{sessionId}` paid and marks item sold |
+| `createCheckoutSession` | the app (buyer, shopping bag "Pay") | Stripe Checkout for a bag from one seller: item prices from Firestore, delivery set by the server (£4.99 standard, £3.50 group). The charge is on the KonnectS account, with a `transfer_group`; no seller account needed |
+| `stripeWebhook` | Stripe | Syncs `payout_accounts/{uid}`; on `checkout.session.completed` / `async_payment_succeeded` writes `orders/{sessionId}` (with `grossAmount`, `deliveryFee`, `platformFee`, `sellerNetAmount`, `payoutStatus`), marks the items sold and credits the seller's wallet, once per session |
+| `syncSellerWallet` | the app (payout card opens) | Moves sales past their hold from pending to available |
+| `requestSellerWithdrawal` | the app (seller, "Withdraw to bank") | Checks the seller verification gate (`compliance.js`), then transfers the whole available balance to the seller's Stripe account |
 
 `payout_accounts/{uid}` holds only the Stripe account id and on/off flags, never bank or ID details.
 Firestore rules let a worker read their own doc and let nobody write it from the app.
+
+## Seller wallet
+
+- `wallets/{uid}`: `pendingBalance`, `availableBalance`, `totalEarned`, `totalWithdrawn` (pence), `livemode`, and `withdrawalInProgress` while a transfer is being made.
+- `wallets/{uid}/transactions/{id}`: `sale_credit` (one per paid order, id `sale_<sessionId>`, status `held_no_bank` or `held`) and `payout_transfer` (`processing`, then `paid` or `failed`).
+- Only this server writes them. The seller can read their own (firestore.rules).
+- A sale becomes withdrawable `SALE_HOLD_DAYS` days after payment (parameter, default `7`; `0` = straight away). This stands in for "item received" until the app has that step.
+- Withdrawals: a transaction locks the wallet and takes the balance, then the Stripe transfer is made with an idempotency key. If Stripe refuses, the balance goes back. If Stripe does not answer, the lock stays and the next tap checks Stripe (by `transfer_group`) before trying again, so a seller is never paid twice.
+- Test-mode balances never count in live mode.
+- Transfers come out of the KonnectS Stripe **available** balance. Card money takes a few days to become available, so an early withdrawal is refused with "still clearing" and nothing is lost. In test mode, pay with card `4000 0000 0000 0077` to make funds available straight away.
+- With this model KonnectS is the merchant of record and pays Stripe fees, refunds and disputes from its own balance.
 
 ## Stripe Accounts v2
 
@@ -52,7 +65,7 @@ the `ALLOW_LIVE_PAYMENTS` parameter to `true`. That way a live key pasted by mis
    `https://europe-west2-konnects-2f4a5.cloudfunctions.net/stripeWebhook`
    (Stripe sends each kind of event from a different place, and each destination has its own secret):
    - **Events from: Connected accounts**, event `account.updated` (workers' payout status)
-   - **Events from: Your account**, event `checkout.session.completed` (a buyer paid: marks the order paid and the items sold)
+   - **Events from: Your account**, events `checkout.session.completed` and `checkout.session.async_payment_succeeded` (a buyer paid: marks the order paid, the items sold, and credits the seller's wallet)
 5. Copy **both** signing secrets (each starts `whsec_`) into `whsec.txt`, one per line, then:
    ```
    firebase functions:secrets:set STRIPE_WEBHOOK_SECRET --data-file whsec.txt
@@ -72,9 +85,52 @@ should switch to "Payouts are on" within a few seconds.
 - `APP_ORIGINS` (default `https://konnects1.web.app,https://konnects1.firebaseapp.com`): the only sites
   Stripe may send the worker back to. `http://localhost:3000` is added automatically in test mode.
 
+## Tax: HMRC estimates, payroll ledger and the S3 filing archive
+
+- `taxCalculator.js`: Income Tax for England, Wales and Northern Ireland (2026/27 bands, personal
+  allowance taper over £100,000), Class 4 NI, the trading allowance (£1,000, or £3,000 from 6 April
+  2027), HMRC digital platform reporting flags (calendar year: goods sellers from 30 sales or £1,700,
+  anyone paid for services, rides or rentals) and the £90,000 VAT warning. All amounts are pence.
+  Add a new tax year to `TAX_YEARS` when HMRC publishes its figures. These are estimates only.
+- `taxArchive.js`: builds CSV + JSON filings, uploads both to S3 with a SHA-256 checksum that S3
+  verifies, never overwrites an object, and stores a pointer in `taxArchives/{archiveId}`.
+- Callables in `index.js`:
+  - `getTaxEstimate({ taxYear? })`: the signed-in seller's own estimate from their paid orders.
+  - `recordPayrollPeriod({ employeeId, period: '2026-04', payDate, taxCode, niCategory, grossPayPence,
+    payePence, employeeNiPence, employerNiPence, pensionPence?, netPayPence })`: admins only. Stores the
+    figures from your payroll provider in `employee_payroll_ledger/{employeeId}/periods/{period}`.
+  - `exportTaxArchive({ kind, period, subjectId? })`: admins only. `kind` is one of
+    `seller_annual_statement` (period `2026-27`, subjectId = seller uid), `hmrc_platform_report`
+    (period `2026`), `company_tax_summary` (period `2026-27`) or `employee_payroll` (period `2026-04`).
+
+Firestore rules: `transactions`, `taxStatements`, `company_tax_ledger`, `employee_payroll_ledger` and
+`taxArchives` are written only by this server. Sellers read their own statements and transactions;
+the rest is admins only.
+
+### AWS setup (once)
+
+1. Check your AWS Region in AWS Settings (View all projects, Overview, Additional info, Region) and
+   create the bucket there. Keep **Block all public access** on and turn on **Bucket Versioning**.
+2. Give the archive its own access key, allowed only `s3:PutObject` on
+   `arn:aws:s3:::<your bucket>/filings/*`. Never commit the keys.
+3. Store the four secrets (each command asks for the value):
+   ```
+   firebase functions:secrets:set AWS_ACCESS_KEY_ID
+   firebase functions:secrets:set AWS_SECRET_ACCESS_KEY
+   firebase functions:secrets:set AWS_REGION
+   firebase functions:secrets:set AWS_S3_TAX_BUCKET
+   ```
+4. Deploy:
+   ```
+   cd payments && npm ci && cd ..
+   firebase deploy --only functions:payments,firestore:rules
+   ```
+   Firestore rules also deploy on their own when a change to `firestore.rules` is merged to `main`.
+
 ## Tests
 
-`npm test` covers the test-key guard, the payout status mapping and the return-URL check.
+`npm test` covers the test-key guard, the payout status mapping, the return-URL check, and the tax
+calculator and archive (`tax.test.js`, with a fake S3 so nothing is uploaded).
 
 ## Seller withdrawal gate
 

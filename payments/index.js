@@ -4,11 +4,17 @@ const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https')
 const { defineSecret, defineString, defineBoolean } = require('firebase-functions/params');
 const { logger } = require('firebase-functions');
 const admin = require('firebase-admin');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
 const { getStorage } = require('firebase-admin/storage');
-const { stripeAccountLinked, sellerIdProofPath } = require('./compliance');
-const { sellerCanBePaid, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, commissionPence, priceToPence } = require('./lib');
+const tax = require('./taxCalculator');
+const taxArchive = require('./taxArchive');
+const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+
+// Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
+// If that file is missing, withdrawals are refused (fail closed), never let through.
+let compliance = null;
+try { compliance = require('./compliance'); } catch (err) { if (err?.code !== 'MODULE_NOT_FOUND') throw err; }
 
 admin.initializeApp();
 // Same named database the app uses (see firebase.json).
@@ -17,6 +23,8 @@ const db = getFirestore('ai-studio-konnects-87071890-8411-47d0-a7f8-ca5231d684c3
 const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
 const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
+// Days a sale stays pending before the seller can withdraw it (see lib.js SALE_HOLD_DAYS). 0 = straight away.
+const SALE_HOLD_DAYS = defineString('SALE_HOLD_DAYS', { default: '7' });
 const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,https://konnects1.web.app,https://konnects1.firebaseapp.com' });
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
@@ -91,11 +99,12 @@ async function saveStatus(uid, account) {
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   // Withdrawal gate (compliance.js): mirror "bank linked" onto the seller's compliance record.
-  // Only the server writes this field (firestore.rules).
-  batch.set(db.doc(`users/${uid}/compliance/verification`), {
-    stripeAccountLinked: stripeAccountLinked(status),
-    updatedAt: FieldValue.serverTimestamp(),
-  }, { merge: true });
+  if (typeof compliance?.stripeAccountLinked === 'function') {
+    batch.set(db.doc(`users/${uid}/compliance/verification`), {
+      stripeAccountLinked: compliance.stripeAccountLinked(status),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
   await batch.commit();
 }
 
@@ -175,9 +184,11 @@ exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async 
 });
 
 
-// Buyer pays for a marketplace bag (or one item). Destination charge: Stripe takes the card payment,
-// sends the seller their share to their connected account and keeps KonnectS 5% commission on the
-// items. Prices and delivery come from Firestore and the server, never from the app.
+// Buyer pays for a marketplace bag (or one item). Separate charges and transfers: the card payment is
+// made to KonnectS's own Stripe account, whether or not the seller has linked a bank yet. The webhook
+// then credits the seller's in-app wallet with their share (items + delivery, minus KonnectS's 5%
+// commission on the items), and the seller withdraws it with requestSellerWithdrawal.
+// Prices and delivery come from Firestore and the server, never from the app.
 exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
@@ -195,11 +206,6 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping }); }
   catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
 
-  const sellerSnap = await payoutDoc(bag.sellerId).get();
-  const sellerPayout = sellerSnap.exists && sameMode(sellerSnap.data()) ? sellerSnap.data() : null;
-  if (!sellerCanBePaid(sellerPayout)) {
-    throw new HttpsError('failed-precondition', 'This seller has not set up payouts yet, so they cannot take card payments.');
-  }
   const origins = allowedOrigins();
   const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
   const meta = {
@@ -207,19 +213,341 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
     itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
     commissionPence: String(bag.commissionPence), delivery: bag.method,
   };
+  // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
+  const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
+  const expiry = checkoutExpiry(Date.now());
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
+    expires_at: expiry.expiresAt,
     line_items: bag.lines,
-    payment_intent_data: {
-      application_fee_amount: bag.commissionPence,
-      transfer_data: { destination: sellerSnap.data().stripeAccountId },
-      metadata: meta,
-    },
+    payment_intent_data: { transfer_group: transferGroup, metadata: meta },
     metadata: meta,
     success_url: `${back}?checkout=done`,
     cancel_url: `${back}?checkout=cancelled`,
-  }, { idempotencyKey: `konnects-bag-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
+  }, { idempotencyKey: `konnects-bag-${expiry.bucket}-${req.auth.uid}-${itemIds.join('.')}-${bag.method}-${bag.totalPence}`.slice(0, 255) });
   return { url: session.url };
+});
+
+// Records a paid bag once: the order, the items as sold, and the seller's share as a held credit in
+// their wallet. A transaction keyed on the Checkout Session id, so a webhook Stripe sends twice (or
+// both completed and async_payment_succeeded) is only counted once.
+async function recordSale(s) {
+  const m = s.metadata || {};
+  // Bags carry itemIds; sessions made before bags carry a single itemId.
+  const itemIds = (m.itemIds || m.itemId || '').split(',').filter(Boolean);
+  if (s.payment_status !== 'paid' || !itemIds.length || !m.buyerId || !m.sellerId) return;
+  const livemode = s.livemode === true;
+  const split = saleSplit({
+    amountTotal: s.amount_total, itemsPence: Number(m.itemsPence), deliveryPence: Number(m.deliveryPence), commissionPence: Number(m.commissionPence),
+  });
+  const orderRef = db.doc(`orders/${s.id}`);
+  const walletRef = walletDoc(m.sellerId);
+  const creditRef = walletRef.collection('transactions').doc(`sale_${s.id}`);
+  const nowMs = Date.now();
+  const outcome = await db.runTransaction(async tx => {
+    const itemRefs = itemIds.map(id => db.doc(`items/${id}`));
+    const [credit, wallet, payout, order, ...itemSnaps] = await Promise.all([
+      tx.get(creditRef), tx.get(walletRef), tx.get(payoutDoc(m.sellerId)), tx.get(orderRef), ...itemRefs.map(r => tx.get(r)),
+    ]);
+    if (credit.exists) return { refundDue: order.exists && order.data().status === 'refund_due' }; // already recorded
+    // Two buyers can pay for the same one-off item before either payment lands. The later payment
+    // (or one for an item the seller took down) is refunded in full and never reaches the wallet.
+    const conflicts = saleConflicts(itemSnaps.map(snap => (snap.exists ? { id: snap.id, ...snap.data() } : null)), s.id);
+    if (conflicts.length) {
+      tx.set(orderRef, {
+        itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId, amountPence: s.amount_total, grossAmount: s.amount_total,
+        currency: 'gbp', paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+        status: 'refund_due', refundReason: 'item_no_longer_available', conflictItemIds: conflicts.filter(Boolean), livemode,
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      // Marks the session as handled, so a repeated webhook does not run this again. Not a sale_credit,
+      // so it never moves money between balances.
+      tx.create(creditRef, { type: 'sale_refunded_unavailable', orderId: s.id, amount: 0, released: true, livemode, createdAt: FieldValue.serverTimestamp() });
+      return { refundDue: true };
+    }
+    const p = payout.exists && (payout.data().livemode === true) === livemode ? payout.data() : null;
+    const hasBank = sellerCanWithdraw(p);
+    const w = walletBalances(wallet.data(), livemode);
+    // HMRC reserve: hold back the extra tax this sale adds to the seller's tax year so far.
+    const taxYear = tax.taxYearFor(new Date(nowMs));
+    const sameYear = w.taxYear === taxYear;
+    const ytdGross = sameYear ? w.taxYearGross : 0;
+    const ytdFees = sameYear ? w.taxYearFees : 0;
+    const hold = tax.TAX_YEARS[taxYear]
+      ? tax.splitSale({ grossPence: split.grossAmount, platformFeePence: split.platformFee, ytdGrossPence: ytdGross, ytdFeesPence: ytdFees, taxYear }).estimatedTaxHold
+      : 0;
+    const netWithdrawableAmount = split.sellerNetAmount - hold;
+    const month = new Date(nowMs).toISOString().slice(0, 7);
+    tx.set(orderRef, {
+      itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
+      // Older field names, kept for anything that already reads them.
+      amountPence: split.grossAmount, itemsPence: split.itemsAmount, deliveryPence: split.deliveryFee, commissionPence: split.platformFee,
+      grossAmount: split.grossAmount, deliveryFee: split.deliveryFee, platformFee: split.platformFee, sellerNetAmount: split.sellerNetAmount,
+      estimatedTaxHold: hold, netWithdrawableAmount, taxYear,
+      currency: 'gbp', delivery: m.delivery || null,
+      chargeModel: 'separate_charges_and_transfers',
+      paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+      payoutStatus: hasBank ? 'held' : 'held_pending_onboarding',
+      status: 'paid', livemode,
+      createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    for (const id of itemIds) {
+      tx.set(db.doc(`items/${id}`), { status: 'sold', soldOrderId: s.id, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    if (hold > 0) {
+      tx.create(walletRef.collection('transactions').doc(`taxhold_${s.id}`), {
+        type: 'tax_reserve_hold', orderId: s.id, amount: hold, currency: 'gbp', taxYear, livemode, createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    // KonnectS's own income (the platform fee), by month, for the Corporation Tax and VAT summary.
+    if (livemode) {
+      tx.set(db.doc(`company_tax_ledger/${month}`), {
+        orders: FieldValue.increment(1), grossSalesPence: FieldValue.increment(split.grossAmount),
+        platformFeePence: FieldValue.increment(split.platformFee), updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    tx.create(creditRef, {
+      type: 'sale_credit', orderId: s.id, amount: netWithdrawableAmount, currency: 'gbp',
+      status: hasBank ? 'held' : 'held_no_bank', released: false,
+      availableAt: Timestamp.fromMillis(saleAvailableAtMs(nowMs, Number(SALE_HOLD_DAYS.value()))),
+      livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletRef, walletFields({
+      ...w,
+      pendingBalance: w.pendingBalance + netWithdrawableAmount,
+      taxReserveBalance: w.taxReserveBalance + hold,
+      totalEarned: w.totalEarned + split.sellerNetAmount,
+      taxYear, taxYearGross: ytdGross + split.grossAmount, taxYearFees: ytdFees + split.platformFee,
+    }, livemode), { merge: true });
+    return { refundDue: false };
+  });
+  if (outcome?.refundDue) await refundUnavailableSale(s);
+}
+
+// Refunds a payment for items that were already gone. Idempotent: Stripe returns the same refund for
+// the same key, so a webhook retry after a failure here simply tries again.
+async function refundUnavailableSale(s) {
+  const paymentIntent = typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id;
+  if (!paymentIntent) throw new Error(`Session ${s.id} has no payment intent to refund`);
+  const refund = await stripe().refunds.create(
+    { payment_intent: paymentIntent, reason: 'requested_by_customer', metadata: { orderId: s.id, why: 'item_no_longer_available' } },
+    { idempotencyKey: `konnects-refund-unavailable-${s.id}` },
+  );
+  await db.doc(`orders/${s.id}`).set({ status: 'refunded', refundId: refund.id, refundedAt: FieldValue.serverTimestamp() }, { merge: true });
+  logger.warn('Refunded a payment for an item that was no longer available', { orderId: s.id });
+}
+
+// A full refund made in Stripe (by support, or the refund above) takes the sale back out of the
+// seller's wallet while it is still on hold. Partial refunds, and refunds of money the seller could
+// already withdraw, are flagged on the order for a person to settle.
+async function recordRefund(charge) {
+  const paymentIntent = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+  if (!paymentIntent) return;
+  const q = await db.collection('orders').where('paymentIntentId', '==', paymentIntent).limit(1).get();
+  if (q.empty) return; // not a marketplace bag (or recorded elsewhere)
+  const orderRef = q.docs[0].ref;
+  const full = charge.refunded === true || charge.amount_refunded >= charge.amount;
+  await db.runTransaction(async tx => {
+    const order = await tx.get(orderRef);
+    const o = order.data() || {};
+    const livemode = o.livemode === true;
+    if (!full) {
+      tx.set(orderRef, { refundStatus: 'partial', amountRefundedPence: charge.amount_refunded, needsReview: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return;
+    }
+    const walletRef = walletDoc(o.sellerId);
+    const creditRef = walletRef.collection('transactions').doc(`sale_${order.id}`);
+    const [credit, wallet, holdDoc] = await Promise.all([tx.get(creditRef), tx.get(walletRef), tx.get(walletRef.collection('transactions').doc(`taxhold_${order.id}`))]);
+    const c = credit.exists && credit.data().type === 'sale_credit' ? credit.data() : null;
+    const r = refundReversal({
+      credit: c, holdPence: holdDoc.exists ? holdDoc.data().amount : 0,
+      wallet: walletBalances(wallet.data(), livemode), sellerNetAmount: o.sellerNetAmount,
+    });
+    const orderFields = { status: 'refunded', refundStatus: 'full', amountRefundedPence: charge.amount_refunded, updatedAt: FieldValue.serverTimestamp() };
+    if (r.action === 'review') orderFields.needsReview = true;
+    tx.set(orderRef, orderFields, { merge: true });
+    if (r.action !== 'reverse') return;
+    tx.update(creditRef, { reversed: true, released: true, reversedAt: FieldValue.serverTimestamp() });
+    tx.create(walletRef.collection('transactions').doc(`refund_${order.id}`), {
+      type: 'sale_refund', orderId: order.id, amount: c.amount, currency: 'gbp', livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletRef, walletFields(r.wallet, livemode), { merge: true });
+  });
+}
+
+// A chargeback: flag the order and freeze its credit while it is still on hold, so it cannot become
+// withdrawable during the dispute. Money moves only when a person decides.
+async function recordDispute(dispute) {
+  const paymentIntent = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id;
+  if (!paymentIntent) return;
+  const q = await db.collection('orders').where('paymentIntentId', '==', paymentIntent).limit(1).get();
+  if (q.empty) return;
+  const order = q.docs[0];
+  const sellerId = order.data().sellerId;
+  await db.runTransaction(async tx => {
+    const creditRef = sellerId ? walletDoc(sellerId).collection('transactions').doc(`sale_${order.id}`) : null;
+    const credit = creditRef ? await tx.get(creditRef) : null;
+    tx.set(order.ref, { disputeStatus: dispute.status || 'needs_response', disputeId: dispute.id, needsReview: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    if (credit?.exists && credit.data().type === 'sale_credit' && !credit.data().released) {
+      tx.update(creditRef, { frozen: true, frozenReason: 'dispute' });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Seller wallet: wallets/{uid} and wallets/{uid}/transactions/{id}. Written only here (Admin SDK);
+// Firestore rules let the seller read their own and let nobody write.
+// ---------------------------------------------------------------------------
+const walletDoc = uid => db.doc(`wallets/${uid}`);
+
+// Moves held sale credits whose hold has ended from pending to available. Runs inside a transaction.
+async function releaseMatured(tx, uid, wallet, livemode) {
+  const walletRef = walletDoc(uid);
+  const q = await tx.get(walletRef.collection('transactions').where('released', '==', false).limit(300));
+  const credits = q.docs.filter(d => d.data().type === 'sale_credit' && d.data().frozen !== true).map(d => ({
+    id: d.id, amount: d.data().amount, livemode: d.data().livemode === true, availableAtMs: d.data().availableAt?.toMillis?.() ?? NaN,
+  }));
+  const ready = releasableCredits(credits, Date.now(), livemode);
+  for (const id of ready.ids) {
+    tx.update(walletRef.collection('transactions').doc(id), { released: true, releasedAt: FieldValue.serverTimestamp() });
+  }
+  return {
+    ...wallet,
+    pendingBalance: Math.max(0, wallet.pendingBalance - ready.amount),
+    availableBalance: wallet.availableBalance + ready.amount,
+  };
+}
+
+function walletFields(w, livemode) {
+  return {
+    pendingBalance: w.pendingBalance, availableBalance: w.availableBalance, totalEarned: w.totalEarned, totalWithdrawn: w.totalWithdrawn,
+    taxReserveBalance: w.taxReserveBalance || 0,
+    ...(w.taxYear ? { taxYear: w.taxYear, taxYearGross: w.taxYearGross || 0, taxYearFees: w.taxYearFees || 0 } : {}),
+    withdrawalInProgress: w.withdrawalInProgress || FieldValue.delete(),
+    currency: 'gbp', livemode, updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+// The app calls this when the payout card opens, so sales past their hold show as available.
+exports.syncSellerWallet = callable('syncSellerWallet', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const uid = req.auth.uid;
+  const livemode = stripe().__mode === 'live';
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(walletDoc(uid));
+    if (!snap.exists) return { pendingBalance: 0, availableBalance: 0 };
+    const w = await releaseMatured(tx, uid, walletBalances(snap.data(), livemode), livemode);
+    tx.set(walletDoc(uid), walletFields(w, livemode), { merge: true });
+    return { pendingBalance: w.pendingBalance, availableBalance: w.availableBalance };
+  });
+});
+
+// Moves the seller's HMRC tax reserve into their available balance. The app shows a warning first
+// (KonnectS does not pay HMRC for them), and sends { confirm: true } once they accept it.
+exports.releaseTaxReserve = callable('releaseTaxReserve', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.data?.confirm !== true) throw new HttpsError('failed-precondition', 'Confirm that you will pay your own tax to HMRC first.');
+  const uid = req.auth.uid;
+  const livemode = stripe().__mode === 'live';
+  const walletRef = walletDoc(uid);
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(walletRef);
+    const w = walletBalances(snap.data(), livemode);
+    if (w.withdrawalInProgress) throw new HttpsError('failed-precondition', 'A withdrawal is in progress. Try again when it has finished.');
+    if (w.taxReserveBalance <= 0) return { released: 0, availableBalance: w.availableBalance };
+    const ref = walletRef.collection('transactions').doc();
+    tx.create(ref, { type: 'tax_reserve_release', amount: w.taxReserveBalance, currency: 'gbp', livemode, createdAt: FieldValue.serverTimestamp() });
+    const next = { ...w, availableBalance: w.availableBalance + w.taxReserveBalance, taxReserveBalance: 0 };
+    tx.set(walletRef, walletFields(next, livemode), { merge: true });
+    return { released: w.taxReserveBalance, availableBalance: next.availableBalance };
+  });
+});
+
+// Sends the seller's whole available balance to their bank (a Stripe transfer to their connected
+// account, which Stripe then pays out). Safe to tap twice: a withdrawal in progress locks the
+// wallet, and a retry finishes that same withdrawal instead of starting a second one.
+exports.requestSellerWithdrawal = callable('requestSellerWithdrawal', async req => {
+  await requireWorker(req);
+  const uid = req.auth.uid;
+  // Hard gate before any money moves: throws failed-precondition listing every missing check.
+  if (typeof compliance?.assertWithdrawalAllowed !== 'function') {
+    throw new HttpsError('failed-precondition', 'Withdrawals open once your seller verification is approved. Your balance stays safe until then.');
+  }
+  await compliance.assertWithdrawalAllowed(db, uid);
+  const s = stripe();
+  const livemode = s.__mode === 'live';
+  const payoutSnap = await payoutDoc(uid).get();
+  const payout = payoutSnap.exists && sameMode(payoutSnap.data()) ? payoutSnap.data() : null;
+  if (!sellerCanWithdraw(payout)) {
+    throw new HttpsError('failed-precondition', 'Link your bank account with Stripe first. Your balance stays safe until you do.');
+  }
+
+  // Step 1 (transaction): lock the wallet, take the available balance and log a payout_transfer.
+  const walletRef = walletDoc(uid);
+  const job = await db.runTransaction(async tx => {
+    const snap = await tx.get(walletRef);
+    let w = walletBalances(snap.data(), livemode);
+    if (w.withdrawalInProgress) {
+      const open = await tx.get(walletRef.collection('transactions').doc(w.withdrawalInProgress));
+      if (open.exists && open.data().status === 'processing') return { id: open.id, ...open.data(), resumed: true };
+    }
+    w = await releaseMatured(tx, uid, { ...w, withdrawalInProgress: null }, livemode);
+    if (w.availableBalance <= 0) {
+      tx.set(walletRef, walletFields(w, livemode), { merge: true });
+      return null;
+    }
+    const ref = walletRef.collection('transactions').doc();
+    const data = {
+      type: 'payout_transfer', amount: w.availableBalance, currency: 'gbp', status: 'processing',
+      destination: payout.stripeAccountId, transferGroup: `withdraw_${uid}_${ref.id}`, idempotencyKey: `konnects-withdraw-${ref.id}`,
+      livemode, createdAt: FieldValue.serverTimestamp(),
+    };
+    tx.create(ref, data);
+    tx.set(walletRef, walletFields({ ...w, availableBalance: 0, withdrawalInProgress: ref.id }, livemode), { merge: true });
+    return { id: ref.id, ...data };
+  });
+  if (!job) throw new HttpsError('failed-precondition', 'You have nothing to withdraw yet. Sales can be withdrawn a few days after the buyer pays.');
+
+  const txRef = walletRef.collection('transactions').doc(job.id);
+  // Step 2: the Stripe transfer. A resumed withdrawal first checks whether Stripe already made it.
+  let transfer;
+  try {
+    if (job.resumed) {
+      const found = await s.transfers.list({ transfer_group: job.transferGroup, limit: 1 });
+      transfer = found.data[0];
+    }
+    if (!transfer) {
+      transfer = await s.transfers.create({
+        amount: job.amount, currency: 'gbp', destination: job.destination, transfer_group: job.transferGroup,
+        metadata: { firebaseUid: uid, walletTransactionId: job.id },
+      }, { idempotencyKey: job.idempotencyKey });
+    }
+  } catch (err) {
+    logger.error('Withdrawal transfer failed', { uid, id: job.id, type: err?.type, code: err?.code, reason: err?.message });
+    if (!transferDefinitelyFailed(err)) {
+      // Unknown outcome: keep the lock. The next tap checks Stripe and finishes this same withdrawal.
+      throw new HttpsError('unavailable', 'Stripe did not answer in time. Your withdrawal is being checked: please try again in a minute.');
+    }
+    // Step 3a (transaction): Stripe refused, so give the money back to the balance and record why.
+    await db.runTransaction(async tx => {
+      const [snap, open] = await Promise.all([tx.get(walletRef), tx.get(txRef)]);
+      if (!open.exists || open.data().status !== 'processing') return;
+      const w = walletBalances(snap.data(), livemode);
+      tx.update(txRef, { status: 'failed', error: String(err?.message || 'Transfer failed').slice(0, 300), failedAt: FieldValue.serverTimestamp() });
+      tx.set(walletRef, walletFields({ ...w, availableBalance: w.availableBalance + open.data().amount, withdrawalInProgress: null }, livemode), { merge: true });
+    });
+    throw new HttpsError('failed-precondition', withdrawalErrorMessage(err));
+  }
+
+  // Step 3b (transaction): record the transfer and unlock.
+  await db.runTransaction(async tx => {
+    const [snap, open] = await Promise.all([tx.get(walletRef), tx.get(txRef)]);
+    if (!open.exists || open.data().status !== 'processing') return;
+    const w = walletBalances(snap.data(), livemode);
+    tx.update(txRef, { status: 'paid', transferId: transfer.id, paidAt: FieldValue.serverTimestamp() });
+    tx.set(walletRef, walletFields({ ...w, totalWithdrawn: w.totalWithdrawn + open.data().amount, withdrawalInProgress: null }, livemode), { merge: true });
+  });
+  return { amount: job.amount, transferId: transfer.id };
 });
 
 // Stripe calls this when a connected account changes. Register it in the Stripe dashboard as a
@@ -243,29 +571,11 @@ exports.stripeWebhook = onRequest(
       return;
     }
     try {
-      if (event.type === 'checkout.session.completed') {
-        const s = event.data.object;
-        const m = s.metadata || {};
-        // Bags carry itemIds; sessions made before bags carry a single itemId.
-        const itemIds = (m.itemIds || m.itemId || '').split(',').filter(Boolean);
-        if (s.payment_status === 'paid' && itemIds.length && m.buyerId && m.sellerId) {
-          const batch = db.batch();
-          batch.set(db.doc(`orders/${s.id}`), {
-            itemIds, itemId: itemIds[0], buyerId: m.buyerId, sellerId: m.sellerId,
-            amountPence: s.amount_total,
-            itemsPence: Number(m.itemsPence) || s.amount_total,
-            deliveryPence: Number(m.deliveryPence) || 0,
-            delivery: m.delivery || null,
-            commissionPence: Number(m.commissionPence) || commissionPence(s.amount_total),
-            status: 'paid', livemode: s.livemode === true,
-            createdAt: FieldValue.serverTimestamp(),
-          }, { merge: true });
-          for (const id of itemIds) {
-            batch.set(db.doc(`items/${id}`), { status: 'sold', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-          }
-          await batch.commit();
-        }
+      if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+        await recordSale(event.data.object);
       }
+      if (event.type === 'charge.refunded') await recordRefund(event.data.object);
+      if (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.closed') await recordDispute(event.data.object);
       if (event.type === 'account.updated') {
         const account = event.data.object;
         // Only update a doc that already points at this exact account. Find it by metadata, or by
@@ -288,6 +598,113 @@ exports.stripeWebhook = onRequest(
   },
 );
 
+// ---------------------------------------------------------------------------
+// HMRC tax estimates, payroll ledger and the S3 tax filing archive (see README.md, "Tax").
+// ---------------------------------------------------------------------------
+
+const AWS_ACCESS_KEY_ID = defineSecret('AWS_ACCESS_KEY_ID');
+const AWS_SECRET_ACCESS_KEY = defineSecret('AWS_SECRET_ACCESS_KEY');
+const AWS_REGION = defineSecret('AWS_REGION');
+const AWS_S3_TAX_BUCKET = defineSecret('AWS_S3_TAX_BUCKET');
+
+async function requireAdmin(req) {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.admin === true) return;
+  const a = await db.doc(`admins/${req.auth.uid}`).get();
+  if (!a.exists) throw new HttpsError('permission-denied', 'Admins only.');
+}
+
+// Admin-only functions do not need the Stripe key.
+function adminCallable(name, handler, secrets = []) {
+  return onCall({ region: 'europe-west2', secrets, maxInstances: 2, timeoutSeconds: 300 }, async req => {
+    try {
+      await requireAdmin(req);
+      return await handler(req);
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      logger.error(`${name} failed`, { uid: req.auth?.uid, message: err?.message });
+      throw new HttpsError('internal', `${name} failed. Check the function logs.`);
+    }
+  });
+}
+
+// A seller's own tax estimate for a tax year, from their paid orders (no money moves).
+exports.getTaxEstimate = onCall({ region: 'europe-west2', maxInstances: 5 }, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const taxYear = typeof req.data?.taxYear === 'string' ? req.data.taxYear : tax.taxYearFor(new Date());
+  if (!tax.TAX_YEARS[taxYear]) throw new HttpsError('invalid-argument', `No tax figures for ${taxYear}.`);
+  const statement = await taxArchive.sellerAnnualStatement(db, req.auth.uid, taxYear);
+  const s = statement.summary;
+  const estimate = tax.estimateAnnualTax({ grossPence: s.grossPence, expensesPence: s.platformFeesPence, taxYear });
+  const vat = tax.vatThresholdStatus(await taxArchive.sellerRollingTurnover(db, req.auth.uid));
+  return { taxYear, sales: s.sales, estimate, vat };
+});
+
+// Records one employee's payroll period, as worked out by the payroll provider (PAYE and NI need
+// the employee's tax code and history, so they are not calculated here).
+exports.recordPayrollPeriod = adminCallable('recordPayrollPeriod', async req => {
+  const d = req.data || {};
+  if (typeof d.employeeId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(d.employeeId)) throw new HttpsError('invalid-argument', 'Bad employeeId.');
+  if (typeof d.period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(d.period)) throw new HttpsError('invalid-argument', 'period must look like 2026-04.');
+  if (typeof d.payDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.payDate)) throw new HttpsError('invalid-argument', 'payDate must look like 2026-04-30.');
+  const money = ['grossPayPence', 'payePence', 'employeeNiPence', 'employerNiPence', 'pensionPence', 'netPayPence'];
+  for (const k of money) {
+    if (k === 'pensionPence' && d[k] === undefined) continue;
+    if (!Number.isInteger(d[k]) || d[k] < 0 || d[k] > 100_000_000) throw new HttpsError('invalid-argument', `${k} must be whole pence.`);
+  }
+  if (d.netPayPence !== d.grossPayPence - d.payePence - d.employeeNiPence - (d.pensionPence || 0)) {
+    throw new HttpsError('invalid-argument', 'netPayPence must equal gross pay minus PAYE, employee NI and pension.');
+  }
+  if (typeof d.taxCode !== 'string' || !/^[A-Z0-9]{2,10}$/.test(d.taxCode)) throw new HttpsError('invalid-argument', 'Bad taxCode.');
+  if (typeof d.niCategory !== 'string' || !/^[A-Z]$/.test(d.niCategory)) throw new HttpsError('invalid-argument', 'Bad niCategory.');
+  const ref = db.doc(`employee_payroll_ledger/${d.employeeId}/periods/${d.period}`);
+  await ref.set({
+    period: d.period, payDate: d.payDate, taxCode: d.taxCode, niCategory: d.niCategory,
+    grossPayPence: d.grossPayPence, payePence: d.payePence, employeeNiPence: d.employeeNiPence,
+    employerNiPence: d.employerNiPence, pensionPence: d.pensionPence || 0, netPayPence: d.netPayPence,
+    taxYear: tax.taxYearFor(new Date(`${d.payDate}T12:00:00Z`)),
+    recordedBy: req.auth.uid, updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  return { path: ref.path };
+});
+
+let s3Client = null;
+function s3() {
+  if (!s3Client) {
+    const { S3Client } = require('@aws-sdk/client-s3');
+    s3Client = new S3Client({
+      region: AWS_REGION.value().trim(),
+      credentials: { accessKeyId: AWS_ACCESS_KEY_ID.value().trim(), secretAccessKey: AWS_SECRET_ACCESS_KEY.value().trim() },
+    });
+  }
+  return s3Client;
+}
+
+// Builds one filing and archives it in S3, e.g. { kind: 'seller_annual_statement', period: '2026-27', subjectId: '<uid>' }.
+exports.exportTaxArchive = adminCallable('exportTaxArchive', async req => {
+  const { kind, period, subjectId } = req.data || {};
+  let built;
+  if (kind === 'seller_annual_statement') {
+    if (typeof subjectId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(subjectId)) throw new HttpsError('invalid-argument', 'subjectId (seller uid) is required.');
+    if (!tax.TAX_YEARS[period]) throw new HttpsError('invalid-argument', 'period must be a tax year like 2026-27.');
+    built = await taxArchive.sellerAnnualStatement(db, subjectId, period);
+  } else if (kind === 'hmrc_platform_report') {
+    if (!/^\d{4}$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a calendar year like 2026.');
+    built = await taxArchive.platformReport(db, Number(period));
+  } else if (kind === 'company_tax_summary') {
+    if (!/^\d{4}-\d{2}$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a tax year like 2026-27.');
+    built = await taxArchive.companyTaxSummary(db, period);
+  } else if (kind === 'employee_payroll') {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a month like 2026-04.');
+    built = await taxArchive.payrollPeriod(db, period);
+  } else {
+    throw new HttpsError('invalid-argument', `kind must be one of ${Object.keys(taxArchive.KINDS).join(', ')}.`);
+  }
+  const filing = taxArchive.buildFiling({ kind, period, subjectId: kind === 'seller_annual_statement' ? subjectId : 'all', ...built });
+  const { PutObjectCommand } = require('@aws-sdk/client-s3');
+  return taxArchive.archiveFiling({ db, s3: s3(), PutObjectCommand, bucket: AWS_S3_TAX_BUCKET.value().trim(), filing, createdBy: req.auth.uid, FieldValue });
+}, [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_S3_TAX_BUCKET]);
+
 // Admins review a seller's ID proof for withdrawals (konnects admin panel, Sellers tab). The file is private
 // (storage.rules), so the admin gets a 5-minute signed link to exactly the file the seller's record names.
 // Deploy note: the functions service account needs "Service Account Token Creator" to sign URLs.
@@ -298,7 +715,7 @@ exports.getSellerVerificationFileUrl = onCall({ region: 'europe-west2', maxInsta
   const uid = req.data?.uid;
   if (typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid is required.');
   const snap = await db.doc(`users/${uid}/compliance/verification`).get();
-  const path = sellerIdProofPath(uid, snap.exists ? snap.data() : null);
+  const path = compliance.sellerIdProofPath(uid, snap.exists ? snap.data() : null);
   if (!path) throw new HttpsError('not-found', 'This seller has no ID proof on file.');
   const [url] = await getStorage().bucket().file(path).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + 5 * 60 * 1000 });
   logger.info('seller ID proof opened', { admin: req.auth.uid, uid });
