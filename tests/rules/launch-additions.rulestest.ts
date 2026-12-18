@@ -466,3 +466,33 @@ describe('payout_accounts', () => {
     await assertFails(deleteDoc(doc(as('wanda'), 'payout_accounts', 'wanda')));
   });
 });
+
+// wallets/{uid} (seller balance) and its transactions are written only by the payment server.
+describe('wallets', () => {
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'wallets', 'wanda'), { pendingBalance: 1000, availableBalance: 500, currency: 'gbp', livemode: false });
+      await setDoc(doc(db, 'wallets', 'wanda', 'transactions', 'sale_cs_1'), { type: 'sale_credit', orderId: 'cs_1', amount: 1000, currency: 'gbp', status: 'held_no_bank' });
+    });
+  });
+
+  it('lets a seller read their own balance and ledger', async () => {
+    await assertSucceeds(getDoc(doc(as('wanda'), 'wallets', 'wanda')));
+    await assertSucceeds(getDoc(doc(as('wanda'), 'wallets', 'wanda', 'transactions', 'sale_cs_1')));
+    await assertSucceeds(getDocs(collection(as('wanda'), 'wallets', 'wanda', 'transactions')));
+  });
+
+  it('hides them from everyone else', async () => {
+    await assertFails(getDoc(doc(as('bea'), 'wallets', 'wanda')));
+    await assertFails(getDocs(collection(as('bea'), 'wallets', 'wanda', 'transactions')));
+    await assertFails(getDoc(doc(anon(), 'wallets', 'wanda')));
+  });
+
+  it('never lets the app change a balance or the ledger, not even the owner', async () => {
+    await assertFails(updateDoc(doc(as('wanda'), 'wallets', 'wanda'), { availableBalance: 999999 }));
+    await assertFails(setDoc(doc(as('bea'), 'wallets', 'bea'), { availableBalance: 100 }));
+    await assertFails(deleteDoc(doc(as('wanda'), 'wallets', 'wanda')));
+    await assertFails(setDoc(doc(as('wanda'), 'wallets', 'wanda', 'transactions', 'fake'), { type: 'sale_credit', amount: 100 }));
+    await assertFails(updateDoc(doc(as('wanda'), 'wallets', 'wanda', 'transactions', 'sale_cs_1'), { amount: 999999 }));
+  });
+});

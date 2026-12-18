@@ -41,8 +41,8 @@ function extractWebhookSecrets(raw) {
 const DELIVERY_PENCE = { individual: 499, group: 350 };
 const MAX_BAG_ITEMS = 20;
 
-// Builds the Stripe Checkout lines for a bag. All items must come from one seller, because one
-// destination charge pays one connected account. Commission is on the items, not on delivery.
+// Builds the Stripe Checkout lines for a bag. All items must come from one seller, because each order
+// credits one seller's wallet. Commission is on the items, not on delivery.
 function bagCheckout({ items, buyerId, shipping }) {
   if (!Array.isArray(items) || items.length === 0) throw bagError('invalid-argument', 'Your bag is empty.');
   if (items.length > MAX_BAG_ITEMS) throw bagError('invalid-argument', `Pay for up to ${MAX_BAG_ITEMS} items at a time.`);
@@ -116,7 +116,7 @@ function payoutStatusFromAccount(account) {
   };
 }
 
-// Whether checkout may send a buyer's money to this seller (destination charge).
+// Whether Stripe can send money to this seller's connected account (transfers or charges on).
 function sellerCanBePaid(payout) {
   return !!payout?.stripeAccountId && (payout.transfersEnabled === true || payout.chargesEnabled === true);
 }
@@ -186,4 +186,129 @@ function explainError(err) {
   }
 }
 
-module.exports = { extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+// ---------------------------------------------------------------------------
+// Seller wallet (separate charges and transfers)
+// ---------------------------------------------------------------------------
+// Buyers pay KonnectS. The seller's share goes into their in-app wallet (wallets/{uid}), and they
+// withdraw it to their bank once Stripe payouts are on. All amounts are whole pence, GBP.
+
+// How long a sale stays "pending" before it can be withdrawn, as a stand-in for delivery confirmation
+// (the app has no "item received" step yet). Gives the buyer time to report a problem first.
+const SALE_HOLD_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// How one paid bag splits. The seller keeps the items and the delivery fee (they deliver), minus the
+// 5% commission on the items: the same split the old destination charge paid out.
+function saleSplit({ amountTotal, itemsPence, deliveryPence, commissionPence: fee }) {
+  const gross = Number(amountTotal);
+  if (!Number.isInteger(gross) || gross <= 0) throw new Error('Sale total must be positive pence.');
+  const delivery = Number.isInteger(Number(deliveryPence)) && Number(deliveryPence) >= 0 ? Number(deliveryPence) : 0;
+  const items = Number.isInteger(Number(itemsPence)) && Number(itemsPence) > 0 ? Number(itemsPence) : gross - delivery;
+  const platformFee = Number.isInteger(Number(fee)) && Number(fee) >= 0 ? Number(fee) : commissionPence(items);
+  const sellerNetAmount = gross - platformFee;
+  if (sellerNetAmount <= 0) throw new Error('Seller share must be positive pence.');
+  return { grossAmount: gross, itemsAmount: items, deliveryFee: delivery, platformFee, sellerNetAmount };
+}
+
+function saleAvailableAtMs(paidAtMs, holdDays = SALE_HOLD_DAYS) {
+  const days = Number.isFinite(Number(holdDays)) && Number(holdDays) >= 0 ? Number(holdDays) : SALE_HOLD_DAYS;
+  return paidAtMs + days * DAY_MS;
+}
+
+// Whether Stripe can send this seller money now (they finished onboarding and payouts are on).
+function sellerCanWithdraw(payout) {
+  return sellerCanBePaid(payout) && payout.payoutsEnabled === true;
+}
+
+// The wallet's balances for the current Stripe mode. Test-mode money never counts in live mode (and
+// the other way round), so a wallet from the other mode reads as empty and is replaced on next write.
+function walletBalances(data, livemode) {
+  const same = !!data && (data.livemode === true) === (livemode === true);
+  const n = v => (same && Number.isInteger(v) && v > 0 ? v : 0);
+  return {
+    sameMode: same,
+    pendingBalance: n(data?.pendingBalance),
+    availableBalance: n(data?.availableBalance),
+    totalEarned: n(data?.totalEarned),
+    totalWithdrawn: n(data?.totalWithdrawn),
+    // HMRC tax reserve: held back from each sale, kept apart from availableBalance. The seller can
+    // move it to available at any time (releaseTaxReserve).
+    taxReserveBalance: n(data?.taxReserveBalance),
+    // Running totals for the current UK tax year, used to estimate the tax each new sale adds.
+    taxYear: same && typeof data?.taxYear === 'string' ? data.taxYear : null,
+    taxYearGross: n(data?.taxYearGross),
+    taxYearFees: n(data?.taxYearFees),
+    withdrawalInProgress: same && typeof data?.withdrawalInProgress === 'string' ? data.withdrawalInProgress : null,
+  };
+}
+
+// Which held sale credits are old enough to withdraw. credits: [{ id, amount, availableAtMs, livemode }].
+function releasableCredits(credits, nowMs, livemode) {
+  const ready = credits.filter(c => (c.livemode === true) === (livemode === true)
+    && Number.isInteger(c.amount) && c.amount > 0 && Number.isFinite(c.availableAtMs) && c.availableAtMs <= nowMs);
+  return { ids: ready.map(c => c.id), amount: ready.reduce((sum, c) => sum + c.amount, 0) };
+}
+
+// Stripe errors that prove no transfer was made, so the balance can safely go back to the seller.
+// Anything else (network, Stripe outage) might have moved the money: keep the withdrawal open and
+// check Stripe again on the next request instead of rolling back and risking a double payment.
+function transferDefinitelyFailed(err) {
+  return ['StripeInvalidRequestError', 'StripePermissionError', 'StripeCardError', 'StripeAuthenticationError'].includes(err?.type)
+    || err?.konnectsConfig === true;
+}
+
+// What to tell a seller when a withdrawal could not be made.
+function withdrawalErrorMessage(err) {
+  if (err?.code === 'balance_insufficient' || /insufficient/i.test(err?.message || '')) {
+    return 'Money from your recent sales is still clearing with the card company. Please try again in a few days.';
+  }
+  if (/payouts|transfers|capabilit/i.test(err?.message || '')) {
+    return 'Stripe cannot send money to your account yet. Open payout setup and finish any missing details.';
+  }
+  return 'We could not send your money to your bank. Nothing was taken from your balance. Please try again later.';
+}
+
+// ---------------------------------------------------------------------------
+// Checkout and refund safety
+// ---------------------------------------------------------------------------
+
+// Stripe Checkout sessions last 24 hours by default, which leaves a long window for two buyers to
+// pay for the same one-off item. Bag sessions expire 30 to 45 minutes after they are made instead
+// (Stripe's minimum is 30). The 15-minute bucket goes into the idempotency key, so a retry inside the
+// bucket gets the same session and a later attempt gets a fresh one.
+const CHECKOUT_BUCKET_MS = 15 * 60 * 1000;
+function checkoutExpiry(nowMs) {
+  const bucket = Math.floor(nowMs / CHECKOUT_BUCKET_MS);
+  return { bucket, expiresAt: Math.floor(((bucket + 3) * CHECKOUT_BUCKET_MS) / 1000) };
+}
+
+// Item ids a paid session can no longer have: another order already sold them, or the seller took
+// them down or marked them sold. Such a payment is refunded, never credited to the seller.
+const GONE_STATUSES = ['sold', 'delivered', 'deleted', 'hidden'];
+function saleConflicts(items, sessionId) {
+  return items
+    .filter(i => !i || (i.soldOrderId ? i.soldOrderId !== sessionId : GONE_STATUSES.includes(i.status)))
+    .map(i => (i && i.id) || null);
+}
+
+// What a full refund of a sale does to the seller's wallet. A credit still on hold is taken back
+// from pending (and its tax hold from the reserve, as far as the reserve still holds it). A credit
+// the seller could already withdraw is not touched here: it needs a person to review it.
+function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
+  if (!credit) return { action: 'none' };
+  if (credit.reversed) return { action: 'already' };
+  if (credit.released) return { action: 'review', reason: 'credit_already_available' };
+  const amount = Number.isInteger(credit.amount) && credit.amount > 0 ? credit.amount : 0;
+  const hold = Number.isInteger(holdPence) && holdPence > 0 ? holdPence : 0;
+  return {
+    action: 'reverse',
+    wallet: {
+      ...wallet,
+      pendingBalance: Math.max(0, wallet.pendingBalance - amount),
+      taxReserveBalance: Math.max(0, wallet.taxReserveBalance - hold),
+      totalEarned: Math.max(0, wallet.totalEarned - (Number.isInteger(sellerNetAmount) ? sellerNetAmount : amount + hold)),
+    },
+  };
+}
+
+module.exports = { checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };

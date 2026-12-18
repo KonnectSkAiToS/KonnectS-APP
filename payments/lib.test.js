@@ -120,3 +120,86 @@ test('a bag is refused when it cannot be one Stripe payment', () => {
   assert.throws(() => bagCheckout({ items: [item({ price: 0 })], buyerId: 'b' }), /free or under 30p/);
   assert.throws(() => bagCheckout({ items: [], buyerId: 'b' }), /empty/);
 });
+
+const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage } = require('./lib');
+
+test('sale split: seller keeps items and delivery minus 5% on the items', () => {
+  assert.deepStrictEqual(saleSplit({ amountTotal: 12499, itemsPence: 12000, deliveryPence: 499, commissionPence: 600 }),
+    { grossAmount: 12499, itemsAmount: 12000, deliveryFee: 499, platformFee: 600, sellerNetAmount: 11899 });
+  // Old sessions without the breakdown fall back to commission on total minus delivery.
+  assert.strictEqual(saleSplit({ amountTotal: 1000 }).platformFee, 50);
+  assert.throws(() => saleSplit({ amountTotal: 0 }));
+});
+test('sale hold', () => {
+  assert.strictEqual(saleAvailableAtMs(0, 7), 7 * 86400000);
+  assert.strictEqual(saleAvailableAtMs(1000, 0), 1000);
+  assert.strictEqual(saleAvailableAtMs(0, 'x'), 7 * 86400000);
+});
+test('withdrawals need payouts on, not just an account', () => {
+  assert.strictEqual(sellerCanWithdraw(null), false);
+  assert.strictEqual(sellerCanWithdraw({ stripeAccountId: 'acct_1', transfersEnabled: true, payoutsEnabled: false }), false);
+  assert.strictEqual(sellerCanWithdraw({ stripeAccountId: 'acct_1', transfersEnabled: true, payoutsEnabled: true }), true);
+});
+test('wallet from the other Stripe mode reads as empty', () => {
+  const w = { livemode: false, pendingBalance: 500, availableBalance: 300, withdrawalInProgress: 'w1' };
+  assert.strictEqual(walletBalances(w, false).availableBalance, 300);
+  assert.strictEqual(walletBalances(w, false).withdrawalInProgress, 'w1');
+  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, taxReserveBalance: 0, taxYear: null, taxYearGross: 0, taxYearFees: 0, withdrawalInProgress: null });
+  const t = walletBalances({ livemode: true, taxReserveBalance: 260, taxYear: '2026-27', taxYearGross: 9000, taxYearFees: 400 }, true);
+  assert.strictEqual(t.taxReserveBalance, 260);
+  assert.strictEqual(t.taxYear, '2026-27');
+  assert.strictEqual(walletBalances({ livemode: false, taxReserveBalance: 260 }, true).taxReserveBalance, 0);
+  assert.strictEqual(walletBalances(undefined, false).pendingBalance, 0);
+  assert.strictEqual(walletBalances({ livemode: false, pendingBalance: -5 }, false).pendingBalance, 0);
+});
+test('only matured credits from the same mode are released', () => {
+  const credits = [
+    { id: 'a', amount: 100, availableAtMs: 10, livemode: false },
+    { id: 'b', amount: 200, availableAtMs: 99, livemode: false },
+    { id: 'c', amount: 300, availableAtMs: 10, livemode: true },
+  ];
+  assert.deepStrictEqual(releasableCredits(credits, 50, false), { ids: ['a'], amount: 100 });
+  assert.deepStrictEqual(releasableCredits(credits, 100, false), { ids: ['a', 'b'], amount: 300 });
+});
+test('only definite Stripe refusals roll a withdrawal back', () => {
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeInvalidRequestError' }), true);
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeConnectionError' }), false);
+  assert.strictEqual(transferDefinitelyFailed({ type: 'StripeAPIError' }), false);
+  assert.match(withdrawalErrorMessage({ code: 'balance_insufficient' }), /clearing/);
+});
+
+const { checkoutExpiry, saleConflicts, refundReversal } = require('./lib');
+
+test('checkoutExpiry: 30 to 45 minutes ahead, same bucket for retries', () => {
+  const t = Date.UTC(2026, 11, 18, 10, 7, 0);
+  const a = checkoutExpiry(t);
+  const b = checkoutExpiry(t + 5 * 60 * 1000);
+  assert.equal(a.bucket, b.bucket);
+  assert.equal(a.expiresAt, b.expiresAt);
+  for (const now of [t, t + 5 * 60 * 1000]) {
+    const ahead = a.expiresAt * 1000 - now;
+    assert.ok(ahead >= 30 * 60 * 1000 && ahead <= 45 * 60 * 1000, `ahead ${ahead}`);
+  }
+  assert.notEqual(checkoutExpiry(t + 15 * 60 * 1000).bucket, a.bucket);
+});
+
+test('saleConflicts: flags items another order sold or the seller took down', () => {
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'available' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_1' }], 'cs_1'), []);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold', soldOrderId: 'cs_2' }], 'cs_1'), ['a']);
+  assert.deepEqual(saleConflicts([{ id: 'a', status: 'sold' }, { id: 'b', status: 'deleted' }, { id: 'c', status: 'pending' }], 'cs_1'), ['a', 'b']);
+  assert.deepEqual(saleConflicts([null], 'cs_1'), [null]);
+});
+
+test('refundReversal: takes back a held credit, leaves an available one for review', () => {
+  const wallet = { pendingBalance: 900, availableBalance: 500, taxReserveBalance: 50, totalEarned: 2000, totalWithdrawn: 0 };
+  const r = refundReversal({ credit: { amount: 850, released: false }, holdPence: 100, wallet, sellerNetAmount: 950 });
+  assert.equal(r.action, 'reverse');
+  assert.equal(r.wallet.pendingBalance, 50);
+  assert.equal(r.wallet.taxReserveBalance, 0);
+  assert.equal(r.wallet.totalEarned, 1050);
+  assert.equal(r.wallet.availableBalance, 500);
+  assert.equal(refundReversal({ credit: { amount: 850, released: true }, wallet }).action, 'review');
+  assert.equal(refundReversal({ credit: { amount: 850, reversed: true }, wallet }).action, 'already');
+  assert.equal(refundReversal({ credit: null, wallet }).action, 'none');
+});
