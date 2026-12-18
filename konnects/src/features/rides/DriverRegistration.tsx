@@ -49,7 +49,7 @@ export function DriverRegistration({ uid }: { uid: string }) {
             Register as a driver
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            Before you can see or accept ride requests, our team checks these {progress.total} items.
+            Before you can take ride or Shop &amp; Drop requests, our team checks these {progress.total} items.
           </p>
         </div>
       </div>

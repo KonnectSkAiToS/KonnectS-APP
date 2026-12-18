@@ -163,3 +163,47 @@ test('only definite Stripe refusals roll a withdrawal back', () => {
   assert.strictEqual(transferDefinitelyFailed({ type: 'StripeAPIError' }), false);
   assert.match(withdrawalErrorMessage({ code: 'balance_insufficient' }), /clearing/);
 });
+
+// ---------- Shop & Drop errands ----------
+{
+  const { errandCheckout, errandPlatformFee } = require('./lib');
+  const order = (extra = {}) => ({
+    buyerId: 'cora', driverId: 'dave', status: 'awaiting_payment', itemsTotalPence: 4235,
+    store: { name: 'Tesco Camden' },
+    quote: { travelAllowancePence: 300, timeBlockPence: 600, timeBlocks: 2, driverCommissionPence: 200, platformFeePence: 0 },
+    ...extra,
+  });
+
+  test('errand fee is 5% of the service charge, rounded half up (same as the app and rules)', () => {
+    assert.strictEqual(errandPlatformFee(1700), 85);
+    assert.strictEqual(errandPlatformFee(10), 1);
+    assert.strictEqual(errandPlatformFee(9), 0);
+    assert.strictEqual(errandPlatformFee(0), 0);
+  });
+
+  test('errand checkout charges every part and recomputes the fee', () => {
+    const c = errandCheckout({ order: order(), buyerId: 'cora' });
+    assert.strictEqual(c.totalPence, 4235 + 300 + 1200 + 200 + 85);
+    assert.strictEqual(c.platformFeePence, 85); // not the 0 stored on the order
+    assert.strictEqual(c.driverNetPence, c.totalPence - 85);
+    assert.strictEqual(c.lines.reduce((s, l) => s + l.price_data.unit_amount, 0), c.totalPence);
+    assert.deepStrictEqual(c.lines.map(l => l.price_data.product_data.name), [
+      'Shopping at Tesco Camden (receipt total)', 'Travel allowance', 'Driver time (2 × 30 min)', 'Driver commission', 'KonnectS service fee',
+    ]);
+  });
+
+  test('a free service charges the shopping only, with no £0 lines', () => {
+    const c = errandCheckout({ order: order({ quote: { travelAllowancePence: 0, timeBlockPence: 0, timeBlocks: 1, driverCommissionPence: 0 } }), buyerId: 'cora' });
+    assert.strictEqual(c.totalPence, 4235);
+    assert.strictEqual(c.lines.length, 1);
+  });
+
+  test('errand checkout refuses the wrong buyer, the wrong stage and bad prices', () => {
+    const code = (fn) => { try { fn(); } catch (e) { return e.bagCode; } return null; };
+    assert.strictEqual(code(() => errandCheckout({ order: order(), buyerId: 'nina' })), 'permission-denied');
+    assert.strictEqual(code(() => errandCheckout({ order: order({ status: 'shopping' }), buyerId: 'cora' })), 'failed-precondition');
+    assert.strictEqual(code(() => errandCheckout({ order: order({ payment: { status: 'paid' } }), buyerId: 'cora' })), 'failed-precondition');
+    assert.strictEqual(code(() => errandCheckout({ order: order({ itemsTotalPence: 50001 }), buyerId: 'cora' })), 'failed-precondition');
+    assert.strictEqual(code(() => errandCheckout({ order: order({ itemsTotalPence: 10, quote: { travelAllowancePence: 0, timeBlockPence: 0, timeBlocks: 1, driverCommissionPence: 0 } }), buyerId: 'cora' })), 'failed-precondition');
+  });
+}

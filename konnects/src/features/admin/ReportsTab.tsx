@@ -4,6 +4,7 @@ import { reportStatusOf, safeImageSrc, type ReportStatus } from './adminLogic';
 import { Badge, Btn, Card, EmptyState, ErrorState, RefreshButton, Spinner, type Tone } from './ui';
 import { formatDate, friendlyError, useLoader } from './uiHelpers';
 import type { TabProps } from './types';
+import { AppMap } from '../map/AppMap';
 
 const STATUS_TONE: Record<ReportStatus, Tone> = { open: 'amber', investigating: 'blue', resolved: 'green' };
 const FILTERS: { id: ReportStatus | 'all'; label: string }[] = [
@@ -116,8 +117,10 @@ function SosList({ toast }: Pick<TabProps, 'toast'>) {
             <p className="mt-2 text-sm font-black text-slate-900">{a.userName || 'Unknown user'}</p>
             <p className="text-[11px] font-medium text-slate-500">Emergency contact: {a.contactName || '—'}{phone ? <> · <a className="font-bold text-indigo-600 underline" href={`tel:${phone}`}>{a.contactPhone}</a></> : null}</p>
             <p className="text-[11px] font-medium text-slate-500">{a.address || 'No address'}</p>
+            {hasCoords && (
+              <AppMap pins={[{ id: row.id, kind: 'report', lat: lat as number, lng: lng as number, label: a.address || 'SOS location' }]} className="mt-3 h-44" label="Map of the SOS location" />
+            )}
             <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
-              {hasCoords && <a className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-black uppercase tracking-wider text-slate-700 hover:bg-slate-50" href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noopener noreferrer">Open map</a>}
               {isActive && <Btn tone="primary" onClick={() => resolve(row)}>Mark resolved</Btn>}
             </div>
           </Card>

@@ -1212,6 +1212,169 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- Shop & Drop errands ----------
+    // A customer (customer mode) asks a driver to buy and drop off shopping. Client logic and the
+    // full flow: konnects/src/features/errands/model.ts. Tests: tests/rules/errands.rulestest.ts.
+    //   errand_orders/{id}                      buyer, assigned driver and admins only
+    //   errand_listings/{id}                    the anonymised card approved drivers see while open
+    //   errand_orders/{id}/errand_quotes/{uid}  one quote per approved driver
+    // Payment fields (`payment`, status 'paid') are written only by the payment server.
+    function errandPlaceOk(p) {
+      return p is map && p.keys().hasOnly(['name', 'address', 'lat', 'lng']) && p.keys().hasAll(['name', 'address', 'lat', 'lng']) &&
+             p.name is string && p.name.size() > 0 && p.name.size() <= 120 &&
+             p.address is string && p.address.size() > 0 && p.address.size() <= 300 &&
+             // Great Britain and Northern Ireland, with a margin.
+             p.lat is number && p.lat >= 49.5 && p.lat <= 61 &&
+             p.lng is number && p.lng >= -8.8 && p.lng <= 2.1;
+    }
+    // KonnectS keeps 5% of the driver's service charge, rounded half up. Same formula as
+    // konnects/src/features/errands/model.ts platformFeePence and payments/lib.js.
+    function errandPlatformFee(q) {
+      return math.floor(((q.travelAllowancePence + q.timeBlockPence * q.timeBlocks + q.driverCommissionPence) * 5 + 50) / 100);
+    }
+    function errandPricesOk(q) {
+      return q.travelAllowancePence is int && q.travelAllowancePence >= 0 && q.travelAllowancePence <= 5000 &&
+             q.timeBlockPence is int && q.timeBlockPence >= 0 && q.timeBlockPence <= 5000 &&
+             q.timeBlocks is int && q.timeBlocks >= 1 && q.timeBlocks <= 8 &&
+             q.driverCommissionPence is int && q.driverCommissionPence >= 0 && q.driverCommissionPence <= 5000;
+    }
+    function errandListing(orderId) {
+      return get(/databases/$(database)/documents/errand_listings/$(orderId)).data;
+    }
+
+    match /errand_orders/{orderId} {
+      function isValidErrandCreate(data) {
+        return data.keys().hasOnly(['buyerId', 'buyerName', 'store', 'dropoff', 'items', 'itemsEstimatePence', 'notes', 'status', 'createdAt']) &&
+               data.buyerId == request.auth.uid &&
+               data.buyerName is string && data.buyerName.size() <= 100 &&
+               errandPlaceOk(data.store) && errandPlaceOk(data.dropoff) &&
+               data.items is list && data.items.size() >= 1 && data.items.size() <= 40 &&
+               data.itemsEstimatePence is int && data.itemsEstimatePence >= 1 && data.itemsEstimatePence <= 50000 &&
+               data.notes is string && data.notes.size() <= 500 &&
+               data.status == 'open' &&
+               data.createdAt == request.time &&
+               // The open listing is written in the same batch and must match.
+               getAfter(/databases/$(database)/documents/errand_listings/$(orderId)).data.buyerId == request.auth.uid;
+      }
+      function isDriver() {
+        return isRealUser() && existing().get('driverId', '') == request.auth.uid;
+      }
+
+      allow read: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        resource.data.get('driverId', '') == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidErrandCreate(incoming());
+      allow update: if (
+        // Buyer cancels before the shopping starts.
+        (isRealUser() && isOwner(existing().buyerId) &&
+         existing().status in ['open', 'accepted'] &&
+         changed().hasOnly(['status', 'cancelledBy', 'updatedAt']) &&
+         incoming().status == 'cancelled' && incoming().cancelledBy == 'buyer') ||
+        // Buyer accepts one driver's quote: prices are copied from that quote exactly.
+        (isRealUser() && isOwner(existing().buyerId) &&
+         existing().status == 'open' &&
+         changed().hasOnly(['status', 'driverId', 'driverName', 'quote', 'updatedAt']) &&
+         incoming().status == 'accepted' &&
+         incoming().driverId is string &&
+         incoming().driverId != existing().buyerId &&
+         get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.status == 'offered' &&
+         incoming().driverName == get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.driverName &&
+         incoming().quote.keys().hasOnly(['travelAllowancePence', 'timeBlockPence', 'timeBlocks', 'driverCommissionPence', 'platformFeePence']) &&
+         incoming().quote.travelAllowancePence == get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.travelAllowancePence &&
+         incoming().quote.timeBlockPence == get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.timeBlockPence &&
+         incoming().quote.timeBlocks == get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.timeBlocks &&
+         incoming().quote.driverCommissionPence == get(/databases/$(database)/documents/errand_orders/$(orderId)/errand_quotes/$(incoming().driverId)).data.driverCommissionPence &&
+         incoming().quote.platformFeePence == errandPlatformFee(incoming().quote)) ||
+        // Assigned driver: at the store.
+        (isDriver() && existing().status == 'accepted' &&
+         changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'shopping') ||
+        // Assigned driver ticks items off while shopping.
+        (isDriver() && existing().status == 'shopping' &&
+         changed().hasOnly(['picked', 'updatedAt']) &&
+         incoming().picked is map && incoming().picked.size() <= 40) ||
+        // Assigned driver uploads the receipt and the real items total (and can correct it until paid).
+        (isDriver() && existing().status in ['shopping', 'awaiting_payment'] &&
+         changed().hasOnly(['status', 'itemsTotalPence', 'receipts', 'picked', 'updatedAt']) &&
+         incoming().status == 'awaiting_payment' &&
+         incoming().itemsTotalPence is int && incoming().itemsTotalPence >= 0 && incoming().itemsTotalPence <= 50000 &&
+         incoming().receipts is list && incoming().receipts.size() >= 1 && incoming().receipts.size() <= 5 &&
+         (!('picked' in incoming()) || (incoming().picked is map && incoming().picked.size() <= 40))) ||
+        // Assigned driver drops the shopping off, only after the payment server marked it paid.
+        (isDriver() && existing().status == 'paid' &&
+         changed().hasOnly(['status', 'updatedAt']) && incoming().status == 'delivered') ||
+        // Assigned driver pulls out before shopping.
+        (isDriver() && existing().status == 'accepted' &&
+         changed().hasOnly(['status', 'cancelledBy', 'updatedAt']) &&
+         incoming().status == 'cancelled' && incoming().cancelledBy == 'driver')
+      );
+      allow delete: if false;
+
+      match /errand_quotes/{driverId} {
+        function isValidQuote(data) {
+          return data.keys().hasOnly(['driverId', 'driverName', 'travelAllowancePence', 'timeBlockPence', 'timeBlocks',
+                   'driverCommissionPence', 'note', 'status', 'storeName', 'dropoffArea', 'createdAt', 'updatedAt']) &&
+                 data.driverId == driverId &&
+                 data.driverName is string && data.driverName.size() > 0 && data.driverName.size() <= 100 &&
+                 errandPricesOk(data) &&
+                 data.note is string && data.note.size() <= 300 &&
+                 data.status in ['offered', 'withdrawn'] &&
+                 data.storeName == errandListing(orderId).storeName &&
+                 data.dropoffArea == errandListing(orderId).dropoffArea;
+        }
+        function canQuote() {
+          return isRealUser() && isOwner(driverId) && notBlocked() && isVerifiedDriver() &&
+                 errandListing(orderId).status == 'open' &&
+                 errandListing(orderId).buyerId != request.auth.uid;
+        }
+        allow read: if isSignedIn() && (
+          isOwner(driverId) ||
+          get(/databases/$(database)/documents/errand_orders/$(orderId)).data.buyerId == request.auth.uid ||
+          isAdmin()
+        );
+        allow create: if canQuote() && isValidQuote(incoming()) && incoming().status == 'offered' && incoming().createdAt == request.time;
+        allow update: if canQuote() && isValidQuote(incoming()) &&
+                         changed().hasOnly(['travelAllowancePence', 'timeBlockPence', 'timeBlocks', 'driverCommissionPence', 'note', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // A driver's own quotes across all orders ("My quotes").
+    match /{path=**}/errand_quotes/{quoteId} {
+      allow read: if isSignedIn() && resource.data.driverId == request.auth.uid;
+    }
+
+    match /errand_listings/{orderId} {
+      function isValidListing(data, order) {
+        return data.keys().hasOnly(['buyerId', 'storeName', 'storeArea', 'storeLat', 'storeLng', 'dropoffArea',
+                 'dropoffLat', 'dropoffLng', 'itemCount', 'itemsEstimatePence', 'status', 'createdAt']) &&
+               data.buyerId == request.auth.uid && order.buyerId == request.auth.uid &&
+               data.storeName == order.store.name &&
+               data.storeLat == order.store.lat && data.storeLng == order.store.lng &&
+               data.storeArea is string && data.storeArea.size() > 0 && data.storeArea.size() <= 60 &&
+               data.dropoffArea is string && data.dropoffArea.size() > 0 && data.dropoffArea.size() <= 60 &&
+               // About 1 km: the open listing never shows the customer's exact address.
+               data.dropoffLat is number && math.abs(data.dropoffLat - order.dropoff.lat) <= 0.006 &&
+               data.dropoffLng is number && math.abs(data.dropoffLng - order.dropoff.lng) <= 0.006 &&
+               data.itemCount == order.items.size() &&
+               data.itemsEstimatePence == order.itemsEstimatePence &&
+               data.status == 'open' &&
+               data.createdAt == request.time;
+      }
+      allow read: if isSignedIn() && (
+        resource.data.buyerId == request.auth.uid ||
+        (resource.data.status == 'open' && isVerifiedDriver()) ||
+        isAdmin()
+      );
+      allow create: if isRealUser() && notBlocked() && !inWorkerMode() &&
+                       isValidListing(incoming(), getAfter(/databases/$(database)/documents/errand_orders/$(orderId)).data);
+      // The buyer closes it when they accept a quote or cancel.
+      allow update: if isRealUser() && isOwner(existing().buyerId) &&
+                       changed().hasOnly(['status']) && incoming().status == 'closed';
+      allow delete: if false;
+    }
+
     match /payout_accounts/{userId} {
       allow read: if isOwner(userId) || isAdmin();
       allow write: if false;

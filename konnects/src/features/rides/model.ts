@@ -178,10 +178,13 @@ export function timeAgo(value: unknown, now: number): string {
   return `${days} ${days === 1 ? 'day' : 'days'} ago`;
 }
 
-/** Google Maps directions to a point (preferred) or to an address. */
+/**
+ * Opens the person's own maps app at a point (preferred) or an address, with a
+ * geo: link. Never a Google Maps web link: KonnectS keeps people in the app.
+ */
 export function directionsUrl(target: LatLng | string): string {
-  const destination = typeof target === 'string' ? target : `${target.lat},${target.lng}`;
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+  if (typeof target === 'string') return `geo:0,0?q=${encodeURIComponent(target)}`;
+  return `geo:${target.lat},${target.lng}?q=${target.lat},${target.lng}`;
 }
 
 export function pickupPoint(ride: Pick<RideRequest, 'pickupLat' | 'pickupLng'>): LatLng | null {
