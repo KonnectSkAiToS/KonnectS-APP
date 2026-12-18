@@ -5,7 +5,9 @@ vi.mock('../lib/firebase', () => ({ db: {}, storage: {}, auth: {} }));
 import {
   normaliseShareCode, formatShareCode, validateRightToWork,
   badgeFor, canChange, validateVerificationFile, verificationContentType, verificationFileName,
-  verificationProgress, type VerificationDocRecord, type VerificationDocs, type VerificationDocStatus,
+  verificationProgress, validateVerificationMetadata, cleanVerificationMetadata,
+  VERIFICATION_REQUIREMENTS, VERIFICATION_DOC_TYPES,
+  type VerificationDocRecord, type VerificationDocs, type VerificationDocStatus,
 } from './verificationService';
 
 const rec = (docType: VerificationDocRecord['docType'], status: VerificationDocStatus): VerificationDocRecord => ({
@@ -15,10 +17,10 @@ const rec = (docType: VerificationDocRecord['docType'], status: VerificationDocS
 
 describe('verificationProgress', () => {
   it('counts nothing for a new user', () => {
-    expect(verificationProgress({})).toMatchObject({ done: 0, total: 7, percent: 0, canSubmit: false, allVerified: false });
+    expect(verificationProgress({})).toMatchObject({ done: 0, total: 9, percent: 0, canSubmit: false, allVerified: false });
   });
 
-  it('counts attached documents and only allows submit once all 4 are in', () => {
+  it('counts attached documents and only allows submit once all 9 are in', () => {
     const docs: VerificationDocs = { identity: rec('identity', 'uploaded'), drivingLicence: rec('drivingLicence', 'uploaded') };
     expect(verificationProgress(docs)).toMatchObject({ done: 2, canSubmit: false });
     docs.vehicleLogbook = rec('vehicleLogbook', 'uploaded');
@@ -28,8 +30,11 @@ describe('verificationProgress', () => {
     expect(verificationProgress(docs)).toMatchObject({ done: 5, canSubmit: false });
     docs.motCertificate = rec('motCertificate', 'uploaded');
     docs.phvVehicleLicence = rec('phvVehicleLicence', 'uploaded');
-    expect(verificationProgress(docs)).toMatchObject({ done: 7, percent: 100, canSubmit: true });
-    expect(verificationProgress(docs).readyToSubmit).toHaveLength(7);
+    expect(verificationProgress(docs)).toMatchObject({ done: 7, canSubmit: false });
+    docs.dbsCertificate = rec('dbsCertificate', 'uploaded');
+    docs.phvDriverLicence = rec('phvDriverLicence', 'uploaded');
+    expect(verificationProgress(docs)).toMatchObject({ done: 9, percent: 100, canSubmit: true });
+    expect(verificationProgress(docs).readyToSubmit).toHaveLength(9);
   });
 
   it('does not count a document that needs re-upload', () => {
@@ -46,6 +51,7 @@ describe('verificationProgress', () => {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'uploaded'),
       vehicleLogbook: rec('vehicleLogbook', 'pending_review'), motorInsurance: rec('motorInsurance', 'verified'),
       motCertificate: rec('motCertificate', 'verified'), phvVehicleLicence: rec('phvVehicleLicence', 'verified'),
+      dbsCertificate: rec('dbsCertificate', 'verified'), phvDriverLicence: rec('phvDriverLicence', 'verified'),
       rightToWork: rec('rightToWork', 'verified'),
     };
     const p = verificationProgress(docs);
@@ -58,6 +64,7 @@ describe('verificationProgress', () => {
       identity: rec('identity', 'verified'), drivingLicence: rec('drivingLicence', 'verified'),
       vehicleLogbook: rec('vehicleLogbook', 'verified'), motorInsurance: rec('motorInsurance', 'verified'),
       motCertificate: rec('motCertificate', 'verified'), phvVehicleLicence: rec('phvVehicleLicence', 'verified'),
+      dbsCertificate: rec('dbsCertificate', 'verified'), phvDriverLicence: rec('phvDriverLicence', 'verified'),
       rightToWork: rec('rightToWork', 'verified'),
     };
     expect(verificationProgress(docs)).toMatchObject({ allVerified: true, canSubmit: false, percent: 100 });
@@ -99,6 +106,58 @@ describe('file checks', () => {
     expect(verificationContentType({ type: 'image/jpg' })).toBe('image/jpeg');
     expect(verificationFileName('application/pdf', 123)).toBe('123.pdf');
     expect(verificationFileName('image/jpeg', 5)).toMatch(/^[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)$/);
+  });
+});
+
+describe('DBS + PHV driver licence requirements', () => {
+  it('has both as separate file documents, distinct from the PHV vehicle licence', () => {
+    expect(VERIFICATION_DOC_TYPES).toContain('dbsCertificate');
+    expect(VERIFICATION_DOC_TYPES).toContain('phvDriverLicence');
+    expect(VERIFICATION_DOC_TYPES).toContain('phvVehicleLicence');
+    expect(new Set(VERIFICATION_DOC_TYPES).size).toBe(VERIFICATION_DOC_TYPES.length);
+    const driver = VERIFICATION_REQUIREMENTS.find((r) => r.id === 'phvDriverLicence')!;
+    const vehicle = VERIFICATION_REQUIREMENTS.find((r) => r.id === 'phvVehicleLicence')!;
+    expect(driver.title).toMatch(/driver licence/);
+    expect(vehicle.title).toMatch(/vehicle licence/);
+  });
+
+  it('copy is honest: manual review, issued externally, no provider/liveness claim', () => {
+    const all = VERIFICATION_REQUIREMENTS.map((r) => [r.title, r.accepts, r.check, ...r.notes].join(' ')).join(' ');
+    expect(all).not.toMatch(/checked by an ID verification provider/i);
+    expect(all).toMatch(/manual/i);
+    expect(all).toMatch(/does not run a selfie\/liveness/i);
+    expect(all).toMatch(/not a live DBS Update Service check/i);
+    expect(all).toMatch(/Issued externally by TfL or your local council/);
+    expect(all).toMatch(/KonnectS cannot issue/);
+  });
+});
+
+describe('expiry / issuing-authority metadata', () => {
+  const today = new Date(2026, 11, 18);
+  it('requires expiry + issuer for a PHV driver licence and issuer for DBS', () => {
+    expect(validateVerificationMetadata('phvDriverLicence', {}, today)).toMatch(/expiry date/);
+    expect(validateVerificationMetadata('phvDriverLicence', { expiryDate: '2028-01-01' }, today)).toMatch(/who issued/);
+    expect(validateVerificationMetadata('phvDriverLicence', { expiryDate: '2028-01-01', issuingAuthority: 'TfL' }, today)).toBeNull();
+    expect(validateVerificationMetadata('dbsCertificate', {}, today)).toMatch(/who issued/);
+    expect(validateVerificationMetadata('dbsCertificate', { issuingAuthority: 'DBS' }, today)).toBeNull();
+  });
+
+  it('keeps legacy document types valid with no metadata, but validates what is given', () => {
+    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] as const) {
+      expect(validateVerificationMetadata(t, undefined, today), t).toBeNull();
+      expect(validateVerificationMetadata(t, {}, today), t).toBeNull();
+    }
+    expect(validateVerificationMetadata('motCertificate', { expiryDate: '2027-06-01' }, today)).toBeNull();
+    expect(validateVerificationMetadata('motCertificate', { expiryDate: '2026-12-17' }, today)).toMatch(/passed/);
+    expect(validateVerificationMetadata('motCertificate', { expiryDate: '2027-02-30' }, today)).toMatch(/real date/);
+    expect(validateVerificationMetadata('identity', { issuingAuthority: 'x' }, today)).toMatch(/who issued/);
+  });
+
+  it('cleans metadata for storage', () => {
+    expect(cleanVerificationMetadata({ expiryDate: ' 2028-01-01 ', issuingAuthority: ' TfL ' }))
+      .toEqual({ expiryDate: '2028-01-01', issuingAuthority: 'TfL' });
+    expect(cleanVerificationMetadata({ expiryDate: '', issuingAuthority: '  ' })).toEqual({});
+    expect(cleanVerificationMetadata(undefined)).toEqual({});
   });
 });
 

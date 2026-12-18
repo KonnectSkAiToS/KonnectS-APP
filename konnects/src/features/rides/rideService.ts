@@ -4,11 +4,11 @@
  */
 import {
   Timestamp, addDoc, collection, deleteField, doc, limit, onSnapshot, orderBy, query,
-  serverTimestamp, updateDoc, where, type FirestoreError,
+  serverTimestamp, setDoc, updateDoc, where, type FirestoreError,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../lib/firebase';
-import { REQUEST_TTL_MS, type LatLng, type RideRequest, type RideStatus, type VehicleClass } from './model';
+import { REQUEST_TTL_MS, buildFareQuote, generatePickupPin, hashPickupPin, type LatLng, type RideRequest, type RideStatus, type VehicleClass } from './model';
 import type { VehicleProfile, VehicleService } from '../vehicle/model';
 
 const rides = () => collection(db, 'ride_requests');
@@ -53,6 +53,7 @@ export interface NewRide {
   pickup: string;
   destination: string;
   pickupPoint: LatLng | null;
+  destinationPoint: LatLng | null;
   vehicleClass: VehicleClass;
   serviceType: VehicleService;
   tripDistanceMiles: number;
@@ -60,21 +61,48 @@ export interface NewRide {
 }
 
 export async function requestRide(ride: NewRide): Promise<string> {
+  const quote = buildFareQuote(ride.vehicleClass, ride.tripDistanceMiles);
+  const pin = generatePickupPin();
+  const pickupPinHash = await hashPickupPin(pin);
   const ref = await addDoc(rides(), {
     riderId: ride.riderId,
     riderName: ride.riderName.slice(0, 100),
     pickup: ride.pickup.slice(0, 300),
     destination: ride.destination.slice(0, 300),
     ...(ride.pickupPoint ? { pickupLat: ride.pickupPoint.lat, pickupLng: ride.pickupPoint.lng } : {}),
+    ...(ride.destinationPoint ? { destinationLat: ride.destinationPoint.lat, destinationLng: ride.destinationPoint.lng } : {}),
+    quoteState: quote.quoteState, quoteTariffVersion: quote.tariffVersion,
+    quoteBasePence: quote.basePence, quotePerMilePence: quote.perMilePence,
+    quoteDurationMinutes: quote.durationMinutes, quoteSurgeMultiplier: quote.surgeMultiplier,
+    quoteTollsPence: quote.tollsPence,
     vehicleClass: ride.vehicleClass,
     serviceType: ride.serviceType,
-    tripMiles: Math.round(ride.tripDistanceMiles * 10) / 10,
+    tripDistanceMiles: Math.round(ride.tripDistanceMiles * 10) / 10,
     fareEstimatePence: ride.fareEstimatePence,
     status: 'searching',
     createdAt: serverTimestamp(),
   });
+  // PIN hash lives in a rider-only private subdoc (never on the ride doc,
+  // which the driver can read — a 4-digit hash there is brute-forceable).
+  await setDoc(doc(db, 'ride_requests', ref.id, 'private', 'pickup'), { pickupPinHash, riderId: ride.riderId, createdAt: serverTimestamp() });
+  try { localStorage.setItem(`konnects_pickup_pin_${ref.id}`, pin); } catch { /* rider can message driver */ }
   return ref.id;
 }
+export const storedPickupPin = (rideId: string) => { try { return localStorage.getItem(`konnects_pickup_pin_${rideId}`); } catch { return null; } };
+export async function addBreadcrumb(rideId: string, driverId: string, point: LatLng & {speed?: number}) {
+  await addDoc(collection(db, 'ride_requests', rideId, 'breadcrumbs'), {
+    driverId, lat: point.lat, lng: point.lng, ...(point.speed ? { speed: point.speed } : {}), createdAt: serverTimestamp(),
+  });
+}
+export async function raiseSafetyAlert(rideId: string, userId: string, point: LatLng | null) {
+  await addDoc(collection(db, 'safety_alerts'), {
+    rideId, userId, status: 'open', ...(point ? { lat: point.lat, lng: point.lng } : {}), createdAt: serverTimestamp(),
+  });
+}
+const confirmCashFn = httpsCallable<{ rideId: string }, { confirmed: boolean }>(functions, 'confirmCashRidePayment');
+export const confirmCashRidePayment = (rideId: string) => confirmCashFn({ rideId }).then((r) => r.data);
+const verifyPinFn = httpsCallable<{ rideId: string; pin: string }, { verified: boolean }>(functions, 'verifyPickupPin');
+export const verifyPickupPinRemote = (rideId: string, pin: string) => verifyPinFn({ rideId, pin }).then((r) => r.data);
 
 const update = (rideId: string, patch: Record<string, unknown>) =>
   updateDoc(doc(db, 'ride_requests', rideId), { ...patch, updatedAt: serverTimestamp() });
@@ -91,7 +119,7 @@ export const advanceRide = (rideId: string, status: RideStatus) => update(rideId
 export const releaseRide = (rideId: string) =>
   update(rideId, { status: 'searching', driverId: deleteField(), driverName: deleteField(), driverVehicle: deleteField(), driverPerMilePence: deleteField() });
 
-export type RidePaymentKind = 'base' | 'extra_full' | 'extra_half';
+export type RidePaymentKind = 'base' | 'extra_full' | 'extra_half' | 'tip';
 
 const createRideCheckoutSession = httpsCallable<
   { rideId: string; kind: RidePaymentKind; returnUrl: string }, { url: string }

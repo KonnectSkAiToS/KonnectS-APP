@@ -28,7 +28,7 @@ export interface UserProfile {
   lastName?: string;
   fullName?: string;
   dateOfBirth?: string;
-  /** Set only by support staff once all driver verification items (incl. MOT + PHV licence) are approved. Unlocks offering rides. */
+  /** Set only by support staff once all 9 driver verification items (incl. DBS, PHV driver + vehicle licences, MOT) are manually approved. Unlocks offering rides. */
   driverVerified?: boolean;
   /** Public-safe vehicle (size/type/wheels); required before accepting rides. See features/vehicle. */
   vehicle?: VehicleProfile;

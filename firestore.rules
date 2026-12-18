@@ -88,10 +88,19 @@ service cloud.firestore {
              v.makeModel is string && v.makeModel.size() > 0 && v.makeModel.size() <= 60 &&
              v.photoUrl is string && v.photoUrl.size() <= 2048 && v.photoUrl.matches('https://.*') &&
              v.licenceCategory in ['AM', 'A1', 'A2', 'A', 'B', 'C1', 'C', 'D1', 'D'] &&
+             // Licence category must fit the vehicle kind (mirrors features/vehicle/model.ts):
+             // motorcycle AM/A, car/van B or higher, minibus D1/D, truck/tanker C1/C, bus D.
+             ((v.type == 'motorcycle' && v.licenceCategory in ['AM', 'A1', 'A2', 'A']) ||
+              (v.type in ['car', 'van', 'luton_van', 'pickup'] && v.licenceCategory in ['B', 'C1', 'C', 'D1', 'D']) ||
+              (v.type in ['truck_lorry', 'tanker_lorry'] && v.licenceCategory in ['C1', 'C']) ||
+              (v.type == 'minibus' && v.licenceCategory in ['D1', 'D']) ||
+              (v.type == 'bus' && v.licenceCategory == 'D') ||
+              v.type == 'other') &&
              v.services is list && v.services.size() >= 1 && v.services.size() <= 3 &&
              v.services.hasOnly(['passenger', 'commercial', 'packers_movers']) &&
              v.seats is int && v.seats >= 0 && v.seats <= 60 &&
-             (!('passenger' in v.services) || v.seats >= 1) &&
+             // Passenger work: 1-8 passenger seats (taxi/PHV limit).
+             (!('passenger' in v.services) || (v.seats >= 1 && v.seats <= 8)) &&
              (!('loadCapacityKg' in v) || (v.loadCapacityKg is number && v.loadCapacityKg >= 1 && v.loadCapacityKg <= 44000)) &&
              (!('loadVolumeM3' in v) || (v.loadVolumeM3 is number && v.loadVolumeM3 >= 0.1 && v.loadVolumeM3 <= 120)) &&
              (!('commercial' in v.services || 'packers_movers' in v.services) ||
@@ -852,6 +861,10 @@ service cloud.firestore {
     }
 
     // ---------- 15. Safety alerts ----------
+    match /ride_audit/{auditId} {
+      allow read: if isAdmin();
+      allow write: if false; // server-only (payments Admin SDK)
+    }
     match /safety_alerts/{alertId} {
       allow read: if isSignedIn();
       allow create: if isRealUser() &&
@@ -1078,12 +1091,26 @@ service cloud.firestore {
     // Owner: uploaded -> pending_review (submit). Replace or delete only while uploaded / needs_reupload.
     // Reviewers (support portal, audited) move pending_review -> verified / needs_reupload.
     match /users/{userId}/verification_documents/{docType} {
+      // Expiry / issuing-authority metadata: optional on legacy document types
+      // (old records without it stay valid), required where the document is
+      // meaningless without it (PHV driver licence expiry + issuer, DBS issuer).
+      function verificationMetadataOk(d) {
+        return (!('expiryDate' in d) ||
+                  (d.expiryDate is string &&
+                   d.expiryDate.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'))) &&
+               (!('issuingAuthority' in d) ||
+                  (d.issuingAuthority is string && d.issuingAuthority.size() >= 2 && d.issuingAuthority.size() <= 80)) &&
+               (docType != 'phvDriverLicence' || ('expiryDate' in d && 'issuingAuthority' in d)) &&
+               (docType != 'dbsCertificate' || 'issuingAuthority' in d);
+      }
       function verificationDocShapeOk() {
         let d = incoming();
         return d.keys().hasOnly(['docType', 'status', 'storage', 'path', 'fileName', 'contentType',
-                                 'size', 'source', 'uploadedAt', 'updatedAt']) &&
+                                 'size', 'source', 'expiryDate', 'issuingAuthority', 'uploadedAt', 'updatedAt']) &&
           d.docType == docType &&
-          docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
+          docType in ['identity', 'drivingLicence', 'dbsCertificate', 'phvDriverLicence',
+                      'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
+          verificationMetadataOk(d) &&
           d.status == 'uploaded' &&
           d.storage in ['firebase', 'aws'] &&
           d.path is string && d.path.size() > 0 && d.path.size() <= 300 &&
@@ -1118,7 +1145,16 @@ service cloud.firestore {
         (existing().status == 'uploaded' &&
           changed().hasOnly(['status', 'submittedAt', 'updatedAt']) &&
           incoming().status == 'pending_review' &&
-          incoming().submittedAt == request.time && incoming().updatedAt == request.time)
+          incoming().submittedAt == request.time && incoming().updatedAt == request.time) ||
+        // Add/fix expiry + issuing-authority details without re-uploading the file
+        (existing().status in ['uploaded', 'needs_reupload'] &&
+          docType in ['identity', 'drivingLicence', 'dbsCertificate', 'phvDriverLicence',
+                      'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
+          changed().hasOnly(['expiryDate', 'issuingAuthority', 'updatedAt']) &&
+          changed().size() >= 2 &&
+          ('expiryDate' in incoming() || 'issuingAuthority' in incoming()) &&
+          verificationMetadataOk(incoming()) &&
+          incoming().updatedAt == request.time)
       );
       allow delete: if isRealUser() && isOwner(userId) && existing().status in ['uploaded', 'needs_reupload'];
     }
@@ -1218,8 +1254,9 @@ service cloud.firestore {
     match /ride_requests/{rideId} {
       function isValidRideCreate(data) {
         return data.keys().hasOnly(['riderId', 'riderName', 'pickup', 'destination',
-                 'pickupLat', 'pickupLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt',
-                 'serviceType', 'tripDistanceMiles']) &&
+                 'pickupLat', 'pickupLng', 'destinationLat', 'destinationLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt',
+                 'serviceType', 'tripDistanceMiles', 'quoteState', 'quoteTariffVersion', 'quoteBasePence',
+                 'quotePerMilePence', 'quoteDurationMinutes', 'quoteSurgeMultiplier', 'quoteTollsPence']) &&
                data.riderId == request.auth.uid &&
                data.pickup is string && data.pickup.size() > 0 && data.pickup.size() <= 300 &&
                data.destination is string && data.destination.size() > 0 && data.destination.size() <= 300 &&
@@ -1231,7 +1268,9 @@ service cloud.firestore {
                (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180)) &&
                (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100)) &&
                (!('serviceType' in data) || data.serviceType in ['passenger', 'commercial', 'packers_movers']) &&
-               (!('tripDistanceMiles' in data) || (data.tripDistanceMiles is number && data.tripDistanceMiles > 0 && data.tripDistanceMiles <= 1000));
+               (!('tripDistanceMiles' in data) || (data.tripDistanceMiles is number && data.tripDistanceMiles > 0 && data.tripDistanceMiles <= 1000)) &&
+               (!('quoteState' in data) || data.quoteState == 'locked') &&
+               (!('quoteSurgeMultiplier' in data) || data.quoteSurgeMultiplier == 1);
       }
       allow read: if isSignedIn() && (
         resource.data.get('riderId', '') == request.auth.uid ||
@@ -1250,6 +1289,7 @@ service cloud.firestore {
         // A verified driver in worker mode claims an unassigned searching ride (not their own request).
         (isVerifiedDriver() &&
          existing().status == 'searching' &&
+         request.time < existing().createdAt + duration.value(30, 'm') &&
          !('driverId' in existing()) &&
          existing().riderId != request.auth.uid &&
          changed().hasOnly(['driverId', 'driverName', 'driverVehicle', 'driverPerMilePence', 'status', 'updatedAt']) &&
@@ -1279,6 +1319,10 @@ service cloud.firestore {
          !('driverName' in incoming()) &&
          !('driverVehicle' in incoming()) &&
          !('driverPerMilePence' in incoming())) ||
+        (isOwner(existing().get('driverId', '')) &&
+         existing().status in ['accepted', 'driver_arriving'] &&
+         changed().hasOnly(['pickupPinVerified', 'updatedAt']) &&
+         incoming().pickupPinVerified == true) ||
         // Driver requests extra for a diversion after arrival (base fare
         // already paid). Capped at the fare and at £50, once only. The
         // rider accepts (pays full) or rejects (pays half) via Stripe
@@ -1296,6 +1340,33 @@ service cloud.firestore {
          incoming().extraReason.size() <= 200)
       );
       allow delete: if false;
+      // GPS breadcrumbs: assigned driver writes, rider+driver read only (UK GDPR minimisation).
+      match /private/{docId} {
+        function ride() { return get(/databases/$(database)/documents/ride_requests/$(rideId)).data; }
+        allow read: if isSignedIn() && ride().get('riderId','') == request.auth.uid;
+        allow create: if isRealUser() && docId == 'pickup' && ride().get('riderId','') == request.auth.uid &&
+          incoming().keys().hasOnly(['pickupPinHash','riderId','createdAt']) &&
+          incoming().riderId == request.auth.uid && incoming().createdAt == request.time &&
+          incoming().pickupPinHash is string && incoming().pickupPinHash.size() == 64;
+        allow update, delete: if false;
+      }
+      match /breadcrumbs/{pointId} {
+        function ride() { return get(/databases/$(database)/documents/ride_requests/$(rideId)).data; }
+        allow read: if isSignedIn() && (ride().get('riderId','') == request.auth.uid || ride().get('driverId','') == request.auth.uid);
+        allow create: if isRealUser() && ride().get('driverId','') == request.auth.uid &&
+          ride().status in ['driver_arriving','in_progress'] &&
+          incoming().keys().hasOnly(['driverId','lat','lng','speed','createdAt']) &&
+          incoming().driverId == request.auth.uid && incoming().createdAt == request.time &&
+          incoming().lat is number && incoming().lng is number;
+        allow update, delete: if false;
+      }
+    }
+    match /safety_alerts/{alertId} {
+      allow create: if isRealUser() && incoming().userId == request.auth.uid &&
+        incoming().status == 'open' && incoming().createdAt == request.time &&
+        incoming().keys().hasOnly(['rideId','userId','status','lat','lng','createdAt']);
+      allow read: if isSupport() || isOwner(resource.data.userId);
+      allow update, delete: if false;
     }
 
     match /payout_accounts/{userId} {

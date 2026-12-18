@@ -180,3 +180,55 @@ never refunds the base fare; a paid ride cancelled before completion is
 refunded with `refundRidePayment`. Duplicate/extra payments for an already
 paid ride are refunded by the webhook. Ride commission follows the same dated launch window as the marketplace (below).
 No new Stripe webhook events are needed (same `checkout.session.*`).
+
+## Cash rides, tips, tolls, receipts and the ride audit archive
+
+- **Cash** (`confirmCashRidePayment`, driver only): the rider pays the minimum
+  fare shown at accept in cash and the assigned driver confirms receipt. The
+  ride is marked `paymentStatus: 'paid'`, `paymentMethod: 'cash'`,
+  `paymentSettled: true` (the driver already has the money, so there is no
+  wallet credit and `settleRidePayment` cannot double-pay it). KonnectS's
+  commission for the dated window (0% first two months, then 5%) is debited
+  from the driver's wallet — available balance first, then pending; any
+  shortfall is carried as `wallets/{uid}.commissionDueBalance`, cleared from
+  the next ride credits and blocking withdrawal until cleared. At 0% nothing
+  is debited. Idempotent via the `ride_cash_<rideId>` wallet transaction doc.
+  A diversion/tolls extra or a tip can still be paid by card after a cash
+  fare. Note: the callable reads the Stripe mode for wallet consistency, so
+  a valid (test) Stripe key must be configured even for cash.
+- **Tips** (`createRideCheckoutSession` with `kind: 'tip'`,
+  `tipAmountPence` 30p–£50): after a completed, paid ride, once per ride.
+  The driver keeps 100% (no commission on tips); credited to the wallet like
+  an extra. Sets `tipStatus/tipPaidAmountPence` on the ride.
+- **Tolls extras**: if the driver's `extraReason` reads as tolls / congestion
+  / ULEZ / parking / Dartford / bridge or road charge (`classifyExtraReason`
+  in `lib.js`), the extra is treated as a pass-through cost and no commission
+  is taken; diversion/other extras keep the normal commission. The accept-in-
+  full / reject-pays-half rule still applies to the amount. Both decisions
+  (no commission on tips/tolls) need Kamal's confirmation.
+- **Receipt split** (`rideReceiptSplit` in `lib.js`): gross, commission,
+  HMRC tax-reserve estimate (extra tax this payment adds to the driver's tax
+  year so far, via `taxCalculator.reserveForSale`; 0 when the tax year has no
+  configured figures), driver net and net-after-reserve. Estimate only — no
+  reserve is actually held on ride credits today (unlike marketplace sales),
+  and the YTD basis stored in the audit is the wallet's marketplace tax-year
+  totals, so it understates ride-only earnings until ride YTD is tracked.
+- **Audit archive** (`ride_audit/{id}`): one server-written, append-only doc
+  per ride money event — `ride_payment`, `ride_cash_payment`, `ride_extra_*`,
+  `ride_tip`, `ride_settlement` — created in the same transaction as the
+  money move, with the receipt-split snapshot, method, session/intent ids and
+  extra reason. Firestore rules: admins read, nobody writes from the app.
+- **Checkout payment methods**: sessions set `payment_method_types: ['card']`
+  with `request_three_d_secure: 'automatic'` (Stripe requests 3DS when UK
+  SCA/issuer rules require it). Apple Pay and Google Pay are wallet
+  presentations of card inside Stripe Checkout, not separate
+  `payment_method_types` values: they appear automatically on supported
+  devices/browsers once enabled in the Stripe Dashboard (Settings >
+  Payments; Apple Pay also needs domain verification for konnects.uk). Until
+  that dashboard step is done, only card entry is guaranteed — do not
+  advertise Apple/Google Pay before verifying in test mode.
+- **Connect payout state** (already existing, verified): `payoutStatusFromAccount`
+  maps v1 Express and v2 recipient accounts (`transfers` capability) to
+  onboarding/pending_verification/restricted/active in `payout_accounts/{uid}`,
+  kept in sync by `refreshPayoutStatus` and the `account.updated` webhook;
+  `sellerCanWithdraw` gates withdrawals. Covered by `lib.test.js`.

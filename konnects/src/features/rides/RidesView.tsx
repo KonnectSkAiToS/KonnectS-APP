@@ -108,6 +108,7 @@ export function RidesView({ onChat }: { onChat: (id: string, name: string) => vo
         pickup: draft.pickup.trim() || quote.pickup.label,
         destination: draft.destination.trim() || quote.destination.label,
         pickupPoint: quote.pickup,
+        destinationPoint: quote.destination,
         vehicleClass: draft.vehicleClass,
         serviceType: draft.serviceType,
         tripDistanceMiles: quote.miles,

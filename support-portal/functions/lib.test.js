@@ -56,6 +56,12 @@ test('verification files: only the path inside that user and document folder', (
   assert.equal(verificationFilePath('vic', 'identity', rec('verifications/vic/drivingLicence/1.jpg')), null);
   assert.equal(verificationFilePath('vic', 'identity', rec('verifications/vic/identity/../../eve/x.jpg')), null);
   assert.equal(verificationFilePath('vic', 'identity', rec('documents/vic/a.pdf', 'aws')), null);
+  assert.equal(verificationFilePath('vic', 'dbsCertificate', rec('verifications/vic/dbsCertificate/1.pdf')), 'verifications/vic/dbsCertificate/1.pdf');
+  assert.equal(verificationFilePath('vic', 'phvDriverLicence', rec('verifications/vic/phvDriverLicence/1.jpg')), 'verifications/vic/phvDriverLicence/1.jpg');
+  assert.equal(verificationFilePath('vic', 'phvVehicleLicence', rec('verifications/vic/phvVehicleLicence/1.jpg')), 'verifications/vic/phvVehicleLicence/1.jpg');
+  assert.equal(verificationFilePath('vic', 'motCertificate', rec('verifications/vic/motCertificate/1.jpg')), 'verifications/vic/motCertificate/1.jpg');
+  // Driver licence path must not open under the vehicle licence type, or vice versa.
+  assert.equal(verificationFilePath('vic', 'phvVehicleLicence', rec('verifications/vic/phvDriverLicence/1.jpg')), null);
   assert.equal(verificationFilePath('vic', 'passport', rec('verifications/vic/passport/1.jpg')), null);
   assert.equal(verificationFilePath('', 'identity', rec('verifications//identity/1.jpg')), null);
 });

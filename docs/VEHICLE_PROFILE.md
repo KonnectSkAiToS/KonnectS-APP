@@ -16,9 +16,9 @@ booking/payment.
 | Size | `small` / `medium` / `large` / `extra_large` |
 | Kind | `motorcycle` (2-wheeler), `car`, `van`, `luton_van`, `pickup`, `truck_lorry`, `tanker_lorry`, `minibus`, `bus`, `other` (+ detail) |
 | Wheels | `4`, `6` (prominent), `2`, `3`, `8+`, `other` |
-| UK licence category | `AM A1 A2 A B C1 C D1 D` |
+| UK licence category | `AM A1 A2 A B C1 C D1 D`, must fit the kind: motorcycle AM/A, car/van B+, minibus D1/D, truck/tanker C1/C, bus D (model + rules) |
 | Work offered | any of `passenger`, `commercial`, `packers_movers` |
-| Seats | passenger seats, not counting driver (≥1 for passenger work) |
+| Seats | passenger seats, not counting driver (1–8 for passenger work — taxi/PHV cap, model + rules) |
 | Load (commercial/movers) | `loadCapacityKg` + `loadVolumeM3` |
 | House size (movers) | `studio` / `one_bed` / `two_bed` / `three_bed` / `four_bed_plus` |
 | Range | `maxDistanceMiles`, `maxHours` per job |
@@ -37,9 +37,15 @@ trips within their max distance.
 
 Uploaded through the existing verification flow
 (`users/{uid}/verification_documents/{docType}`, Storage `verifications/…`),
-readable by owner + admin/support only: identity, driving licence, V5C
-logbook, motor insurance, **MOT certificate** and **taxi/PHV vehicle licence**
-(new in this change). The full registration plate stays in private
+readable by owner + admin/support only: identity, driving licence, **DBS
+certificate**, **taxi/PHV driver licence** (the person, separate from the
+vehicle licence), V5C logbook, motor insurance, MOT certificate, **taxi/PHV
+vehicle licence** and right to work — 9 items, manual review only (no
+ID-provider/liveness, DBS Update Service or TfL/council lookup; DBS/TfL/
+council issue those documents externally). Expiry date + issuing authority
+are captured where the document has them (required for PHV driver licence
+expiry+issuer and DBS issuer; optional elsewhere so legacy records without
+metadata stay valid). The full registration plate stays in private
 `users/{uid}.vehicleRegistration` and is only shown masked (`••• XYZ`).
 
 ## UK research behind the categories (checked 2026-12-18)
@@ -59,8 +65,8 @@ logbook, motor insurance, **MOT certificate** and **taxi/PHV vehicle licence**
   http://removaldude.co.uk/removal-van-size-guide/ and
   https://thevanhirereview.com/van-sizes
 
-These are guidance for the form's hints, not legal advice: staff still check
-licence/insurance/PHV documents before `driverVerified` is set.
+These are guidance for the form's hints, not legal advice: staff still manually
+check licence/DBS/insurance/PHV documents before `driverVerified` is set.
 
 ## Price + payment integration (PR #123)
 

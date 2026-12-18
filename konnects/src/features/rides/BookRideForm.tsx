@@ -230,7 +230,7 @@ export function BookRideForm({ draft, setDraft, requesting, onRequest }: BookRid
       {readyMiles !== null && (
         <p className="text-sm text-slate-600 dark:text-slate-300">
           About {formatMiles(readyMiles)} by road. {FARES[vehicleClass].label} is {formatPence(FARES[vehicleClass].basePence)} plus{' '}
-          {formatPence(FARES[vehicleClass].perMilePence)} a mile. The final fare can change with the route and traffic.
+          {formatPence(FARES[vehicleClass].perMilePence)} a mile. Locked upfront PHV fare for this quote. No surge. Tolls/charges only if agreed; diversion extra is agreed after arrival (accept full or reject and pay half).
         </p>
       )}
 
@@ -246,7 +246,7 @@ export function BookRideForm({ draft, setDraft, requesting, onRequest }: BookRid
                 : 'See prices'}
         </button>
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-          A KonnectS driver near you accepts the request. You pay the driver directly.
+          A KonnectS driver near you accepts the request. Pay the minimum in the app when your driver accepts.
         </p>
       </div>
     </form>

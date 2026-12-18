@@ -194,3 +194,31 @@ describe('minimum fare seam', () => {
     expect(minimumFarePence(ride({ driverPerMilePence: 200, tripDistanceMiles: 4.25 }))).toBe(850);
   });
 });
+
+describe('UK flow map: fare lock, PIN, receipt', () => {
+  it('locks an upfront PHV quote with no surge', async () => {
+    const m = await import('./model');
+    const q = m.buildFareQuote('standard', 10);
+    expect(q.quoteState).toBe('locked'); expect(q.surgeMultiplier).toBe(1);
+    expect(q.totalPence).toBe(350 + 1800); expect(q.durationMinutes).toBeGreaterThan(0);
+  });
+  it('PIN is hashed and verifies only the right PIN', async () => {
+    const m = await import('./model');
+    const pin = m.generatePickupPin(() => 0.1234); expect(pin).toBe('1234');
+    const hash = await m.hashPickupPin(pin);
+    expect(hash).toHaveLength(64); expect(await m.verifyPickupPin('1234', hash)).toBe(true);
+    expect(await m.verifyPickupPin('9999', hash)).toBe(false);
+  });
+  it('receipt splits gross, commission, tax estimate and driver net', async () => {
+    const m = await import('./model');
+    const ride = { id:'abc', fareEstimatePence:1000, paidAmountPence:1000, extraPaidAmountPence:250, extraStatus:'paid_half', tipPence:100 } as never;
+    const r = m.buildReceipt(ride, 0, 200);
+    expect(r.grossPence).toBe(1350); expect(r.driverNetPence).toBe(1150); expect(r.adjustmentPence).toBe(350);
+  });
+  it('dispatch categories are UK-adapted', async () => {
+    const m = await import('./model');
+    expect(m.dispatchCategory('car','passenger')).toBe('car_phv');
+    expect(m.dispatchCategory('motorcycle','passenger')).toBe('bike_taxi');
+    expect(m.dispatchCategory('van','packers_movers')).toBe('commercial');
+  });
+});

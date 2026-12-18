@@ -4,9 +4,9 @@ import { Avatar, panel, primaryButton, secondaryButton } from '../showcase/ui';
 import {
   directionsUrl, driverCanRelease, extraCapPence, extraHalfPence, formatPence, isBasePaid, isExpired,
   minimumFarePence, nextDriverStep, paymentStatusLabel, pickupPoint, riderCanCancel, riderCanPayBase,
-  statusHeadline, timeAgo, type RideRequest, type RideRole, type RideStatus,
+  buildReceipt, statusHeadline, timeAgo, type RideRequest, type RideRole, type RideStatus,
 } from './model';
-import type { RidePaymentKind } from './rideService';
+import { raiseSafetyAlert, storedPickupPin, type RidePaymentKind } from './rideService';
 import { ConfirmButton, RouteLine, TripProgress, VehicleBadge } from './RideParts';
 import { VehicleSummaryLine } from '../vehicle/VehicleProfileForm';
 import { parseVehicle, quoteForTrip } from '../vehicle/model';
@@ -111,6 +111,18 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
         </div>
       )}
 
+      {role === 'rider' && ride.driverId && ride.status !== 'completed' && (
+        <p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">
+          Pickup PIN: <strong>{storedPickupPin(ride.id) ?? 'check your messages'}</strong> — tell it to your driver at pickup. Quote {ride.id.slice(0,8)} locked{ride.quoteDurationMinutes ? ` · about ${ride.quoteDurationMinutes} min` : ''} · no surge.
+        </p>
+      )}
+      {ride.driverId && ride.status === 'in_progress' && (
+        <button type="button" className={`${secondaryButton} w-full`} onClick={() => {
+          navigator.geolocation?.getCurrentPosition(
+            (pos) => void raiseSafetyAlert(ride.id, role === 'rider' ? ride.riderId : (ride.driverId ?? ''), { lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            () => void raiseSafetyAlert(ride.id, role === 'rider' ? ride.riderId : (ride.driverId ?? ''), null));
+        }}>SOS — alert KonnectS support (call 999 in an emergency)</button>
+      )}
       {ride.status !== 'searching' && (
         <div className="space-y-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700" aria-label="Payment">
           <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
@@ -217,6 +229,15 @@ export function RidePaymentCard({ ride, role, busy, onPay, onRequestExtra, onRef
       <h2 className="text-base font-semibold text-slate-900 dark:text-white">
         {ride.status === 'completed' ? 'Trip completed — payment' : 'Cancelled ride — payment'}
       </h2>
+      {ride.status === 'completed' && (
+        <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60" aria-label="Receipt">
+          <p className="font-semibold">Receipt · quote {ride.id.slice(0,8)}</p>
+          {buildReceipt(ride).lines.map((l) => (
+            <p key={l.label} className="flex justify-between"><span>{l.label}</span><span>{formatPence(Math.abs(l.pence))}</span></p>
+          ))}
+          <p className="mt-1 text-xs text-slate-500">Card / Apple Pay / Google Pay via Stripe Checkout (3DS/SCA where required). Cash: driver confirms receipt in app; commission is debited from driver wallet. Tax reserve is an estimate only — KonnectS does not pay HMRC for you.</p>
+        </div>
+      )}
       <p className="text-sm text-slate-600 dark:text-slate-300">
         {paymentStatusLabel(ride, role)}
         {ride.driverEarningsPence ? ` · Driver earnings ${formatPence(ride.driverEarningsPence)}` : ''}

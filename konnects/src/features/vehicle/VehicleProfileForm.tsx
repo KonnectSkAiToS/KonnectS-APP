@@ -216,7 +216,7 @@ export function VehicleProfileForm({ uid, profile, heading, intro, onSaved }: Pr
       </fieldset>
 
       <div className="grid grid-cols-2 gap-3">
-        {field('Passenger seats', numberInput(seats, setSeats, 'e.g. 4'), 'How many people it can hold, not counting you.')}
+        {field('Passenger seats', numberInput(seats, setSeats, 'e.g. 4'), 'How many people it can hold, not counting you. Passenger rides: max 8 (taxi/private hire limit).')}
         {field('Charge per mile (£)', numberInput(perMile, setPerMile, 'e.g. 1.80', '0.01'),
           'Customer price = this × trip miles, shown before booking.')}
         {field('Max distance (miles)', numberInput(maxMiles, setMaxMiles, 'e.g. 50'), 'How far you will go for one job.')}
@@ -242,8 +242,9 @@ export function VehicleProfileForm({ uid, profile, heading, intro, onSaved }: Pr
         'Only you and the KonnectS team can see the full plate. Customers never see it.')}
 
       <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-        Proof of vehicle is separate and private: driving licence, V5C logbook, insurance, MOT and
-        taxi/PHV vehicle licence are uploaded in driver verification. Only you and our team can see them.
+        Proof is separate and private: driving licence, DBS certificate, taxi/PHV driver licence, V5C
+        logbook, insurance, MOT and taxi/PHV vehicle licence are uploaded in driver verification and
+        reviewed manually. Only you and our team can see them.
       </p>
 
       {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}

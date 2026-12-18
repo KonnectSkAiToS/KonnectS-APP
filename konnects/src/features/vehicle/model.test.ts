@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanVehicle, hasCompleteVehicle, maskRegistration, normaliseRegistration,
-  parseVehicle, quoteForTrip, vehicleProblem, vehicleSummary, type VehicleProfile,
+  licenceCategoryOkForVehicle, parseVehicle, quoteForTrip, vehicleProblem, vehicleSummary,
+  MAX_PASSENGER_SEATS, type VehicleProfile,
 } from './model';
 
 export const luton: VehicleProfile = {
@@ -65,6 +66,64 @@ describe('parseVehicle', () => {
     const parsed = parseVehicle({ ...luton, registration: 'AB12 CDE' });
     expect(parsed).toEqual(luton);
     expect(parsed).not.toHaveProperty('registration');
+  });
+});
+
+describe('passenger seats cap and licence-category sanity', () => {
+  const car = {
+    size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+    photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B',
+    services: ['passenger'], seats: 4, maxDistanceMiles: 50, maxHours: 6, pricePerMilePence: 150,
+  } as const;
+
+  it('caps passenger work at 8 passenger seats', () => {
+    expect(MAX_PASSENGER_SEATS).toBe(8);
+    expect(parseVehicle({ ...car, seats: 8 })).not.toBeNull();
+    expect(parseVehicle({ ...car, seats: 9 })).toBeNull();
+    expect(vehicleProblem({ ...car, seats: 9 })).toMatch(/limited to 8 passenger seats/);
+    // The cap is on passenger work; a commercial-only vehicle may record more crew seats.
+    expect(parseVehicle({ ...luton, seats: 9 })).not.toBeNull();
+  });
+
+  it('requires the licence category to fit the vehicle kind', () => {
+    // motorcycle AM/A only
+    expect(licenceCategoryOkForVehicle('motorcycle', 'AM')).toBe(true);
+    expect(licenceCategoryOkForVehicle('motorcycle', 'A')).toBe(true);
+    expect(licenceCategoryOkForVehicle('motorcycle', 'B')).toBe(false);
+    // car/van B or higher
+    for (const t of ['car', 'van', 'luton_van', 'pickup'] as const) {
+      expect(licenceCategoryOkForVehicle(t, 'B'), t).toBe(true);
+      expect(licenceCategoryOkForVehicle(t, 'C'), t).toBe(true);
+      expect(licenceCategoryOkForVehicle(t, 'A'), t).toBe(false);
+      expect(licenceCategoryOkForVehicle(t, 'AM'), t).toBe(false);
+    }
+    // minibus D1/D, bus D, truck/tanker C1/C
+    expect(licenceCategoryOkForVehicle('minibus', 'D1')).toBe(true);
+    expect(licenceCategoryOkForVehicle('minibus', 'D')).toBe(true);
+    expect(licenceCategoryOkForVehicle('minibus', 'B')).toBe(false);
+    expect(licenceCategoryOkForVehicle('bus', 'D')).toBe(true);
+    expect(licenceCategoryOkForVehicle('bus', 'D1')).toBe(false);
+    for (const t of ['truck_lorry', 'tanker_lorry'] as const) {
+      expect(licenceCategoryOkForVehicle(t, 'C1'), t).toBe(true);
+      expect(licenceCategoryOkForVehicle(t, 'C'), t).toBe(true);
+      expect(licenceCategoryOkForVehicle(t, 'B'), t).toBe(false);
+    }
+    expect(licenceCategoryOkForVehicle('other', 'B')).toBe(true);
+    expect(licenceCategoryOkForVehicle('car', 'Z')).toBe(false);
+  });
+
+  it('rejects mismatched vehicles in parseVehicle and explains in vehicleProblem', () => {
+    expect(parseVehicle({ ...car, licenceCategory: 'A' })).toBeNull();
+    expect(parseVehicle({ ...tanker, licenceCategory: 'B' })).toBeNull();
+    expect(parseVehicle({ ...luton, licenceCategory: 'A2' })).toBeNull();
+    expect(vehicleProblem({ ...car, licenceCategory: 'A' })).toMatch(/does not cover a car.*category B or C1 or C or D1 or D/);
+    expect(vehicleProblem({ ...tanker, licenceCategory: 'B' })).toMatch(/does not cover a tanker lorry.*category C1 or C/);
+    expect(parseVehicle({
+      ...car, type: 'minibus', licenceCategory: 'D1', seats: 8,
+    })).not.toBeNull();
+    expect(parseVehicle({
+      ...car, type: 'motorcycle', wheels: '2', licenceCategory: 'A', seats: 1,
+    })).not.toBeNull();
   });
 });
 

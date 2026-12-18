@@ -9,13 +9,15 @@
  * customer price quoted: pricePerMilePence x trip miles (quoteForTrip).
  *
  * UK grounding (docs/VEHICLE_PROFILE.md): licence categories AM/A/B/C1/C/D1/D
- * (GOV.UK/DVLA), taxi/PHV max 8 passenger seats (GOV.UK), van load volumes
+ * (GOV.UK/DVLA) must fit the vehicle kind (motorcycle AM/A, car/van B or
+ * higher, minibus D1/D, truck/tanker C1/C, bus D), passenger work is capped
+ * at 8 passenger seats (taxi/PHV limit, GOV.UK), van load volumes
  * small ~3m3, medium ~6m3, large 10-15m3, Luton 17-19m3, 7.5t lorry ~32m3.
  *
  * The public-safe map lives on users/{uid}.vehicle, is mirrored to
  * public_profiles and copied onto a ride at accept. firestore.rules enforces
  * the same shape and that the copy equals the driver's own profile.
- * Proof documents (licence, V5C, insurance, MOT, PHV licence) stay private in
+ * Proof documents (licence, DBS, PHV driver/vehicle licences, V5C, insurance, MOT) stay private in
  * verification_documents; the registration plate stays in the private
  * users/{uid}.vehicleRegistration field and is only ever shown masked.
  */
@@ -36,6 +38,33 @@ export type VehicleWheels = (typeof VEHICLE_WHEELS)[number];
 /** UK driving licence categories (GOV.UK/DVLA). */
 export const LICENCE_CATEGORIES = ['AM', 'A1', 'A2', 'A', 'B', 'C1', 'C', 'D1', 'D'] as const;
 export type LicenceCategory = (typeof LICENCE_CATEGORIES)[number];
+
+/**
+ * Licence categories that fit each vehicle kind. "B+" for car/van/pickup:
+ * C1/C/D1/D holders took category B first, so those entitlements count too.
+ * 'other' cannot be sanity-checked, so any valid category is accepted (the
+ * detail text + manual document review carry it).
+ */
+export const LICENCE_CATEGORIES_BY_TYPE: Record<VehicleType, readonly LicenceCategory[]> = {
+  motorcycle: ['AM', 'A1', 'A2', 'A'],
+  car: ['B', 'C1', 'C', 'D1', 'D'],
+  van: ['B', 'C1', 'C', 'D1', 'D'],
+  luton_van: ['B', 'C1', 'C', 'D1', 'D'],
+  pickup: ['B', 'C1', 'C', 'D1', 'D'],
+  truck_lorry: ['C1', 'C'],
+  tanker_lorry: ['C1', 'C'],
+  minibus: ['D1', 'D'],
+  bus: ['D'],
+  other: LICENCE_CATEGORIES,
+};
+
+export function licenceCategoryOkForVehicle(type: unknown, category: unknown): boolean {
+  if (!isOneOf(VEHICLE_TYPES, type) || !isOneOf(LICENCE_CATEGORIES, category)) return false;
+  return LICENCE_CATEGORIES_BY_TYPE[type].includes(category);
+}
+
+/** Taxi/PHV passenger-work cap: at most 8 passenger seats (not counting the driver). */
+export const MAX_PASSENGER_SEATS = 8;
 
 export const VEHICLE_SERVICES = ['passenger', 'commercial', 'packers_movers'] as const;
 export type VehicleService = (typeof VEHICLE_SERVICES)[number];
@@ -94,7 +123,7 @@ export const VEHICLE_DETAIL_MAX = 80;
 export const VEHICLE_MAKE_MODEL_MAX = 60;
 /** Sanity caps, mirrored in firestore.rules. */
 export const VEHICLE_LIMITS = {
-  seatsMax: 60, loadKgMax: 44000, loadM3Max: 120, maxDistanceMilesMax: 1000,
+  seatsMax: 60, passengerSeatsMax: MAX_PASSENGER_SEATS, loadKgMax: 44000, loadM3Max: 120, maxDistanceMilesMax: 1000,
   maxHoursMax: 24, pricePerMilePenceMin: 10, pricePerMilePenceMax: 2000,
 } as const;
 
@@ -126,8 +155,9 @@ export function parseVehicle(value: unknown): VehicleProfile | null {
     || !v.services.every((s) => isOneOf(VEHICLE_SERVICES, s))
     || new Set(v.services).size !== v.services.length) return null;
   const services = v.services as VehicleService[];
+  if (!licenceCategoryOkForVehicle(v.type, v.licenceCategory)) return null;
   if (!numIn(v.seats, 0, VEHICLE_LIMITS.seatsMax) || !Number.isInteger(v.seats)) return null;
-  if (services.includes('passenger') && v.seats < 1) return null;
+  if (services.includes('passenger') && (v.seats < 1 || v.seats > MAX_PASSENGER_SEATS)) return null;
   const needsLoad = services.includes('commercial') || services.includes('packers_movers');
   if (needsLoad && (!numIn(v.loadCapacityKg, 1, VEHICLE_LIMITS.loadKgMax)
     || !numIn(v.loadVolumeM3, 0.1, VEHICLE_LIMITS.loadM3Max))) return null;
@@ -163,10 +193,17 @@ export function vehicleProblem(input: object): string | null {
   if (v.type === 'other' && !cleanText(v.detail, VEHICLE_DETAIL_MAX)) return 'Tell us what type of vehicle it is.';
   if (typeof v.photoUrl !== 'string' || !v.photoUrl) return 'Upload a photo of your vehicle.';
   if (!isOneOf(LICENCE_CATEGORIES, v.licenceCategory)) return 'Choose your UK licence category, e.g. B for a car or van.';
+  if (!licenceCategoryOkForVehicle(v.type, v.licenceCategory)) {
+    const needed = LICENCE_CATEGORIES_BY_TYPE[v.type as VehicleType].join(' or ');
+    return `Licence category ${v.licenceCategory} does not cover a ${VEHICLE_TYPE_LABELS[v.type as VehicleType].toLowerCase()}. You need category ${needed}.`;
+  }
   const services = Array.isArray(v.services) ? v.services : [];
   if (!services.length) return 'Choose your work: passenger rides, commercial, packers & movers (any that apply).';
-  if (!numIn(v.seats, 0, VEHICLE_LIMITS.seatsMax)) return 'How many people can it hold? Add passenger seats (0 if none).';
+  if (!numIn(v.seats, 0, VEHICLE_LIMITS.seatsMax) || !Number.isInteger(v.seats)) return 'How many people can it hold? Add passenger seats (0 if none).';
   if (services.includes('passenger') && (v.seats as number) < 1) return 'Passenger rides need at least 1 passenger seat.';
+  if (services.includes('passenger') && (v.seats as number) > MAX_PASSENGER_SEATS) {
+    return `Passenger rides are limited to ${MAX_PASSENGER_SEATS} passenger seats (the taxi/private hire limit), not counting you.`;
+  }
   if (services.includes('commercial') || services.includes('packers_movers')) {
     if (!numIn(v.loadCapacityKg, 1, VEHICLE_LIMITS.loadKgMax)) return 'Add load capacity in kg for commercial / moving work.';
     if (!numIn(v.loadVolumeM3, 0.1, VEHICLE_LIMITS.loadM3Max)) return 'Add load volume in cubic metres (m³). Small van ≈3, Luton ≈18.';
