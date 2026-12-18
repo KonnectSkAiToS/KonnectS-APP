@@ -4,7 +4,7 @@ import { db, storage } from '../../lib/firebase';
 import {
   normaliseShareCode, validateRightToWork, validateVerificationFile, verificationContentType, verificationFileName,
 } from '../../services/verificationService';
-import { canEdit, type IdDocumentType, type PayoutAccount, type SellerCompliance } from './model';
+import { canEdit, type IdDocumentType, type RtwRoute, type PayoutAccount, type SellerCompliance } from './model';
 
 // users/{uid}/compliance/verification: the seller writes ID + share code and submits; only admins decide
 // and only the payment server sets stripeAccountLinked (firestore.rules, tests/rules/seller-compliance).
@@ -41,14 +41,16 @@ export async function uploadSellerIdProof(
 }
 
 export async function saveSellerRightToWork(
-  uid: string, input: { shareCode: string; dateOfBirth: string }, current: SellerCompliance | null,
+  uid: string, input: { route: RtwRoute; shareCode?: string; dateOfBirth: string }, current: SellerCompliance | null,
 ): Promise<void> {
-  const problem = validateRightToWork({ route: 'share_code', ...input }, new Date(), 'You must be 18 or over to sell with KonnectS.');
+  const problem = validateRightToWork(input, new Date(), 'You must be 18 or over to sell with KonnectS.');
   if (problem) throw new Error(problem);
   if (!canEdit(current)) throw new Error(lockedMessage);
   await setDoc(complianceRef(uid), {
     status: 'unverified',
-    rightToWork: { shareCode: normaliseShareCode(input.shareCode)!, dateOfBirth: input.dateOfBirth, verified: false },
+    rightToWork: input.route === 'british_irish'
+      ? { route: 'british_irish', dateOfBirth: input.dateOfBirth, verified: false }
+      : { route: 'share_code', shareCode: normaliseShareCode(input.shareCode || '')!, dateOfBirth: input.dateOfBirth, verified: false },
     updatedAt: serverTimestamp(),
   }, { merge: true });
 }

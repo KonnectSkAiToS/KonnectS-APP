@@ -1084,9 +1084,12 @@ service cloud.firestore {
           p.storagePath.matches('seller_verifications/' + userId + '/[A-Za-z0-9_-]{1,64}[.](jpg|png|webp|heic|pdf)') &&
           p.uploadedAt is timestamp && (!fresh || p.uploadedAt == request.time);
       }
+      // A GOV.UK share code, or (route british_irish) no code: a British or Irish passport proves it.
       function sellerRightToWorkOk(r) {
-        return r is map && r.keys().hasOnly(['shareCode', 'dateOfBirth', 'verified']) &&
-          r.shareCode is string && r.shareCode.matches('[A-Z0-9]{9}') &&
+        return r is map && r.keys().hasOnly(['route', 'shareCode', 'dateOfBirth', 'verified']) &&
+          (r.get('route', 'share_code') == 'british_irish'
+            ? !('shareCode' in r)
+            : (r.get('route', 'share_code') == 'share_code' && r.shareCode is string && r.shareCode.matches('[A-Z0-9]{9}'))) &&
           r.dateOfBirth is string && r.dateOfBirth.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') &&
           r.verified == false;
       }
@@ -1111,6 +1114,7 @@ service cloud.firestore {
           sellerFieldOk('rightToWork', 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork)) &&
           (d.status != 'pending_review' ||
             ('idProof' in d && sellerIdProofOk(d.idProof, false) && 'rightToWork' in d && sellerRightToWorkOk(d.rightToWork) &&
+             (d.rightToWork.get('route', 'share_code') != 'british_irish' || d.idProof.documentType == 'passport') &&
              d.submittedAt == request.time)) &&
           (!('submittedAt' in d) || (resource != null && !changed().hasAny(['submittedAt'])) || d.submittedAt == request.time) &&
           d.updatedAt == request.time;
@@ -1123,10 +1127,12 @@ service cloud.firestore {
           d.reviewedBy == request.auth.uid && d.reviewedAt == request.time && d.updatedAt == request.time &&
           ((d.status == 'approved' && d.rejectionReason == null &&
             d.idProof.storagePath == resource.data.idProof.storagePath && d.idProof.get('verified', false) == true &&
-            d.rightToWork.shareCode == resource.data.rightToWork.shareCode && d.rightToWork.verified == true) ||
+            d.rightToWork.get('shareCode', '') == resource.data.rightToWork.get('shareCode', '') &&
+            d.rightToWork.get('route', 'share_code') == resource.data.rightToWork.get('route', 'share_code') &&
+            d.rightToWork.verified == true) ||
            (d.status == 'rejected' && d.rejectionReason is string &&
             d.rejectionReason.size() > 0 && d.rejectionReason.size() <= 500 &&
-            !changed().hasAny(['idProof']) && d.rightToWork.shareCode == resource.data.rightToWork.shareCode &&
+            !changed().hasAny(['idProof']) && d.rightToWork.get('shareCode', '') == resource.data.rightToWork.get('shareCode', '') &&
             d.rightToWork.verified == false));
       }
       allow get: if isOwner(userId) || isAdmin();

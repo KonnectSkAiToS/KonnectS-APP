@@ -5,7 +5,7 @@
 // Record: users/{uid}/compliance/verification (konnects/src/features/sellerCompliance/, firestore.rules).
 //   status            'unverified' | 'pending_review' | 'approved' | 'rejected'   (only admins approve/reject)
 //   idProof           { documentType, storagePath, uploadedAt, verified }        (verified set by the admin)
-//   rightToWork       { shareCode, dateOfBirth, verified }                       (verified set by the admin)
+//   rightToWork       { route?, shareCode, dateOfBirth, verified }  route 'british_irish': no code, passport ID
 //   stripeAccountLinked  mirrored from Stripe's account.updated by stripeWebhook (payouts AND charges enabled)
 const { HttpsError } = require('firebase-functions/v2/https');
 
@@ -13,7 +13,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const WITHDRAWAL_CHECKS = [
   { id: 'stripe', label: 'Link your bank account with Stripe (Set up payouts)' },
   { id: 'idProof', label: 'Upload a valid ID (passport or UK driving licence) and have it verified' },
-  { id: 'rightToWork', label: 'Submit your UK right to work share code and date of birth and have it verified' },
+  { id: 'rightToWork', label: 'Submit your UK right to work share code (or confirm you are a British or Irish citizen with a passport) and have it verified' },
   { id: 'approval', label: 'Pass the KonnectS compliance review' },
 ];
 
@@ -30,8 +30,12 @@ function missingWithdrawalChecks(compliance, payout) {
   if (!stripeOk) missing.push('stripe');
   const id = c.idProof || {};
   if (!(typeof id.storagePath === 'string' && id.storagePath.length > 0 && id.verified === true)) missing.push('idProof');
+  // A share code, or a British/Irish citizen whose verified ID is a passport (no share code exists for them).
   const rtw = c.rightToWork || {};
-  if (!(typeof rtw.shareCode === 'string' && /^[A-Z0-9]{9}$/.test(rtw.shareCode) && rtw.verified === true)) missing.push('rightToWork');
+  const rtwEvidence = rtw.route === 'british_irish'
+    ? id.documentType === 'passport'
+    : typeof rtw.shareCode === 'string' && /^[A-Z0-9]{9}$/.test(rtw.shareCode);
+  if (!(rtwEvidence && rtw.verified === true)) missing.push('rightToWork');
   if (c.status !== 'approved') missing.push('approval');
   return missing;
 }

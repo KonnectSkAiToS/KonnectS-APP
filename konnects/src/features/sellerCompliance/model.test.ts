@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canEdit, canSubmit, withdrawalChecks, withdrawalReady, type SellerCompliance } from './model';
+import { canEdit, canSubmit, submitProblem, withdrawalChecks, withdrawalReady, type SellerCompliance } from './model';
 
 const approved: SellerCompliance = {
   status: 'approved', stripeAccountLinked: true,
@@ -51,5 +51,14 @@ describe('editing and submitting', () => {
     expect(canSubmit({ rightToWork: approved.rightToWork })).toBe(false);
     expect(canSubmit({ status: 'unverified', idProof: approved.idProof, rightToWork: approved.rightToWork })).toBe(true);
     expect(canSubmit({ ...approved, status: 'pending_review' })).toBe(false);
+  });
+});
+
+describe('British or Irish citizens', () => {
+  const bi = { route: 'british_irish' as const, dateOfBirth: '1990-01-01', verified: false };
+  it('submit with a passport and no share code', () => {
+    expect(canSubmit({ idProof: approved.idProof, rightToWork: bi })).toBe(true);
+    expect(submitProblem({ idProof: { ...approved.idProof!, documentType: 'driving_licence' }, rightToWork: bi })).toMatch(/passport/);
+    expect(states({ ...approved, rightToWork: { ...bi, verified: true } })).toEqual(['done', 'done', 'done', 'done']);
   });
 });

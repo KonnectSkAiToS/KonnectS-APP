@@ -73,8 +73,10 @@ export function SellersTab({ toast }: TabProps) {
                     <Btn onClick={() => openId(uid)}>View ID</Btn>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span><b>Share code:</b> <span className="font-mono">{shareCode(c.rightToWork?.shareCode)}</span> · born {c.rightToWork?.dateOfBirth}</span>
-                    <a href="https://www.gov.uk/view-right-to-work" target="_blank" rel="noreferrer noopener" className="text-[11px] font-bold text-indigo-600 underline">Check on GOV.UK</a>
+                    <span><b>Right to work:</b> {c.rightToWork?.route === 'british_irish'
+                      ? 'British or Irish citizen (check the passport is British or Irish)'
+                      : <>share code <span className="font-mono">{shareCode(c.rightToWork?.shareCode)}</span></>} · born {c.rightToWork?.dateOfBirth}</span>
+                    {c.rightToWork?.route !== 'british_irish' && <a href="https://www.gov.uk/view-right-to-work" target="_blank" rel="noreferrer noopener" className="text-[11px] font-bold text-indigo-600 underline">Check on GOV.UK</a>}
                   </div>
                   <p className="text-[10px] text-slate-400">Name and photo must match the account and the GOV.UK result. ID must be in date.</p>
                 </div>

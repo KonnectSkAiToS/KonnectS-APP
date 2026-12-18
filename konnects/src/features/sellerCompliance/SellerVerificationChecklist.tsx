@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AlertCircle, CheckCircle2, Circle, Clock, Loader2, ShieldCheck, Upload, XCircle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatShareCode, verificationErrorMessage } from '../../services/verificationService';
-import { canEdit, canSubmit, ID_DOCUMENT_TYPES, WITHDRAW_NOTE, type CheckState, type IdDocumentType } from './model';
+import { canEdit, canSubmit, ID_DOCUMENT_TYPES, submitProblem, WITHDRAW_NOTE, type CheckState, type IdDocumentType, type RtwRoute } from './model';
 import { saveSellerRightToWork, submitSellerCompliance, uploadSellerIdProof } from './service';
 import { useWithdrawalReady } from './useWithdrawalReady';
 
@@ -28,6 +28,7 @@ export function SellerVerificationChecklist() {
 
   const [docType, setDocType] = useState<IdDocumentType>('passport');
   const [progress, setProgress] = useState<number | null>(null);
+  const [route, setRoute] = useState<RtwRoute>('share_code');
   const [code, setCode] = useState('');
   const [dob, setDob] = useState('');
   const [editingRtw, setEditingRtw] = useState(false);
@@ -117,26 +118,48 @@ export function SellerVerificationChecklist() {
                 <div className="mt-2 space-y-2">
                   {rtw && !showRtwForm && (
                     <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span>Share code <span className="font-mono font-bold text-slate-700">{formatShareCode(rtw.shareCode)}</span> · born {rtw.dateOfBirth}</span>
+                      <span>
+                        {rtw.route === 'british_irish'
+                          ? 'British or Irish citizen (your passport proves it)'
+                          : <>Share code <span className="font-mono font-bold text-slate-700">{formatShareCode(rtw.shareCode || '')}</span></>}
+                        {' '}· born {rtw.dateOfBirth}
+                      </span>
                       {editable && (
-                        <button type="button" onClick={() => { setCode(formatShareCode(rtw.shareCode)); setDob(rtw.dateOfBirth); setEditingRtw(true); }}
-                          className="min-h-11 cursor-pointer rounded-lg border-none bg-transparent px-2 text-[11px] font-bold text-indigo-600">Change</button>
+                        <button type="button" onClick={() => {
+                          setRoute(rtw.route ?? 'share_code'); setCode(formatShareCode(rtw.shareCode || '')); setDob(rtw.dateOfBirth); setEditingRtw(true);
+                        }} className="min-h-11 cursor-pointer rounded-lg border-none bg-transparent px-2 text-[11px] font-bold text-indigo-600">Change</button>
                       )}
                     </div>
                   )}
                   {showRtwForm && (
-                    <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={async (e) => {
+                    <form className="space-y-2" onSubmit={async (e) => {
                       e.preventDefault();
-                      if (await run(() => saveSellerRightToWork(uid, { shareCode: code, dateOfBirth: dob }, compliance))) setEditingRtw(false);
+                      const input = { route, shareCode: route === 'share_code' ? code : undefined, dateOfBirth: dob };
+                      if (await run(() => saveSellerRightToWork(uid, input, compliance))) setEditingRtw(false);
                     }}>
-                      <label className="text-[11px] font-bold text-slate-600">Share code
-                        <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="W12 345 678" maxLength={11}
-                          autoCapitalize="characters" autoComplete="off" spellCheck={false} className={`${field} mt-1 font-mono tracking-widest`} />
-                      </label>
-                      <label className="text-[11px] font-bold text-slate-600">Date of birth
-                        <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className={`${field} mt-1`} />
-                      </label>
-                      <button type="submit" disabled={busy} className={`${primaryBtn} sm:self-end`}>Save</button>
+                      <div role="radiogroup" aria-label="How you prove your right to work" className="grid grid-cols-2 gap-2">
+                        {([['share_code', 'I have a share code'], ['british_irish', 'British or Irish citizen']] as const).map(([value, text]) => (
+                          <button key={value} type="button" role="radio" aria-checked={route === value} onClick={() => setRoute(value)}
+                            className={`min-h-11 cursor-pointer rounded-xl border px-2 text-[11px] font-bold ${route === value ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 bg-white text-slate-600'}`}>
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                      <div className={`grid gap-2 ${route === 'share_code' ? 'sm:grid-cols-[1fr_1fr_auto]' : 'sm:grid-cols-[1fr_auto]'}`}>
+                        {route === 'share_code' && (
+                          <label className="text-[11px] font-bold text-slate-600">Share code
+                            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="W12 345 678" maxLength={11}
+                              autoCapitalize="characters" autoComplete="off" spellCheck={false} className={`${field} mt-1 font-mono tracking-widest`} />
+                          </label>
+                        )}
+                        <label className="text-[11px] font-bold text-slate-600">Date of birth
+                          <input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className={`${field} mt-1`} />
+                        </label>
+                        <button type="submit" disabled={busy} className={`${primaryBtn} sm:self-end`}>Save</button>
+                      </div>
+                      {route === 'british_irish' && (
+                        <p className="text-[10px] text-slate-500">No share code needed. Upload your British or Irish passport as your ID above.</p>
+                      )}
                     </form>
                   )}
                   {editable && (
@@ -160,7 +183,7 @@ export function SellerVerificationChecklist() {
                     </button>
                   )}
                   {editable && !canSubmit(compliance) && (
-                    <p className="text-center text-[10px] text-slate-400">Add your ID and share code first.</p>
+                    <p className="text-center text-[10px] text-slate-400">{submitProblem(compliance)}</p>
                   )}
                 </div>
               )}

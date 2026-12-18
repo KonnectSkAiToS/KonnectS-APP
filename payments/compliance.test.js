@@ -66,3 +66,10 @@ test('sellerIdProofPath only returns the seller\'s own file', () => {
   assert.strictEqual(sellerIdProofPath('u1', { idProof: { storagePath: 'verifications/u1/identity/a.jpg' } }), null);
   assert.strictEqual(sellerIdProofPath('../x', approved), null);
 });
+
+test('British or Irish citizens pass with a verified passport and no share code', () => {
+  const bi = { ...approved, rightToWork: { route: 'british_irish', dateOfBirth: '1990-01-01', verified: true } };
+  assert.deepStrictEqual(missingWithdrawalChecks(bi, payoutOk), []);
+  assert.deepStrictEqual(missingWithdrawalChecks({ ...bi, idProof: { ...bi.idProof, documentType: 'driving_licence' } }, payoutOk), ['rightToWork']);
+  assert.deepStrictEqual(missingWithdrawalChecks({ ...bi, rightToWork: { ...bi.rightToWork, verified: false } }, payoutOk), ['rightToWork']);
+});

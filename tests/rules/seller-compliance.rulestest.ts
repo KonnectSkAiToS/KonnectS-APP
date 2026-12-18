@@ -114,6 +114,32 @@ describe('seller compliance: the seller', () => {
   });
 });
 
+describe('seller compliance: British or Irish citizens', () => {
+  const bi = (extra: Record<string, unknown> = {}) => ({ route: 'british_irish', dateOfBirth: '1990-05-01', verified: false, ...extra });
+
+  it('submit with a passport and no share code', async () => {
+    const db = as('sam');
+    await assertSucceeds(setDoc(cdoc(db), { status: 'unverified', idProof: idProof(), rightToWork: bi(), updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(cdoc(db), submit()));
+  });
+
+  it('need a passport, not another ID, and cannot add a code to that route', async () => {
+    const db = as('sam');
+    await assertSucceeds(setDoc(cdoc(db), { status: 'unverified', idProof: idProof('sam', { documentType: 'driving_licence' }), rightToWork: bi(), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(cdoc(db), submit()));
+    await assertFails(setDoc(cdoc(db), { status: 'unverified', rightToWork: bi({ shareCode: 'W12345678' }), updatedAt: serverTimestamp() }, { merge: true }));
+    await assertFails(setDoc(cdoc(db), { status: 'unverified', rightToWork: bi({ route: 'other' }), updatedAt: serverTimestamp() }, { merge: true }));
+  });
+
+  it('admins approve them like anyone else', async () => {
+    await seeded('pending_review', { rightToWork: bi() });
+    await assertSucceeds(updateDoc(cdoc(as('boss')), {
+      status: 'approved', rejectionReason: null, reviewedBy: 'boss', reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      'idProof.verified': true, 'rightToWork.verified': true,
+    }));
+  });
+});
+
 describe('seller compliance: admins', () => {
   const approve = (extra: Record<string, unknown> = {}) => ({
     status: 'approved', rejectionReason: null, reviewedBy: 'boss', reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
