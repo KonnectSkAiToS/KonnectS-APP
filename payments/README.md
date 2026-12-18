@@ -131,3 +131,13 @@ the rest is admins only.
 
 `npm test` covers the test-key guard, the payout status mapping, the return-URL check, and the tax
 calculator and archive (`tax.test.js`, with a fake S3 so nothing is uploaded).
+
+## Seller withdrawal gate
+
+Buyers never need verification. A seller's earnings stay in their KonnectS balance until `requestSellerWithdrawal`
+passes `assertWithdrawalAllowed` (`compliance.js`), which reads `users/{uid}/compliance/verification` and
+`payout_accounts/{uid}` and refuses with `failed-precondition` (and `details.missing`) unless all four hold:
+Stripe payouts and charges enabled (`stripeAccountLinked`, mirrored by `stripeWebhook` on `account.updated`),
+ID proof verified, right to work share code verified, and `status == 'approved'` (admins only, in the app's
+admin panel, Seller payouts tab). `getSellerVerificationFileUrl` gives admins a 5-minute link to the seller's ID
+in `seller_verifications/{uid}/`; the functions service account needs "Service Account Token Creator" to sign it.

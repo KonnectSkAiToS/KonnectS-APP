@@ -1,6 +1,6 @@
 import type { ToastApi } from '../profile/useToast';
 
-export type TabId = 'overview' | 'users' | 'verifications' | 'reports' | 'listings' | 'audit';
+export type TabId = 'overview' | 'users' | 'verifications' | 'sellers' | 'reports' | 'listings' | 'audit';
 
 export interface TabProps {
   toast: ToastApi;
