@@ -600,13 +600,13 @@ function rideReceiptSplit({ grossPence, commissionPence: fee, nowMs, launchStart
 // Google Pay are wallet presentations of card inside Stripe Checkout — they
 // appear automatically where the device/browser supports them once enabled
 // in the Stripe Dashboard (Settings > Payments; Apple Pay also needs domain
-// verification for konnects.uk). They are NOT separate payment_method_types
+// verification for konnects.uk). They are NOT separate allowed_payment_method_types
 // values for Checkout, so adding 'apple_pay'/'google_pay' here would break
 // session creation. 3DS/SCA: 'automatic' lets Stripe request authentication
 // when the issuer/SCA rules require it (UK SCA) and skip it otherwise.
 function checkoutPaymentConfig() {
   return {
-    payment_method_types: ['card'],
+    allowed_payment_method_types: ['card'],
     payment_method_options: { card: { request_three_d_secure: 'automatic' } },
   };
 }

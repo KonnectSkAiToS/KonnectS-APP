@@ -399,7 +399,7 @@ test('receipt split: gross, commission, tax reserve estimate, driver net', () =>
 });
 test('checkout payment config: card (Apple/Google Pay presentations), 3DS automatic', () => {
   assert.deepStrictEqual(checkoutPaymentConfig(), {
-    payment_method_types: ['card'],
+    allowed_payment_method_types: ['card'],
     payment_method_options: { card: { request_three_d_secure: 'automatic' } },
   });
 });
