@@ -3,6 +3,7 @@
  * mode switch (the view remounts) and a guest's sign-up round trip.
  */
 import { VEHICLE_CLASSES, type VehicleClass } from './model';
+import { VEHICLE_SERVICES, type VehicleService } from '../vehicle/model';
 import type { Place } from './geocode';
 
 export const DRAFT_KEY = 'konnects_ride_draft';
@@ -14,6 +15,7 @@ export interface RideDraft {
   pickupPlace: Place | null;
   destinationPlace: Place | null;
   vehicleClass: VehicleClass;
+  serviceType: VehicleService;
 }
 
 export const EMPTY_DRAFT: RideDraft = {
@@ -22,6 +24,7 @@ export const EMPTY_DRAFT: RideDraft = {
   pickupPlace: null,
   destinationPlace: null,
   vehicleClass: 'standard',
+  serviceType: 'passenger',
 };
 
 function readPlace(value: unknown): Place | null {
@@ -51,6 +54,7 @@ export function parseDraft(raw: string | null): RideDraft {
     pickupPlace: readPlace(d.pickupPlace),
     destinationPlace: readPlace(d.destinationPlace),
     vehicleClass: VEHICLE_CLASSES.includes(d.vehicleClass as VehicleClass) ? (d.vehicleClass as VehicleClass) : 'standard',
+    serviceType: VEHICLE_SERVICES.includes(d.serviceType as VehicleService) ? (d.serviceType as VehicleService) : 'passenger',
   };
 }
 
@@ -64,7 +68,7 @@ export function loadDraft(): RideDraft {
 
 export function saveDraft(draft: RideDraft): void {
   try {
-    const empty = !draft.pickup && !draft.destination && draft.vehicleClass === 'standard';
+    const empty = !draft.pickup && !draft.destination && draft.vehicleClass === 'standard' && draft.serviceType === 'passenger';
     if (empty) sessionStorage.removeItem(DRAFT_KEY);
     else sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   } catch {

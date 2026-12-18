@@ -41,7 +41,7 @@ function mediaPrefix(workerId, itemId) {
   return `portfolio/${workerId}/${itemId}/`;
 }
 
-const VERIFICATION_DOC_TYPES = ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance'];
+const VERIFICATION_DOC_TYPES = ['identity', 'drivingLicence', 'dbsCertificate', 'phvDriverLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'];
 
 /**
  * The Firebase Storage path of a user's verification document, or null if the record does not

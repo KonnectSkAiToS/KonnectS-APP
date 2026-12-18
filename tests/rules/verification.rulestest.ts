@@ -56,10 +56,18 @@ const seedDoc = (status: string, type = 'identity', extra: Record<string, unknow
 const seedAgent = (uid: string) => seed((db) => setDoc(doc(db, 'support_agents', uid), { email: `${uid}@example.com` }));
 
 describe('verification_documents: owner', () => {
-  it('lets you add each of the 4 documents', async () => {
-    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance']) {
+  it('lets you add each document, including DBS and PHV driver licence', async () => {
+    for (const t of ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence']) {
       await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', t), record('vic', t)));
     }
+    // New UK KYC/licensing documents, with expiry/issuer metadata.
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'dbsCertificate'),
+      record('vic', 'dbsCertificate', { issuingAuthority: 'DBS' })));
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'phvDriverLicence'),
+      record('vic', 'phvDriverLicence', { expiryDate: '2028-01-31', issuingAuthority: 'TfL' })));
+    // Legacy shape (no metadata) stays valid for the older document types.
+    await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'motCertificate'),
+      record('vic', 'motCertificate', { expiryDate: '2027-06-01' })));
     await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'motorInsurance'), record('vic', 'motorInsurance', {
       storage: 'aws', path: 'documents/vic/abc.pdf', contentType: 'application/pdf',
     })));
@@ -76,6 +84,20 @@ describe('verification_documents: owner', () => {
     await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { size: 11 * 1024 * 1024 })));
     await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { contentType: 'text/html' })));
     await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { documentNumber: 'AB123' })));
+    // PHV driver licence needs expiry + issuer; DBS needs issuer; metadata must be sane.
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'phvDriverLicence'), record('vic', 'phvDriverLicence')));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'phvDriverLicence'),
+      record('vic', 'phvDriverLicence', { issuingAuthority: 'TfL' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'dbsCertificate'), record('vic', 'dbsCertificate')));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'phvDriverLicence'),
+      record('vic', 'phvDriverLicence', { expiryDate: '31/01/2028', issuingAuthority: 'TfL' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'phvDriverLicence'),
+      record('vic', 'phvDriverLicence', { expiryDate: '2028-13-01', issuingAuthority: 'TfL' })));
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'dbsCertificate'),
+      record('vic', 'dbsCertificate', { issuingAuthority: 'x' })));
+    // Driver licence record cannot masquerade as the vehicle licence (or vice versa).
+    await assertFails(setDoc(vdoc(as('vic'), 'vic', 'phvVehicleLicence'),
+      record('vic', 'phvDriverLicence', { expiryDate: '2028-01-31', issuingAuthority: 'TfL' })));
     await assertFails(setDoc(vdoc(as('vic'), 'vic', 'identity'), record('vic', 'identity', { reviewNote: 'ok' })));
   });
 
@@ -94,6 +116,25 @@ describe('verification_documents: owner', () => {
     await seedDoc('needs_reupload', 'drivingLicence', { reviewNote: 'Blurry' });
     await assertSucceeds(setDoc(vdoc(as('vic'), 'vic', 'drivingLicence'), record('vic', 'drivingLicence')));
     await assertSucceeds(deleteDoc(vdoc(as('vic'), 'vic', 'identity')));
+  });
+
+  it('lets you add expiry/issuer details to a legacy record without re-uploading', async () => {
+    await seedDoc('uploaded', 'motCertificate'); // legacy: no metadata
+    await assertSucceeds(updateDoc(vdoc(as('vic'), 'vic', 'motCertificate'),
+      { expiryDate: '2027-06-01', updatedAt: serverTimestamp() }));
+    await seedDoc('uploaded', 'phvVehicleLicence');
+    await assertSucceeds(updateDoc(vdoc(as('vic'), 'vic', 'phvVehicleLicence'),
+      { expiryDate: '2027-06-01', issuingAuthority: 'TfL', updatedAt: serverTimestamp() }));
+    // Bad metadata, other fields, other users and locked documents are refused.
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'motCertificate'),
+      { expiryDate: 'June 2027', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'motCertificate'),
+      { expiryDate: '2027-07-01', status: 'verified', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(vdoc(as('mallory'), 'vic', 'motCertificate'),
+      { expiryDate: '2027-07-01', updatedAt: serverTimestamp() }));
+    await seedDoc('pending_review', 'drivingLicence');
+    await assertFails(updateDoc(vdoc(as('vic'), 'vic', 'drivingLicence'),
+      { expiryDate: '2027-07-01', updatedAt: serverTimestamp() }));
   });
 
   it('locks documents under review or verified', async () => {
@@ -178,6 +219,8 @@ describe('verifications/ storage', () => {
     await assertSucceeds(uploadBytes(r, jpg, { contentType: 'image/jpeg' }));
     await assertSucceeds(getBytes(r));
     await assertSucceeds(uploadBytes(file('vic', 'motorInsurance', '1765900000001.pdf'), jpg, { contentType: 'application/pdf' }));
+    await assertSucceeds(uploadBytes(file('vic', 'dbsCertificate', '1765900000002.pdf'), jpg, { contentType: 'application/pdf' }));
+    await assertSucceeds(uploadBytes(file('vic', 'phvDriverLicence', '1765900000003.jpg'), jpg, { contentType: 'image/jpeg' }));
     await assertSucceeds(deleteObject(r));
   });
 
@@ -251,12 +294,21 @@ describe('ride_requests: only verified drivers in worker mode see and accept req
   }));
   const accept = (uid: string) => updateDoc(doc(as(uid), 'ride_requests', 'r1'), {
     driverId: uid, driverName: uid, status: 'accepted', updatedAt: serverTimestamp(),
+    driverVehicle: {
+      size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+      photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B', services: ['passenger'],
+      seats: 4, maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+    }, driverPerMilePence: 150,
   });
   const searching = (uid: string) => getDocs(query(collection(as(uid), 'ride_requests'), where('status', '==', 'searching')));
 
   beforeEach(async () => {
     await seedUser('rita', { isWorker: false });
-    await seedUser('dev', { isWorkerMode: true, driverVerified: true });     // verified driver, worker mode
+    await seedUser('dev', { isWorkerMode: true, driverVerified: true, vehicle: {
+      size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+      photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B', services: ['passenger'],
+      seats: 4, maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+    } }); // verified driver, worker mode, complete vehicle
     await seedUser('una', { isWorkerMode: true });                          // worker mode, not verified
     await seedUser('uma', { isWorkerMode: false, driverVerified: true });   // verified, but in user mode
     await seedRide();

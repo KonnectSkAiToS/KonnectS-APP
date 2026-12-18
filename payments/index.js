@@ -9,7 +9,7 @@ const Stripe = require('stripe');
 const { getStorage } = require('firebase-admin/storage');
 const tax = require('./taxCalculator');
 const taxArchive = require('./taxArchive');
-const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, errandCheckout, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, errandCheckout, rideCheckout, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
 // If that file is missing, withdrawals are refused (fail closed), never let through.
@@ -25,6 +25,12 @@ const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
 const ALLOW_LIVE_PAYMENTS = defineBoolean('ALLOW_LIVE_PAYMENTS', { default: false });
 // Days a sale stays pending before the seller can withdraw it (see lib.js SALE_HOLD_DAYS). 0 = straight away.
 const SALE_HOLD_DAYS = defineString('SALE_HOLD_DAYS', { default: '7' });
+// Advertised 0% commission for the first two months: launch start date
+// (YYYY-MM-DD); 0% until start + 2 calendar months, then standard 5%.
+// Default is the advertised launch date. Kamal must confirm the exact start
+// date before deploy and set this (and the app's VITE_LAUNCH_START_DATE) to
+// the real date if launch slips. See commission config in lib.js.
+const LAUNCH_START_DATE = defineString('LAUNCH_START_DATE', { default: '2026-12-17' });
 const APP_ORIGINS = defineString('APP_ORIGINS', { default: 'https://konnects.uk,https://konnects1.web.app,https://konnects1.firebaseapp.com' });
 
 const opts = { region: 'europe-west2', secrets: [STRIPE_SECRET_KEY], maxInstances: 5 };
@@ -186,8 +192,8 @@ exports.createPayoutDashboardLink = callable('createPayoutDashboardLink', async 
 
 // Buyer pays for a marketplace bag (or one item). Separate charges and transfers: the card payment is
 // made to KonnectS's own Stripe account, whether or not the seller has linked a bank yet. The webhook
-// then credits the seller's in-app wallet with their share (items + delivery, minus KonnectS's 5%
-// commission on the items), and the seller withdraws it with requestSellerWithdrawal.
+// then credits the seller's in-app wallet with their share (items + delivery, minus commission on
+// the items: 0% in the launch window, 5% after), and the seller withdraws it with requestSellerWithdrawal.
 // Prices and delivery come from Firestore and the server, never from the app.
 exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
@@ -203,7 +209,7 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   const items = snaps.map(snap => ({ id: snap.id, ...snap.data() }));
 
   let bag;
-  try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping }); }
+  try { bag = bagCheckout({ items, buyerId: req.auth.uid, shipping: req.data?.shipping, launchStart: LAUNCH_START_DATE.value() }); }
   catch (err) { if (err.bagCode) throw new HttpsError(err.bagCode, err.message); throw err; }
 
   const origins = allowedOrigins();
@@ -211,13 +217,14 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
   const meta = {
     itemIds: itemIds.join(','), buyerId: req.auth.uid, sellerId: bag.sellerId,
     itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
-    commissionPence: String(bag.commissionPence), delivery: bag.method,
+    commissionPence: String(bag.commissionPence), commissionRate: String(bag.commissionRate), delivery: bag.method,
   };
   // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
   const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
   const expiry = checkoutExpiry(Date.now());
   const session = await stripe().checkout.sessions.create({
     mode: 'payment',
+    ...checkoutPaymentConfig(),
     expires_at: expiry.expiresAt,
     line_items: bag.lines,
     payment_intent_data: { transfer_group: transferGroup, metadata: meta },
@@ -437,6 +444,7 @@ async function recordRefund(charge) {
   await db.runTransaction(async tx => {
     const order = await tx.get(orderRef);
     const o = order.data() || {};
+    if (o.kind === 'ride' || !o.sellerId) return; // ride refunds are handled by refundRidePayment/recordRidePayment
     const livemode = o.livemode === true;
     if (!full) {
       tx.set(orderRef, { refundStatus: 'partial', amountRefundedPence: charge.amount_refunded, needsReview: true, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -491,7 +499,7 @@ const walletDoc = uid => db.doc(`wallets/${uid}`);
 async function releaseMatured(tx, uid, wallet, livemode) {
   const walletRef = walletDoc(uid);
   const q = await tx.get(walletRef.collection('transactions').where('released', '==', false).limit(300));
-  const credits = q.docs.filter(d => d.data().type === 'sale_credit' && d.data().frozen !== true).map(d => ({
+  const credits = q.docs.filter(d => ['sale_credit', 'ride_credit'].includes(d.data().type) && d.data().frozen !== true).map(d => ({
     id: d.id, amount: d.data().amount, livemode: d.data().livemode === true, availableAtMs: d.data().availableAt?.toMillis?.() ?? NaN,
   }));
   const ready = releasableCredits(credits, Date.now(), livemode);
@@ -509,11 +517,353 @@ function walletFields(w, livemode) {
   return {
     pendingBalance: w.pendingBalance, availableBalance: w.availableBalance, totalEarned: w.totalEarned, totalWithdrawn: w.totalWithdrawn,
     taxReserveBalance: w.taxReserveBalance || 0,
+    commissionDueBalance: w.commissionDueBalance || 0,
     ...(w.taxYear ? { taxYear: w.taxYear, taxYearGross: w.taxYearGross || 0, taxYearFees: w.taxYearFees || 0 } : {}),
     withdrawalInProgress: w.withdrawalInProgress || FieldValue.delete(),
     currency: 'gbp', livemode, updatedAt: FieldValue.serverTimestamp(),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Ride audit archive: ride_audit/{id}, written only here (Admin SDK);
+// firestore.rules allows admins to read and nobody to write from the app.
+// One deterministic doc per money event (payment, cash confirmation, extra,
+// tip, settlement), created inside the same transaction as the money move,
+// with the receipt split snapshot, so the record can never drift from what
+// was actually charged/credited. Append-only: ids are never reused.
+function auditRideInTx(tx, id, fields) {
+  tx.create(db.doc(`ride_audit/${id}`), {
+    currency: 'gbp', ...fields, createdAt: FieldValue.serverTimestamp(),
+  });
+}
+const receiptFields = (grossPence, commissionPence, wallet) => {
+  const split = rideReceiptSplit({
+    grossPence, commissionPence,
+    ytdGrossPence: wallet?.taxYearGross || 0, ytdFeesPence: wallet?.taxYearFees || 0,
+  });
+  return {
+    grossPence: split.grossPence, commissionPence: split.commissionPence,
+    taxReserveEstimatePence: split.taxReserveEstimatePence, taxYear: split.taxYear,
+    driverNetPence: split.driverNetPence, netAfterTaxReservePence: split.netAfterTaxReservePence,
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Ride payments: rider pays the minimum fare at accept (held by KonnectS,
+// credited to the driver's wallet on completion); diversion extra after
+// arrival is paid in full on accept, or half on reject (50/50). Amounts are
+// read from the ride document here, never sent by the app. Only the verified
+// Stripe webhook marks a ride paid; the app cannot set payment fields
+// (firestore.rules has no client transition for them).
+exports.createRideCheckoutSession = callable('createRideCheckoutSession', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('permission-denied', 'Create an account to pay for a ride.');
+  }
+  const rideId = typeof req.data?.rideId === 'string' ? req.data.rideId : '';
+  const kind = req.data?.kind;
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(rideId)) throw new HttpsError('invalid-argument', 'Missing ride.');
+  const snap = await db.doc(`ride_requests/${rideId}`).get();
+  let pay;
+  try { pay = rideCheckout({ ride: snap.exists ? snap.data() : null, rideId, riderId: req.auth.uid, kind, tipAmountPence: req.data?.tipAmountPence, launchStart: LAUNCH_START_DATE.value() }); }
+  catch (err) { if (err.rideCode) throw new HttpsError(err.rideCode, err.message); throw err; }
+  const ride = snap.data();
+  const origins = allowedOrigins();
+  const back = safeReturnUrl(req.data?.returnUrl, origins, origins[0] + '/');
+  const meta = {
+    kind: 'ride', rideId, paymentKind: kind, riderId: req.auth.uid, driverId: ride.driverId,
+    amountPence: String(pay.amountPence), commissionPence: String(pay.commissionPence),
+  };
+  const expiry = checkoutExpiry(Date.now());
+  const session = await stripe().checkout.sessions.create({
+    mode: 'payment',
+    ...checkoutPaymentConfig(),
+    expires_at: expiry.expiresAt,
+    line_items: [{ quantity: 1, price_data: { currency: 'gbp', unit_amount: pay.amountPence, product_data: { name: pay.label } } }],
+    payment_intent_data: { transfer_group: `ride_${rideId}`.slice(0, 200), metadata: meta },
+    metadata: meta,
+    success_url: `${back}?ridePayment=done`,
+    cancel_url: `${back}?ridePayment=cancelled`,
+  }, { idempotencyKey: `konnects-ride-${expiry.bucket}-${rideId}-${kind}-${pay.amountPence}`.slice(0, 255) });
+  return { url: session.url };
+});
+
+// Credits the driver once per payment (credit doc id is the guard), inside a
+// transaction that has already read wallet/payout/credit.
+function creditDriverInTx(tx, { driverId, creditRef, wallet, payout, amount, livemode, rideId, paymentKind }) {
+  const hasBank = sellerCanWithdraw(payout);
+  const w = walletBalances(wallet, livemode);
+  // Commission owed from cash rides is cleared from this credit first.
+  const { wallet: cleared, offset, credited } = offsetCommissionDue(w, amount);
+  tx.create(creditRef, {
+    type: 'ride_credit', rideId, paymentKind, amount: credited, grossCreditPence: amount,
+    commissionDueOffsetPence: offset, currency: 'gbp',
+    status: hasBank ? 'held' : 'held_no_bank', released: false,
+    availableAt: Timestamp.fromMillis(saleAvailableAtMs(Date.now(), Number(SALE_HOLD_DAYS.value()))),
+    livemode, createdAt: FieldValue.serverTimestamp(),
+  });
+  tx.set(walletDoc(driverId), walletFields({
+    ...cleared, pendingBalance: cleared.pendingBalance + credited, totalEarned: cleared.totalEarned + amount,
+  }, livemode), { merge: true });
+}
+
+async function recordRidePayment(s) {
+  const m = s.metadata || {};
+  if (s.payment_status !== 'paid' || !m.rideId || !m.riderId || !m.driverId) return;
+  const kind = m.paymentKind;
+  if (!['base', 'extra_full', 'extra_half', 'tip'].includes(kind)) return;
+  const livemode = s.livemode === true;
+  const rideRef = db.doc(`ride_requests/${m.rideId}`);
+  const orderRef = db.doc(`orders/${s.id}`);
+  const creditRef = walletDoc(m.driverId).collection('transactions').doc(`ride_${kind}_${s.id}`);
+  const outcome = await db.runTransaction(async tx => {
+    const [rideSnap, order, wallet, payout, credit] = await Promise.all([
+      tx.get(rideRef), tx.get(orderRef), tx.get(walletDoc(m.driverId)), tx.get(payoutDoc(m.driverId)), tx.get(creditRef),
+    ]);
+    if (order.exists) return { refundDue: order.data().status === 'refund_due' }; // webhook retry: counted once
+    const ride = rideSnap.exists ? rideSnap.data() : null;
+    const amount = s.amount_total;
+    // Commission fixed at checkout time (0% in the launch window, 5% after),
+    // carried in metadata so the webhook never re-prices a paid ride.
+    const commission = Number.isInteger(Number(m.commissionPence)) && Number(m.commissionPence) >= 0 && Number(m.commissionPence) < amount
+      ? Number(m.commissionPence) : 0;
+    const driverNet = amount - commission;
+    // Re-derive what should have been paid; a session that no longer matches
+    // the ride (already paid, driver changed, wrong amount) is refunded.
+    let expected = null;
+    try { expected = rideCheckout({ ride, rideId: m.rideId, riderId: m.riderId, kind, tipAmountPence: amount }).amountPence; } catch { expected = null; }
+    if (!ride || ride.driverId !== m.driverId || expected !== amount) {
+      tx.set(orderRef, {
+        kind: 'ride', rideId: m.rideId, paymentKind: kind, riderId: m.riderId, driverId: m.driverId,
+        grossAmount: amount, platformFee: 0, sellerNetAmount: 0, currency: 'gbp',
+        paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+        status: 'refund_due', refundReason: 'ride_payment_no_longer_valid', livemode,
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      return { refundDue: true };
+    }
+    tx.set(orderRef, {
+      kind: 'ride', rideId: m.rideId, paymentKind: kind, riderId: m.riderId, driverId: m.driverId,
+      grossAmount: amount, platformFee: commission, sellerNetAmount: driverNet, currency: 'gbp',
+      chargeModel: 'separate_charges_and_transfers',
+      paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+      status: 'paid', livemode, createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    const earnings = (Number.isInteger(ride.driverEarningsPence) ? ride.driverEarningsPence : 0);
+    const w = walletBalances(wallet.data(), livemode);
+    auditRideInTx(tx, `ride_${m.rideId}_${kind === 'base' ? 'payment' : kind}_${s.id}`, {
+      type: kind === 'base' ? 'ride_payment' : kind === 'tip' ? 'ride_tip' : 'ride_extra',
+      rideId: m.rideId, riderId: m.riderId, driverId: m.driverId, paymentKind: kind, method: 'card',
+      sessionId: s.id, paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+      ...(kind.startsWith('extra') ? { extraReason: ride.extraReason || null } : {}),
+      ...receiptFields(amount, commission, w), livemode,
+    });
+    if (kind === 'base') {
+      const settleNow = ride.status === 'completed' && !credit.exists;
+      tx.update(rideRef, {
+        paymentStatus: 'paid', paidAmountPence: amount, paymentCommissionPence: commission, paymentSessionId: s.id,
+        paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
+        paidAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+        ...(settleNow ? { paymentSettled: true, driverEarningsPence: earnings + driverNet } : {}),
+      });
+      if (settleNow) {
+        creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId: m.rideId, paymentKind: kind });
+        auditRideInTx(tx, `ride_${m.rideId}_settlement_${s.id}`, {
+          type: 'ride_settlement', rideId: m.rideId, riderId: m.riderId, driverId: m.driverId,
+          paymentKind: kind, method: 'card', sessionId: s.id, ...receiptFields(amount, commission, w), livemode,
+        });
+      }
+    } else if (kind === 'tip') {
+      tx.update(rideRef, {
+        tipStatus: 'paid', tipPaidAmountPence: amount, tipPaymentSessionId: s.id,
+        driverEarningsPence: earnings + driverNet, updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (!credit.exists) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId: m.rideId, paymentKind: kind });
+    } else {
+      tx.update(rideRef, {
+        extraStatus: kind === 'extra_full' ? 'paid_full' : 'paid_half',
+        extraPaidAmountPence: amount, extraCommissionPence: commission, extraPaymentSessionId: s.id,
+        driverEarningsPence: earnings + driverNet, updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (!credit.exists) creditDriverInTx(tx, { driverId: m.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId: m.rideId, paymentKind: kind });
+    }
+    return { refundDue: false };
+  });
+  if (outcome?.refundDue) {
+    const paymentIntent = typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id;
+    if (!paymentIntent) throw new Error(`Session ${s.id} has no payment intent to refund`);
+    const refund = await stripe().refunds.create(
+      { payment_intent: paymentIntent, reason: 'requested_by_customer', metadata: { rideId: m.rideId, why: 'ride_payment_no_longer_valid' } },
+      { idempotencyKey: `konnects-ride-refund-${s.id}` },
+    );
+    await orderRef.set({ status: 'refunded', refundId: refund.id, refundedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+}
+
+// Cash settlement: the rider pays the minimum fare in cash and the assigned
+// driver confirms receipt. The ride is marked paid (method cash, settled:
+// the driver already has the money, so no wallet credit), and KonnectS's
+// commission for the dated window (0% first two months, then 5%) is debited
+// from the driver's wallet — available, then pending, shortfall carried as
+// commissionDueBalance. Idempotent: the ride_cash_<rideId> transaction doc
+// is the guard, so a double tap / retry never debits twice. Amounts come
+// from the ride document, never from the app.
+// Pickup PIN verification: hash is in ride_requests/{id}/private/pickup
+// (rider-only in rules); only the assigned driver may attempt, max 5 tries.
+exports.verifyPickupPin = callable('verifyPickupPin', async req => {
+  const uid = req.auth?.uid; if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const { rideId, pin } = req.data || {};
+  if (typeof rideId !== 'string' || !/^[0-9]{4}$/.test(String(pin || ''))) throw new HttpsError('invalid-argument', 'Enter the 4-digit pickup PIN.');
+  const rideRef = db.doc(`ride_requests/${rideId}`);
+  const privRef = db.doc(`ride_requests/${rideId}/private/pickup`);
+  const crypto = require('crypto');
+  const hash = crypto.createHash('sha256').update(`konnects-pickup:${pin}`).digest('hex');
+  return db.runTransaction(async tx => {
+    const [rideSnap, privSnap] = await Promise.all([tx.get(rideRef), tx.get(privRef)]);
+    if (!rideSnap.exists) throw new HttpsError('not-found', 'Ride not found.');
+    const ride = rideSnap.data();
+    if (ride.driverId !== uid) throw new HttpsError('permission-denied', 'Only the assigned driver can verify the PIN.');
+    if (!privSnap.exists) return { verified: false, legacy: true };
+    const priv = privSnap.data();
+    if ((priv.attempts || 0) >= 5) throw new HttpsError('resource-exhausted', 'Too many PIN attempts. Message the rider.');
+    if (priv.pickupPinHash === hash) {
+      tx.update(rideRef, { pickupPinVerified: true, updatedAt: FieldValue.serverTimestamp() });
+      return { verified: true };
+    }
+    tx.update(privRef, { attempts: FieldValue.increment(1) });
+    return { verified: false };
+  });
+});
+exports.confirmCashRidePayment = callable('confirmCashRidePayment', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('permission-denied', 'Create an account to drive.');
+  }
+  const rideId = typeof req.data?.rideId === 'string' ? req.data.rideId : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(rideId)) throw new HttpsError('invalid-argument', 'Missing ride.');
+  const rideRef = db.doc(`ride_requests/${rideId}`);
+  const driverId = req.auth.uid;
+  const livemode = stripe().__mode === 'live';
+  return db.runTransaction(async tx => {
+    const debitRef = walletDoc(driverId).collection('transactions').doc(`ride_cash_${rideId}`);
+    const [rideSnap, wallet, debit] = await Promise.all([
+      tx.get(rideRef), tx.get(walletDoc(driverId)), tx.get(debitRef),
+    ]);
+    if (debit.exists) {
+      const d = debit.data();
+      return { confirmed: true, alreadyConfirmed: true, amountPence: d.grossAmount, commissionPence: d.amount, driverNetPence: d.grossAmount - d.amount };
+    }
+    let settle;
+    try {
+      settle = cashRideSettlement({
+        ride: rideSnap.exists ? rideSnap.data() : null, driverId, launchStart: LAUNCH_START_DATE.value(),
+      });
+    } catch (err) { if (err.rideCode) throw new HttpsError(err.rideCode, err.message); throw err; }
+    const ride = rideSnap.data();
+    const w = walletBalances(wallet.data(), livemode);
+    const { wallet: debited, fromAvailable, fromPending, carriedDue } =
+      applyCommissionDebit(w, settle.commissionPence);
+    tx.create(debitRef, {
+      type: 'cash_commission_debit', rideId, amount: settle.commissionPence,
+      grossAmount: settle.amountPence, commissionRate: settle.commissionRate,
+      fromAvailablePence: fromAvailable, fromPendingPence: fromPending, carriedDuePence: carriedDue,
+      currency: 'gbp', livemode, createdAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(walletDoc(driverId), walletFields({
+      ...debited, totalEarned: debited.totalEarned + settle.driverNetPence,
+    }, livemode), { merge: true });
+    tx.update(rideRef, {
+      paymentStatus: 'paid', paymentMethod: 'cash', paymentSettled: true,
+      paidAmountPence: settle.amountPence, paymentCommissionPence: settle.commissionPence,
+      cashConfirmedBy: driverId, cashConfirmedAt: FieldValue.serverTimestamp(),
+      driverEarningsPence: (Number.isInteger(ride.driverEarningsPence) ? ride.driverEarningsPence : 0) + settle.driverNetPence,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    auditRideInTx(tx, `ride_${rideId}_cash`, {
+      type: 'ride_cash_payment', rideId, riderId: ride.riderId, driverId,
+      paymentKind: 'base', method: 'cash', commissionRate: settle.commissionRate,
+      fromAvailablePence: fromAvailable, fromPendingPence: fromPending, carriedDuePence: carriedDue,
+      ...receiptFields(settle.amountPence, settle.commissionPence, w), livemode,
+    });
+    return {
+      confirmed: true, alreadyConfirmed: false, amountPence: settle.amountPence,
+      commissionPence: settle.commissionPence, driverNetPence: settle.driverNetPence,
+      commissionDuePence: debited.commissionDueBalance,
+    };
+  });
+});
+
+// Moves the held base fare into the driver's wallet once the trip is
+// completed. Either side may call it; it is idempotent (credit doc guard).
+exports.settleRidePayment = callable('settleRidePayment', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const rideId = typeof req.data?.rideId === 'string' ? req.data.rideId : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(rideId)) throw new HttpsError('invalid-argument', 'Missing ride.');
+  const rideRef = db.doc(`ride_requests/${rideId}`);
+  const livemode = stripe().__mode === 'live';
+  return db.runTransaction(async tx => {
+    const rideSnap = await tx.get(rideRef);
+    if (!rideSnap.exists) throw new HttpsError('not-found', 'That ride no longer exists.');
+    const ride = rideSnap.data();
+    if (ride.riderId !== req.auth.uid && ride.driverId !== req.auth.uid) {
+      throw new HttpsError('permission-denied', 'Only the rider or driver can settle this ride.');
+    }
+    if (ride.status !== 'completed' || ride.paymentStatus !== 'paid' || ride.paymentSettled) return { settled: false };
+    const amount = ride.paidAmountPence;
+    if (!Number.isInteger(amount) || amount <= 0 || !ride.paymentSessionId) return { settled: false };
+    const commission = Number.isInteger(ride.paymentCommissionPence) && ride.paymentCommissionPence >= 0 && ride.paymentCommissionPence < amount
+      ? ride.paymentCommissionPence : 0;
+    const driverNet = amount - commission;
+    const creditRef = walletDoc(ride.driverId).collection('transactions').doc(`ride_base_${ride.paymentSessionId}`);
+    const [wallet, payout, credit] = await Promise.all([
+      tx.get(walletDoc(ride.driverId)), tx.get(payoutDoc(ride.driverId)), tx.get(creditRef),
+    ]);
+    if (!credit.exists) {
+      creditDriverInTx(tx, { driverId: ride.driverId, creditRef, wallet: wallet.data(), payout: payout.exists ? payout.data() : null, amount: driverNet, livemode, rideId, paymentKind: 'base' });
+      tx.update(rideRef, {
+        paymentSettled: true,
+        driverEarningsPence: (Number.isInteger(ride.driverEarningsPence) ? ride.driverEarningsPence : 0) + driverNet,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      auditRideInTx(tx, `ride_${rideId}_settlement_${ride.paymentSessionId}`, {
+        type: 'ride_settlement', rideId, riderId: ride.riderId, driverId: ride.driverId,
+        paymentKind: 'base', method: 'card', sessionId: ride.paymentSessionId,
+        ...receiptFields(amount, commission, walletBalances(wallet.data(), livemode)), livemode,
+      });
+    }
+    return { settled: true };
+  });
+});
+
+// Refunds the base fare when a paid ride is cancelled before completion.
+// Rejecting a diversion extra never refunds the base fare; this is only for
+// a ride that did not happen.
+exports.refundRidePayment = callable('refundRidePayment', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const rideId = typeof req.data?.rideId === 'string' ? req.data.rideId : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(rideId)) throw new HttpsError('invalid-argument', 'Missing ride.');
+  const rideRef = db.doc(`ride_requests/${rideId}`);
+  const snap = await rideRef.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'That ride no longer exists.');
+  const ride = snap.data();
+  if (ride.riderId !== req.auth.uid && ride.driverId !== req.auth.uid) {
+    throw new HttpsError('permission-denied', 'Only the rider or driver can refund this ride.');
+  }
+  if (ride.paymentStatus === 'refunded') return { refunded: true };
+  if (ride.status !== 'cancelled' || ride.paymentStatus !== 'paid' || ride.paymentSettled || !ride.paymentIntentId) {
+    throw new HttpsError('failed-precondition', 'This ride payment cannot be refunded here.');
+  }
+  const refund = await stripe().refunds.create(
+    { payment_intent: ride.paymentIntentId, reason: 'requested_by_customer', metadata: { rideId, why: 'ride_cancelled' } },
+    { idempotencyKey: `konnects-ride-cancel-refund-${rideId}` },
+  );
+  await rideRef.update({ paymentStatus: 'refunded', refundId: refund.id, updatedAt: FieldValue.serverTimestamp() });
+  if (ride.paymentSessionId) {
+    await db.doc(`orders/${ride.paymentSessionId}`).set(
+      { status: 'refunded', refundId: refund.id, refundedAt: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  return { refunded: true };
+});
 
 // The app calls this when the payout card opens, so sales past their hold show as available.
 exports.syncSellerWallet = callable('syncSellerWallet', async req => {
@@ -577,6 +927,9 @@ exports.requestSellerWithdrawal = callable('requestSellerWithdrawal', async req 
     if (w.withdrawalInProgress) {
       const open = await tx.get(walletRef.collection('transactions').doc(w.withdrawalInProgress));
       if (open.exists && open.data().status === 'processing') return { id: open.id, ...open.data(), resumed: true };
+    }
+    if (w.commissionDueBalance > 0) {
+      throw new HttpsError('failed-precondition', 'Commission from cash rides is still owed from your balance. It clears automatically from your next ride earnings.');
     }
     w = await releaseMatured(tx, uid, { ...w, withdrawalInProgress: null }, livemode);
     if (w.availableBalance <= 0) {
@@ -660,7 +1013,8 @@ exports.stripeWebhook = onRequest(
     try {
       if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
         const session = event.data.object;
-        if (session.metadata?.kind === 'errand') await recordErrandPayment(session);
+        if (session.metadata?.kind === 'ride') await recordRidePayment(session);
+        else if (session.metadata?.kind === 'errand') await recordErrandPayment(session);
         else await recordSale(session);
       }
       if (event.type === 'charge.refunded') await recordRefund(event.data.object);

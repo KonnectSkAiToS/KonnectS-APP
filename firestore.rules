@@ -67,6 +67,58 @@ service cloud.firestore {
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isWorkerMode', false) == true;
     }
 
+    // Vehicle profile (features/vehicle): size, type and wheels are required
+    // before a driver can see or accept rides. This map is public-safe (it is
+    // mirrored to public_profiles and copied onto an accepted ride), so a
+    // registration plate must never be in it: the plate lives only in the
+    // private users/{uid}.vehicleRegistration field.
+    function isValidVehicle(v) {
+      // Required fields are accessed directly below: a missing one errors
+      // the expression and denies, so no separate hasAll list is evaluated
+      // (keeps profile updates under the 1000-expression limit).
+      return v is map &&
+             v.keys().hasOnly(['size', 'type', 'wheels', 'makeModel', 'photoUrl',
+                               'licenceCategory', 'services', 'seats', 'loadCapacityKg',
+                               'loadVolumeM3', 'houseSize', 'maxDistanceMiles', 'maxHours',
+                               'pricePerMilePence', 'detail', 'year']) &&
+             v.size in ['small', 'medium', 'large', 'extra_large'] &&
+             v.type in ['motorcycle', 'car', 'van', 'luton_van', 'pickup', 'truck_lorry',
+                        'tanker_lorry', 'minibus', 'bus', 'other'] &&
+             v.wheels in ['2', '3', '4', '6', '8+', 'other'] &&
+             v.makeModel is string && v.makeModel.size() > 0 && v.makeModel.size() <= 60 &&
+             v.photoUrl is string && v.photoUrl.size() <= 2048 && v.photoUrl.matches('https://.*') &&
+             v.licenceCategory in ['AM', 'A1', 'A2', 'A', 'B', 'C1', 'C', 'D1', 'D'] &&
+             // Licence category must fit the vehicle kind (mirrors features/vehicle/model.ts):
+             // motorcycle AM/A, car/van B or higher, minibus D1/D, truck/tanker C1/C, bus D.
+             ((v.type == 'motorcycle' && v.licenceCategory in ['AM', 'A1', 'A2', 'A']) ||
+              (v.type in ['car', 'van', 'luton_van', 'pickup'] && v.licenceCategory in ['B', 'C1', 'C', 'D1', 'D']) ||
+              (v.type in ['truck_lorry', 'tanker_lorry'] && v.licenceCategory in ['C1', 'C']) ||
+              (v.type == 'minibus' && v.licenceCategory in ['D1', 'D']) ||
+              (v.type == 'bus' && v.licenceCategory == 'D') ||
+              v.type == 'other') &&
+             v.services is list && v.services.size() >= 1 && v.services.size() <= 3 &&
+             v.services.hasOnly(['passenger', 'commercial', 'packers_movers']) &&
+             v.seats is int && v.seats >= 0 && v.seats <= 60 &&
+             // Passenger work: 1-8 passenger seats (taxi/PHV limit).
+             (!('passenger' in v.services) || (v.seats >= 1 && v.seats <= 8)) &&
+             (!('loadCapacityKg' in v) || (v.loadCapacityKg is number && v.loadCapacityKg >= 1 && v.loadCapacityKg <= 44000)) &&
+             (!('loadVolumeM3' in v) || (v.loadVolumeM3 is number && v.loadVolumeM3 >= 0.1 && v.loadVolumeM3 <= 120)) &&
+             (!('commercial' in v.services || 'packers_movers' in v.services) ||
+               ('loadCapacityKg' in v && 'loadVolumeM3' in v)) &&
+             (!('houseSize' in v) || v.houseSize in ['studio', 'one_bed', 'two_bed', 'three_bed', 'four_bed_plus']) &&
+             (!('packers_movers' in v.services) || 'houseSize' in v) &&
+             v.maxDistanceMiles is number && v.maxDistanceMiles >= 1 && v.maxDistanceMiles <= 1000 &&
+             v.maxHours is number && v.maxHours >= 0.5 && v.maxHours <= 24 &&
+             v.pricePerMilePence is int && v.pricePerMilePence >= 10 && v.pricePerMilePence <= 2000 &&
+             (!('detail' in v) || (v.detail is string && v.detail.size() > 0 && v.detail.size() <= 80)) &&
+             (!('year' in v) || (v.year is int && v.year >= 1990 && v.year <= 2035)) &&
+             (v.type != 'other' || ('detail' in v && v.detail.size() > 0));
+    }
+
+    function hasCompleteVehicle(data) {
+      return 'vehicle' in data && isValidVehicle(data.vehicle);
+    }
+
     // ---------- 1. Users ----------
     match /users/{userId} {
       // mobileNumber may only ever hold the phone number Firebase Auth has verified by SMS
@@ -138,6 +190,10 @@ service cloud.firestore {
                )) &&
                (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool) &&
                (!('requiresEmailVerification' in data) || data.requiresEmailVerification is bool) &&
+               (!('vehicle' in data) || isValidVehicle(data.vehicle)) &&
+               (!('vehicleRegistration' in data) ||
+                 (data.vehicleRegistration is string &&
+                  data.vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}'))) &&
                (!('hasCompletedOnboarding' in data) ||
                  data.hasCompletedOnboarding == false ||
                  data.keys().hasAll(['onboardingRole', 'neighborhood']));
@@ -154,26 +210,29 @@ service cloud.firestore {
           'rewardsPoints', 'referralCode', 'carbonSavingsKg', 'earnedBadges',
           'loginCount', 'createdAt', 'appLanguage', 'darkMode',
           'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
-          'requiresEmailVerification'
+          'requiresEmailVerification', 'vehicle', 'vehicleRegistration'
         ]);
       }
 
       // Trust / money-like fields are admin- or server-controlled. Users can
       // only nudge points by a small, non-negative amount and cannot touch the rest.
+      // Field comparisons, not changed() diffs: each diff() re-evaluates
+      // over the whole profile and pushed vehicle updates past the
+      // 1000-expression limit. Same semantics for these scalar fields.
       function pointsChangeIsSafe() {
-        return !changed().hasAny(['rewardsPoints']) ||
+        return incoming().get('rewardsPoints', 0) == existing().get('rewardsPoints', 0) ||
                (incoming().rewardsPoints >= 0 &&
                 incoming().rewardsPoints - existing().get('rewardsPoints', 0) <= 100);
       }
 
       function loginCountIsSafe() {
-        return !changed().hasAny(['loginCount']) ||
+        return incoming().get('loginCount', 0) == existing().get('loginCount', 0) ||
                incoming().loginCount == existing().get('loginCount', 0) + 1;
       }
 
       // 'verified' is only ever granted by an admin and cannot be removed/forged by the user.
       function verificationIsSafe() {
-        return !changed().hasAny(['verificationStatus']) ||
+        return incoming().get('verificationStatus', '') == existing().get('verificationStatus', '') ||
                (existing().get('verificationStatus', '') != 'verified' &&
                 incoming().verificationStatus in ['unverified', 'pending', 'in_progress', 'rejected']);
       }
@@ -181,7 +240,8 @@ service cloud.firestore {
       // The email on the profile may only be set to the address the user is actually signed in with
       // (Firebase only changes that after the new address has been verified by a link).
       function emailIsSafe() {
-        return !changed().hasAny(['email']) || incoming().email == request.auth.token.email;
+        return incoming().get('email', '') == existing().get('email', '') ||
+               incoming().email == request.auth.token.email;
       }
 
       // A full profile (email, phone, DOB, documents) is private to its owner and admins.
@@ -189,12 +249,68 @@ service cloud.firestore {
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin();
 
+      // Update validation is deliberately slimmer than isValidUser (create):
+      // the stored profile was validated when written, changed keys are
+      // allowlisted below, and trust fields have their own safety checks.
+      // Re-validating every optional field plus the vehicle on each update
+      // exceeded Firestore's 1000-expression limit and denied legit vehicle
+      // saves. Vehicle/registration/nested maps are validated when changed.
+      function isValidUserUpdate() {
+        return incoming().uid == userId &&
+               incoming().email is string && incoming().email.size() <= 256 &&
+               incoming().username is string && incoming().username.size() <= 64 &&
+               (incoming().get('isWorker', false) == existing().get('isWorker', false) ||
+                incoming().isWorker is bool) &&
+               (incoming().get('isWorkerMode', false) == existing().get('isWorkerMode', false) ||
+                incoming().isWorkerMode is bool) &&
+               (!('vehicle' in incoming()) || incoming().get('vehicle', null) == existing().get('vehicle', null) ||
+                isValidVehicle(incoming().vehicle)) &&
+               (!('vehicleRegistration' in incoming()) || incoming().get('vehicleRegistration', '') == existing().get('vehicleRegistration', '') ||
+                incoming().vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}')) &&
+               (!('contactPreferences' in incoming()) || incoming().get('contactPreferences', null) == existing().get('contactPreferences', null) ||
+                (incoming().contactPreferences is map &&
+                 incoming().contactPreferences.keys().hasOnly(['preferredMethod', 'serviceUpdates', 'communityUpdates', 'productNews']) &&
+                 incoming().contactPreferences.preferredMethod in ['email', 'sms', 'both'] &&
+                 incoming().contactPreferences.serviceUpdates is bool &&
+                 incoming().contactPreferences.communityUpdates is bool &&
+                 incoming().contactPreferences.productNews is bool)) &&
+               (!('neighborhood' in incoming()) || incoming().get('neighborhood', null) == existing().get('neighborhood', null) ||
+                (incoming().neighborhood is map &&
+                 incoming().neighborhood.keys().hasOnly(['name', 'radiusKm']) &&
+                 incoming().neighborhood.name is string &&
+                 incoming().neighborhood.name.size() > 0 &&
+                 incoming().neighborhood.name.size() <= 100 &&
+                 incoming().neighborhood.radiusKm is number &&
+                 incoming().neighborhood.radiusKm >= 1 &&
+                 incoming().neighborhood.radiusKm <= 50)) &&
+               (incoming().get('onboardingRole', '') == existing().get('onboardingRole', '') ||
+                incoming().onboardingRole in ['service_provider', 'community_member']) &&
+               (incoming().get('photoURL', '') == existing().get('photoURL', '') ||
+                (incoming().photoURL is string && incoming().photoURL.size() <= 2048 &&
+                 incoming().photoURL.matches('https://.*'))) &&
+               (incoming().get('displayName', '') == existing().get('displayName', '') ||
+                (incoming().displayName is string && incoming().displayName.size() <= 100)) &&
+               (!('hasCompletedTour' in incoming()) || incoming().hasCompletedTour is bool) &&
+               (incoming().get('hasCompletedOnboarding', false) == false ||
+                incoming().keys().hasAll(['onboardingRole', 'neighborhood']));
+      }
+
       allow create: if isRealUser() && isOwner(userId) &&
                     isValidUser(incoming()) &&
                     isAllowedCreateKeys(incoming()) &&
                     incoming().get('mobileNumber', '') in ['', verifiedPhone()] &&
                     incoming().createdAt == request.time &&
                     incoming().get('rewardsPoints', 0) <= 100;
+
+      // Vehicle-only save fast path, first so a granting rule short-circuits
+      // before the general profile rule below is evaluated.
+      allow update: if isOwner(userId) &&
+        changed().hasOnly(['vehicle', 'vehicleRegistration', 'updatedAt']) &&
+        (!('vehicle' in incoming()) || isValidVehicle(incoming().vehicle)) &&
+        (!('vehicleRegistration' in incoming()) ||
+         incoming().vehicleRegistration.matches('[A-Za-z0-9][A-Za-z0-9 -]{1,14}')) &&
+        (incoming().get('updatedAt', null) == existing().get('updatedAt', null) ||
+         incoming().updatedAt == request.time);
 
       allow update: if isRealUser() && (
         isOwner(userId) &&
@@ -211,17 +327,19 @@ service cloud.firestore {
           'darkMode', 'skills', 'verificationPhoto', 'loginCount',
           'workHistory', 'pastProjects', 'certifications', 'hasUploadedDocs',
           'displayName', 'photoURL', 'hasCompletedTour', 'email',
-          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding'
+          'contactPreferences', 'onboardingRole', 'neighborhood', 'hasCompletedOnboarding',
+          'vehicle', 'vehicleRegistration'
         ]) &&
-        (!changed().hasAny(['mobileNumber']) || incoming().mobileNumber == verifiedPhone()) &&
+        (incoming().get('mobileNumber', '') == existing().get('mobileNumber', '') ||
+         incoming().mobileNumber == verifiedPhone()) &&
         pointsChangeIsSafe() &&
         loginCountIsSafe() &&
         verificationIsSafe() &&
         emailIsSafe() &&
-        isValidUser(incoming()) &&
+        isValidUserUpdate() &&
         incoming().createdAt == existing().createdAt &&
-        incoming().uid == existing().uid &&
-        (!changed().hasAny(['updatedAt']) || incoming().updatedAt == request.time)
+        (incoming().get('updatedAt', null) == existing().get('updatedAt', null) ||
+         incoming().updatedAt == request.time)
       ) || isAdmin();
 
       allow delete: if false;
@@ -266,7 +384,7 @@ service cloud.firestore {
         return data.keys().hasOnly([
                  'uid', 'username', 'fullName', 'avatarUrl', 'workerType', 'skills', 'hourlyRate',
                  'availabilityStatus', 'bio', 'location', 'isWorker', 'isWorkerMode', 'rating', 'reviewCount',
-                 'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt'
+                 'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt', 'vehicle'
                ]) &&
                data.uid == request.auth.uid &&
                data.username is string && data.username.size() <= 64 &&
@@ -282,6 +400,11 @@ service cloud.firestore {
                data.get('verificationStatus', '') == ownDoc().get('verificationStatus', '') &&
                data.get('isPremiumWorker', false) == ownDoc().get('isPremiumWorker', false) &&
                data.get('featured', false) == ownDoc().get('featured', false) &&
+               // Vehicle may be mirrored for the driver card, but only the
+               // owner's real one: never forged, never a plate (isValidVehicle
+               // rejects extra keys). Legacy mirrors without it stay valid.
+               (!('vehicle' in data) ||
+                (isValidVehicle(data.vehicle) && data.vehicle == ownDoc().get('vehicle', null))) &&
                (!('updatedAt' in data) || data.updatedAt == request.time);
       }
 
@@ -799,11 +922,9 @@ service cloud.firestore {
     }
 
     // ---------- 15. Safety alerts ----------
-    match /safety_alerts/{alertId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() &&
-                    (!('userId' in incoming()) || incoming().userId == request.auth.uid);
-      allow update, delete: if isAdmin();
+    match /ride_audit/{auditId} {
+      allow read: if isAdmin();
+      allow write: if false; // server-only (payments Admin SDK)
     }
 
     // ---------- 16. Community pulse ----------
@@ -1025,12 +1146,26 @@ service cloud.firestore {
     // Owner: uploaded -> pending_review (submit). Replace or delete only while uploaded / needs_reupload.
     // Reviewers (support portal, audited) move pending_review -> verified / needs_reupload.
     match /users/{userId}/verification_documents/{docType} {
+      // Expiry / issuing-authority metadata: optional on legacy document types
+      // (old records without it stay valid), required where the document is
+      // meaningless without it (PHV driver licence expiry + issuer, DBS issuer).
+      function verificationMetadataOk(d) {
+        return (!('expiryDate' in d) ||
+                  (d.expiryDate is string &&
+                   d.expiryDate.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'))) &&
+               (!('issuingAuthority' in d) ||
+                  (d.issuingAuthority is string && d.issuingAuthority.size() >= 2 && d.issuingAuthority.size() <= 80)) &&
+               (docType != 'phvDriverLicence' || ('expiryDate' in d && 'issuingAuthority' in d)) &&
+               (docType != 'dbsCertificate' || 'issuingAuthority' in d);
+      }
       function verificationDocShapeOk() {
         let d = incoming();
         return d.keys().hasOnly(['docType', 'status', 'storage', 'path', 'fileName', 'contentType',
-                                 'size', 'source', 'uploadedAt', 'updatedAt']) &&
+                                 'size', 'source', 'expiryDate', 'issuingAuthority', 'uploadedAt', 'updatedAt']) &&
           d.docType == docType &&
-          docType in ['identity', 'drivingLicence', 'vehicleLogbook', 'motorInsurance'] &&
+          docType in ['identity', 'drivingLicence', 'dbsCertificate', 'phvDriverLicence',
+                      'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
+          verificationMetadataOk(d) &&
           d.status == 'uploaded' &&
           d.storage in ['firebase', 'aws'] &&
           d.path is string && d.path.size() > 0 && d.path.size() <= 300 &&
@@ -1065,7 +1200,16 @@ service cloud.firestore {
         (existing().status == 'uploaded' &&
           changed().hasOnly(['status', 'submittedAt', 'updatedAt']) &&
           incoming().status == 'pending_review' &&
-          incoming().submittedAt == request.time && incoming().updatedAt == request.time)
+          incoming().submittedAt == request.time && incoming().updatedAt == request.time) ||
+        // Add/fix expiry + issuing-authority details without re-uploading the file
+        (existing().status in ['uploaded', 'needs_reupload'] &&
+          docType in ['identity', 'drivingLicence', 'dbsCertificate', 'phvDriverLicence',
+                      'vehicleLogbook', 'motorInsurance', 'motCertificate', 'phvVehicleLicence'] &&
+          changed().hasOnly(['expiryDate', 'issuingAuthority', 'updatedAt']) &&
+          changed().size() >= 2 &&
+          ('expiryDate' in incoming() || 'issuingAuthority' in incoming()) &&
+          verificationMetadataOk(incoming()) &&
+          incoming().updatedAt == request.time)
       );
       allow delete: if isRealUser() && isOwner(userId) && existing().status in ['uploaded', 'needs_reupload'];
     }
@@ -1099,7 +1243,11 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get, list: if isSupport();        // NOTE: exposes full profiles (email, phone, documents) to staff
-      allow update: if isSupport() && audited(incoming().get('lastSupportAuditId', null)) && (
+      // Audit-id presence first: owner profile updates (no audit id) exit
+      // here instead of evaluating support/audit checks, which counted
+      // toward the same 1000-expression budget as the owner rule above.
+      allow update: if incoming().get('lastSupportAuditId', null) is string &&
+        isSupport() && audited(incoming().lastSupportAuditId) && (
         (changed().hasOnly(['verificationStatus', 'verificationNote', 'verifiedBy', 'verifiedAt', 'driverVerified', 'lastSupportAuditId', 'updatedAt']) &&
           incoming().verificationStatus in ['verified', 'rejected', 'pending'] &&
           // driverVerified (unlocks offering rides) is only ever set by staff, together with a verification decision
@@ -1156,13 +1304,18 @@ service cloud.firestore {
     // once the driver's ID, licence, V5C, insurance and right to work are verified).
     function isVerifiedDriver() {
       return inWorkerMode() &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('driverVerified', false) == true;
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('driverVerified', false) == true &&
+             // No vehicle profile, no ride queue: existing drivers without
+             // size/type/wheels are prompted in the app, not silently available.
+             hasCompleteVehicle(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
     }
 
     match /ride_requests/{rideId} {
       function isValidRideCreate(data) {
         return data.keys().hasOnly(['riderId', 'riderName', 'pickup', 'destination',
-                 'pickupLat', 'pickupLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt']) &&
+                 'pickupLat', 'pickupLng', 'destinationLat', 'destinationLng', 'vehicleClass', 'fareEstimatePence', 'status', 'createdAt',
+                 'serviceType', 'tripDistanceMiles', 'quoteState', 'quoteTariffVersion', 'quoteBasePence',
+                 'quotePerMilePence', 'quoteDurationMinutes', 'quoteSurgeMultiplier', 'quoteTollsPence']) &&
                data.riderId == request.auth.uid &&
                data.pickup is string && data.pickup.size() > 0 && data.pickup.size() <= 300 &&
                data.destination is string && data.destination.size() > 0 && data.destination.size() <= 300 &&
@@ -1172,12 +1325,18 @@ service cloud.firestore {
                data.createdAt == request.time &&
                (!('pickupLat' in data) || (data.pickupLat is number && data.pickupLat >= -90 && data.pickupLat <= 90)) &&
                (!('pickupLng' in data) || (data.pickupLng is number && data.pickupLng >= -180 && data.pickupLng <= 180)) &&
-               (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100));
+               (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 100)) &&
+               (!('serviceType' in data) || data.serviceType in ['passenger', 'commercial', 'packers_movers']) &&
+               (!('tripDistanceMiles' in data) || (data.tripDistanceMiles is number && data.tripDistanceMiles > 0 && data.tripDistanceMiles <= 1000)) &&
+               (!('quoteState' in data) || data.quoteState == 'locked') &&
+               (!('quoteSurgeMultiplier' in data) || data.quoteSurgeMultiplier == 1);
       }
       allow read: if isSignedIn() && (
         resource.data.get('riderId', '') == request.auth.uid ||
         resource.data.get('driverId', '') == request.auth.uid ||
-        (resource.data.get('status', '') == 'searching' && isVerifiedDriver())
+        (resource.data.get('status', '') == 'searching' && isVerifiedDriver() &&
+         resource.data.get('serviceType', 'passenger') in
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vehicle.services)
       );
       allow create: if isRealUser() && notBlocked() && !inWorkerMode() && isValidRideCreate(incoming());
       allow update: if isRealUser() && (
@@ -1189,11 +1348,18 @@ service cloud.firestore {
         // A verified driver in worker mode claims an unassigned searching ride (not their own request).
         (isVerifiedDriver() &&
          existing().status == 'searching' &&
+         request.time < existing().createdAt + duration.value(30, 'm') &&
          !('driverId' in existing()) &&
          existing().riderId != request.auth.uid &&
-         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         changed().hasOnly(['driverId', 'driverName', 'driverVehicle', 'driverPerMilePence', 'status', 'updatedAt']) &&
          incoming().driverId == request.auth.uid &&
          incoming().driverName is string && incoming().driverName.size() <= 100 &&
+         // Rider sees the vehicle before pickup, and it must be the
+         // driver's own profile vehicle, not a claimed one.
+         incoming().driverVehicle == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.vehicle &&
+         incoming().driverPerMilePence == incoming().driverVehicle.pricePerMilePence &&
+         existing().get('serviceType', 'passenger') in incoming().driverVehicle.services &&
+         (!('tripDistanceMiles' in existing()) || existing().tripDistanceMiles <= incoming().driverVehicle.maxDistanceMiles) &&
          incoming().status == 'accepted') ||
         // Assigned driver progresses own ride one step at a time.
         (isOwner(existing().get('driverId', '')) &&
@@ -1202,14 +1368,78 @@ service cloud.firestore {
           (existing().status == 'driver_arriving' && incoming().status == 'in_progress') ||
           (existing().status == 'in_progress' && incoming().status == 'completed'))) ||
         // Assigned driver hands the ride back before pickup: it is open to other drivers again.
+        // Not once the rider has paid: payment is linked to this driver.
         (isOwner(existing().get('driverId', '')) &&
+         existing().get('paymentStatus', 'unpaid') != 'paid' &&
          existing().status in ['accepted', 'driver_arriving'] &&
-         changed().hasOnly(['driverId', 'driverName', 'status', 'updatedAt']) &&
+         changed().hasOnly(['driverId', 'driverName', 'driverVehicle', 'driverPerMilePence', 'status', 'updatedAt']) &&
          incoming().status == 'searching' &&
          !('driverId' in incoming()) &&
-         !('driverName' in incoming()))
+         !('driverName' in incoming()) &&
+         !('driverVehicle' in incoming()) &&
+         !('driverPerMilePence' in incoming())) ||
+        (isOwner(existing().get('driverId', '')) &&
+         existing().status in ['accepted', 'driver_arriving'] &&
+         changed().hasOnly(['pickupPinVerified', 'updatedAt']) &&
+         incoming().pickupPinVerified == true) ||
+        // Driver requests extra for a diversion after arrival (base fare
+        // already paid). Capped at the fare and at £50, once only. The
+        // rider accepts (pays full) or rejects (pays half) via Stripe
+        // Checkout; payment fields themselves are server-only.
+        (isOwner(existing().get('driverId', '')) &&
+         existing().status == 'completed' &&
+         existing().get('paymentStatus', 'unpaid') == 'paid' &&
+         !('extraStatus' in existing()) &&
+         changed().hasOnly(['extraAmountPence', 'extraReason', 'extraStatus', 'updatedAt']) &&
+         incoming().extraStatus == 'requested' &&
+         incoming().extraAmountPence is int && incoming().extraAmountPence > 0 &&
+         incoming().extraAmountPence <= existing().fareEstimatePence &&
+         incoming().extraAmountPence <= 5000 &&
+         incoming().extraReason is string && incoming().extraReason.size() > 0 &&
+         incoming().extraReason.size() <= 200)
       );
       allow delete: if false;
+      // GPS breadcrumbs: assigned driver writes, rider+driver read only (UK GDPR minimisation).
+      match /private/{docId} {
+        function ride() { return get(/databases/$(database)/documents/ride_requests/$(rideId)).data; }
+        allow read: if isSignedIn() && ride().get('riderId','') == request.auth.uid;
+        allow create: if isRealUser() && docId == 'pickup' && ride().get('riderId','') == request.auth.uid &&
+          incoming().keys().hasOnly(['pickupPinHash','riderId','createdAt']) &&
+          incoming().riderId == request.auth.uid && incoming().createdAt == request.time &&
+          incoming().pickupPinHash is string && incoming().pickupPinHash.size() == 64;
+        allow update, delete: if false;
+      }
+      match /breadcrumbs/{pointId} {
+        function ride() { return get(/databases/$(database)/documents/ride_requests/$(rideId)).data; }
+        allow read: if isSignedIn() && (ride().get('riderId','') == request.auth.uid || ride().get('driverId','') == request.auth.uid);
+        allow create: if isRealUser() && ride().get('driverId','') == request.auth.uid &&
+          ride().status in ['driver_arriving','in_progress'] &&
+          incoming().keys().hasOnly(['driverId','lat','lng','speed','createdAt']) &&
+          incoming().driverId == request.auth.uid && incoming().createdAt == request.time &&
+          incoming().lat is number && incoming().lng is number;
+        allow update, delete: if false;
+      }
+    }
+    // One block for both shapes: ride SOS (private location, support/owner
+    // read only) and community safety broadcast (public to signed-in users).
+    match /safety_alerts/{alertId} {
+      allow create: if isRealUser() && 'createdAt' in incoming() && incoming().createdAt == request.time && (
+        // Ride SOS (guard every field: a community doc has no status, and
+        // accessing a missing field errors the whole expression)
+        ('userId' in incoming() && incoming().userId == request.auth.uid &&
+          'status' in incoming() && incoming().status == 'open' &&
+          incoming().keys().hasOnly(['rideId','userId','status','lat','lng','createdAt'])) ||
+        // Community broadcast (legacy records have no userId)
+        ((!('userId' in incoming()) || incoming().userId == request.auth.uid) &&
+          incoming().keys().hasOnly(['title','description','category','durationMinutes',
+            'radiusMiles','locationName','reporterName','resolved','createdAt','userId']) &&
+          'title' in incoming() && incoming().title is string &&
+          'description' in incoming() && incoming().description is string)
+      );
+      allow read: if isSupport() ||
+        ('userId' in resource.data && isOwner(resource.data.userId)) ||
+        (isSignedIn() && 'title' in resource.data);
+      allow update, delete: if isAdmin();
     }
 
     // ---------- Shop & Drop errands ----------

@@ -28,10 +28,31 @@ test('return URL only goes back to our own sites', () => {
   assert.strictEqual(safeReturnUrl('not a url', allowed, 'F'), 'F');
   assert.strictEqual(safeReturnUrl(undefined, allowed, 'F'), 'F');
 });
-test('5% commission', () => {
-  assert.strictEqual(commissionPence(10000), 500);
-  assert.strictEqual(commissionPence(999), 50);
-  assert.throws(() => commissionPence(0));
+test('commission: 0% in the launch window, standard 5% after it', () => {
+  const inWindow = Date.UTC(2026, 11, 18); // default launch start 2026-12-17
+  const afterWindow = Date.UTC(2027, 1, 17);
+  assert.strictEqual(commissionPence(10000, inWindow), 0);
+  assert.strictEqual(commissionPence(10000, afterWindow), 500);
+  assert.strictEqual(commissionPence(999, afterWindow), 50);
+  assert.throws(() => commissionPence(0, afterWindow));
+});
+
+const { launchWindow, commissionRateAt } = require('./lib');
+test('launch window: start + 2 calendar months, boundary is exact', () => {
+  assert.deepStrictEqual(
+    (({ startDate, endDate }) => ({ startDate, endDate }))(launchWindow('2026-12-17')),
+    { startDate: '2026-12-17', endDate: '2027-02-17' });
+  assert.strictEqual(commissionRateAt(Date.UTC(2026, 11, 17), '2026-12-17'), 0); // launch day
+  assert.strictEqual(commissionRateAt(Date.UTC(2027, 1, 16, 23, 59, 59), '2026-12-17'), 0); // last free moment
+  assert.strictEqual(commissionRateAt(Date.UTC(2027, 1, 17), '2026-12-17'), 0.05); // boundary: 5% from here
+  assert.strictEqual(commissionRateAt(Date.UTC(2026, 11, 1), '2026-12-17'), 0); // before launch: never charged
+  // A different confirmed start date moves the whole window.
+  assert.strictEqual(launchWindow('2027-01-31').endDate, '2027-03-31');
+  assert.strictEqual(launchWindow('2026-12-31').endDate, '2027-02-28'); // month-end clamp
+  // Unset/invalid config falls back to the advertised launch date, not 0% forever.
+  assert.strictEqual(launchWindow(undefined).startDate, '2026-12-17');
+  assert.strictEqual(launchWindow('not-a-date').startDate, '2026-12-17');
+  assert.strictEqual(launchWindow('2027-02-30').startDate, '2026-12-17');
 });
 test('price to pence', () => {
   assert.strictEqual(priceToPence(10), 1000);
@@ -102,12 +123,19 @@ const item = (o) => ({ id: 'i1', title: 'Chair', price: 20, sellerId: 'sel', sta
 test('two webhook secrets (one per Stripe destination) are both kept', () => {
   assert.deepStrictEqual(extractWebhookSecrets('whsec_aaa\r\nwhsec_bbb\r\n'), ['whsec_aaa', 'whsec_bbb']);
 });
-test('a bag from one seller: server prices, delivery and 5% commission on items only', () => {
-  const b = bagCheckout({ items: [item(), item({ id: 'i2', price: 12.5 })], buyerId: 'buyer', shipping: 'individual' });
+test('a bag from one seller: server prices, delivery, 0% launch commission on items', () => {
+  const b = bagCheckout({ items: [item(), item({ id: 'i2', price: 12.5 })], buyerId: 'buyer', shipping: 'individual', nowMs: Date.UTC(2026, 11, 18) });
   assert.strictEqual(b.itemsPence, 3250);
   assert.strictEqual(b.deliveryPence, 499);
   assert.strictEqual(b.totalPence, 3749);
-  assert.strictEqual(b.commissionPence, 163);
+  assert.strictEqual(b.commissionPence, 0);
+  assert.strictEqual(b.commissionRate, 0);
+  assert.strictEqual(b.sellerNetPence, 3749);
+  // After the window the standard 5% applies to items only, not delivery.
+  const after = bagCheckout({ items: [item(), item({ id: 'i2', price: 12.5 })], buyerId: 'buyer', shipping: 'individual', nowMs: Date.UTC(2027, 1, 17) });
+  assert.strictEqual(after.commissionPence, 163);
+  assert.strictEqual(after.commissionRate, 0.05);
+  assert.strictEqual(after.sellerNetPence, 3749 - 163);
   assert.strictEqual(b.lines.length, 3);
   assert.strictEqual(b.sellerId, 'sel');
   assert.strictEqual(bagCheckout({ items: [item()], buyerId: 'b', shipping: 'group' }).deliveryPence, 350);
@@ -123,11 +151,15 @@ test('a bag is refused when it cannot be one Stripe payment', () => {
 
 const { saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage } = require('./lib');
 
-test('sale split: seller keeps items and delivery minus 5% on the items', () => {
+test('sale split: seller keeps items and delivery minus commission on the items', () => {
   assert.deepStrictEqual(saleSplit({ amountTotal: 12499, itemsPence: 12000, deliveryPence: 499, commissionPence: 600 }),
     { grossAmount: 12499, itemsAmount: 12000, deliveryFee: 499, platformFee: 600, sellerNetAmount: 11899 });
+  // A fee recorded at checkout inside the window stays 0 even if the webhook
+  // is processed after the window ends.
+  assert.strictEqual(saleSplit({ amountTotal: 12499, itemsPence: 12000, deliveryPence: 499, commissionPence: 0, nowMs: Date.UTC(2027, 2, 1) }).platformFee, 0);
   // Old sessions without the breakdown fall back to commission on total minus delivery.
-  assert.strictEqual(saleSplit({ amountTotal: 1000 }).platformFee, 50);
+  assert.strictEqual(saleSplit({ amountTotal: 1000, nowMs: Date.UTC(2026, 11, 18) }).platformFee, 0);
+  assert.strictEqual(saleSplit({ amountTotal: 1000, nowMs: Date.UTC(2027, 1, 17) }).platformFee, 50);
   assert.throws(() => saleSplit({ amountTotal: 0 }));
 });
 test('sale hold', () => {
@@ -144,7 +176,7 @@ test('wallet from the other Stripe mode reads as empty', () => {
   const w = { livemode: false, pendingBalance: 500, availableBalance: 300, withdrawalInProgress: 'w1' };
   assert.strictEqual(walletBalances(w, false).availableBalance, 300);
   assert.strictEqual(walletBalances(w, false).withdrawalInProgress, 'w1');
-  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, taxReserveBalance: 0, taxYear: null, taxYearGross: 0, taxYearFees: 0, withdrawalInProgress: null });
+  assert.deepStrictEqual(walletBalances(w, true), { sameMode: false, pendingBalance: 0, availableBalance: 0, totalEarned: 0, totalWithdrawn: 0, taxReserveBalance: 0, taxYear: null, taxYearGross: 0, taxYearFees: 0, withdrawalInProgress: null, commissionDueBalance: 0 });
   const t = walletBalances({ livemode: true, taxReserveBalance: 260, taxYear: '2026-27', taxYearGross: 9000, taxYearFees: 400 }, true);
   assert.strictEqual(t.taxReserveBalance, 260);
   assert.strictEqual(t.taxYear, '2026-27');
@@ -248,6 +280,129 @@ test('refundReversal: takes back a held credit, leaves an available one for revi
   assert.equal(refundReversal({ credit: null, wallet }).action, 'none');
 });
 
+const { rideCheckout } = require('./lib');
+const rideDoc = (o) => ({ riderId: 'cora', driverId: 'dave', status: 'accepted', fareEstimatePence: 710, ...o });
+test('ride base fare: minimum shown at accept, 0% commission, rider only', () => {
+  assert.deepStrictEqual(rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'cora', kind: 'base', nowMs: Date.UTC(2026, 11, 18) }),
+    { amountPence: 710, commissionPence: 0, driverNetPence: 710, label: 'KonnectS ride fare' });
+  for (const status of ['driver_arriving', 'in_progress', 'completed']) {
+    assert.strictEqual(rideCheckout({ ride: rideDoc({ status }), rideId: 'r1', riderId: 'cora', kind: 'base' }).amountPence, 710);
+  }
+  assert.throws(() => rideCheckout({ ride: rideDoc({ status: 'searching', driverId: undefined }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /driver must accept/);
+  assert.throws(() => rideCheckout({ ride: rideDoc({ status: 'cancelled' }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /cannot be paid/);
+  assert.throws(() => rideCheckout({ ride: rideDoc({ paymentStatus: 'paid' }), rideId: 'r1', riderId: 'cora', kind: 'base' }), /already paid/);
+  assert.throws(() => rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'dave', kind: 'base' }), /Only the rider/);
+  assert.throws(() => rideCheckout({ ride: null, rideId: 'r1', riderId: 'cora', kind: 'base' }), /no longer exists/);
+});
+test('ride extra: accept pays full £5, reject pays half £2.50, capped', () => {
+  const done = rideDoc({ status: 'completed', paymentStatus: 'paid', extraStatus: 'requested', extraAmountPence: 500 });
+  assert.strictEqual(rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }).amountPence, 500);
+  assert.strictEqual(rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }).amountPence, 250);
+  assert.strictEqual(rideCheckout({ ride: { ...done, extraAmountPence: 501 }, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }).amountPence, 251);
+  assert.throws(() => rideCheckout({ ride: { ...done, extraAmountPence: 711 }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /not valid/);
+  assert.throws(() => rideCheckout({ ride: { ...done, paymentStatus: 'unpaid' }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /fare first/);
+  assert.throws(() => rideCheckout({ ride: { ...done, extraStatus: 'paid_half' }, rideId: 'r1', riderId: 'cora', kind: 'extra_half' }), /No extra/);
+  assert.throws(() => rideCheckout({ ride: { ...done, status: 'in_progress' }, rideId: 'r1', riderId: 'cora', kind: 'extra_full' }), /after arrival/);
+});
+
+test('ride minimum derives from driver per-mile x distance when set', () => {
+  const r = rideDoc({ driverPerMilePence: 200, tripDistanceMiles: 4.25 });
+  assert.strictEqual(rideCheckout({ ride: r, rideId: 'r1', riderId: 'cora', kind: 'base' }).amountPence, 850);
+});
+
+test('ride commission follows the same window: 0% at launch, 5% after', () => {
+  const inWindow = rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'cora', kind: 'base', nowMs: Date.UTC(2026, 11, 18) });
+  assert.deepStrictEqual(
+    { commissionPence: inWindow.commissionPence, driverNetPence: inWindow.driverNetPence },
+    { commissionPence: 0, driverNetPence: 710 });
+  const after = rideCheckout({ ride: rideDoc(), rideId: 'r1', riderId: 'cora', kind: 'base', nowMs: Date.UTC(2027, 1, 17) });
+  assert.strictEqual(after.commissionPence, 36); // 5% of 710, rounded
+  assert.strictEqual(after.driverNetPence, 710 - 36);
+  const done = rideDoc({ status: 'completed', paymentStatus: 'paid', extraStatus: 'requested', extraAmountPence: 500 });
+  const extraAfter = rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'extra_full', nowMs: Date.UTC(2027, 1, 17) });
+  assert.strictEqual(extraAfter.commissionPence, 25);
+  assert.strictEqual(extraAfter.driverNetPence, 475);
+});
+
+const { cashRideSettlement, applyCommissionDebit, offsetCommissionDue, classifyExtraReason,
+  rideReceiptSplit, checkoutPaymentConfig } = require('./lib');
+test('cash settlement: driver confirms minimum, 0% in launch window, nothing debited', () => {
+  const ride = rideDoc({ status: 'completed' });
+  const s = cashRideSettlement({ ride, driverId: 'dave', nowMs: Date.UTC(2026, 11, 18) });
+  assert.deepStrictEqual(s, { amountPence: 710, commissionPence: 0, commissionRate: 0, driverNetPence: 710 });
+  const d = applyCommissionDebit({ availableBalance: 100, pendingBalance: 50, commissionDueBalance: 0 }, s.commissionPence);
+  assert.deepStrictEqual([d.fromAvailable, d.fromPending, d.carriedDue], [0, 0, 0]);
+  assert.equal(d.wallet.availableBalance, 100);
+});
+test('cash settlement: 5% after window debited available, then pending, shortfall carried', () => {
+  const s = cashRideSettlement({ ride: rideDoc(), driverId: 'dave', nowMs: Date.UTC(2027, 1, 17) });
+  assert.equal(s.commissionPence, 36); // 5% of 710 rounded
+  assert.equal(s.driverNetPence, 674);
+  const rich = applyCommissionDebit({ availableBalance: 1000, pendingBalance: 0, commissionDueBalance: 0 }, 36);
+  assert.deepStrictEqual([rich.wallet.availableBalance, rich.fromAvailable, rich.carriedDue], [964, 36, 0]);
+  const poor = applyCommissionDebit({ availableBalance: 10, pendingBalance: 20, commissionDueBalance: 5 }, 36);
+  assert.deepStrictEqual([poor.fromAvailable, poor.fromPending, poor.carriedDue], [10, 20, 6]);
+  assert.equal(poor.wallet.commissionDueBalance, 11);
+  // Later credit clears the carried commission first.
+  const cleared = offsetCommissionDue(poor.wallet, 100);
+  assert.deepStrictEqual([cleared.offset, cleared.credited, cleared.wallet.commissionDueBalance], [11, 89, 0]);
+  assert.equal(walletBalances({ livemode: false, commissionDueBalance: 11 }, false).commissionDueBalance, 11);
+  assert.equal(walletBalances({ livemode: true, commissionDueBalance: 11 }, false).commissionDueBalance, 0);
+});
+test('cash settlement: only assigned driver, not twice, not before accept', () => {
+  assert.throws(() => cashRideSettlement({ ride: rideDoc(), driverId: 'cora' }), /assigned driver/);
+  assert.throws(() => cashRideSettlement({ ride: rideDoc({ paymentStatus: 'paid' }), driverId: 'dave' }), /already paid/);
+  assert.throws(() => cashRideSettlement({ ride: rideDoc({ status: 'cancelled' }), driverId: 'dave' }), /only be confirmed/);
+  // Per-mile minimum matches card checkout exactly.
+  const r = rideDoc({ driverPerMilePence: 200, tripDistanceMiles: 4.25 });
+  assert.equal(cashRideSettlement({ ride: r, driverId: 'dave' }).amountPence,
+    rideCheckout({ ride: r, rideId: 'r1', riderId: 'cora', kind: 'base' }).amountPence);
+});
+test('tip checkout: rider-chosen, driver keeps 100%, once, capped', () => {
+  const done = rideDoc({ status: 'completed', paymentStatus: 'paid' });
+  assert.deepStrictEqual(rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'tip', tipAmountPence: 300, nowMs: Date.UTC(2027, 1, 17) }),
+    { amountPence: 300, commissionPence: 0, driverNetPence: 300, label: 'KonnectS driver tip' });
+  assert.throws(() => rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'tip', tipAmountPence: 29 }), /between 30p/);
+  assert.throws(() => rideCheckout({ ride: done, rideId: 'r1', riderId: 'cora', kind: 'tip', tipAmountPence: 5001 }), /between 30p/);
+  assert.throws(() => rideCheckout({ ride: { ...done, tipStatus: 'paid' }, rideId: 'r1', riderId: 'cora', kind: 'tip', tipAmountPence: 300 }), /already paid/);
+  assert.throws(() => rideCheckout({ ride: rideDoc({ paymentStatus: 'paid' }), rideId: 'r1', riderId: 'cora', kind: 'tip', tipAmountPence: 300 }), /after arrival/);
+});
+test('tolls extra: pass-through, no commission; diversion extra keeps commission', () => {
+  assert.equal(classifyExtraReason('Dartford toll'), 'tolls');
+  assert.equal(classifyExtraReason('Congestion charge'), 'tolls');
+  assert.equal(classifyExtraReason('Diversion, road closed'), 'diversion');
+  assert.equal(classifyExtraReason('Waited 10 minutes'), 'other');
+  const base = { status: 'completed', paymentStatus: 'paid', extraStatus: 'requested', extraAmountPence: 500 };
+  const tolls = rideCheckout({ ride: rideDoc({ ...base, extraReason: 'ULEZ charge' }), rideId: 'r1', riderId: 'cora', kind: 'extra_full', nowMs: Date.UTC(2027, 1, 17) });
+  assert.deepStrictEqual([tolls.commissionPence, tolls.driverNetPence, tolls.extraReasonClass], [0, 500, 'tolls']);
+  const div = rideCheckout({ ride: rideDoc({ ...base, extraReason: 'Diversion' }), rideId: 'r1', riderId: 'cora', kind: 'extra_full', nowMs: Date.UTC(2027, 1, 17) });
+  assert.deepStrictEqual([div.commissionPence, div.driverNetPence], [25, 475]);
+});
+test('receipt split: gross, commission, tax reserve estimate, driver net', () => {
+  // £200 fare at 5%, driver already over the personal allowance this tax
+  // year: the estimate must be positive and the split must add up.
+  const r = rideReceiptSplit({ grossPence: 20000, commissionPence: 1000,
+    ytdGrossPence: 3000000, ytdFeesPence: 150000, taxYear: '2026-27' });
+  assert.equal(r.driverNetPence, 19000);
+  assert.ok(r.taxReserveEstimatePence > 0 && r.taxReserveEstimatePence < r.driverNetPence);
+  assert.equal(r.netAfterTaxReservePence, r.driverNetPence - r.taxReserveEstimatePence);
+  assert.equal(r.grossPence, r.commissionPence + r.taxReserveEstimatePence + r.netAfterTaxReservePence);
+  // Small first ride of the year: under trading/personal allowances, no reserve.
+  const small = rideReceiptSplit({ grossPence: 710, commissionPence: 0, taxYear: '2026-27' });
+  assert.deepStrictEqual([small.taxReserveEstimatePence, small.driverNetPence, small.netAfterTaxReservePence], [0, 710, 710]);
+  // Commission derived from the dated window when not supplied.
+  assert.equal(rideReceiptSplit({ grossPence: 710, nowMs: Date.UTC(2026, 11, 18) }).commissionPence, 0);
+  assert.equal(rideReceiptSplit({ grossPence: 710, nowMs: Date.UTC(2027, 1, 17) }).commissionPence, 36);
+  // Unknown tax year: no invented estimate.
+  const unknown = rideReceiptSplit({ grossPence: 710, commissionPence: 0, taxYear: '2099-00' });
+  assert.deepStrictEqual([unknown.taxEstimateAvailable, unknown.taxReserveEstimatePence], [false, 0]);
+});
+test('checkout payment config: card (Apple/Google Pay presentations), 3DS automatic', () => {
+  assert.deepStrictEqual(checkoutPaymentConfig(), {
+    payment_method_types: ['card'],
+    payment_method_options: { card: { request_three_d_secure: 'automatic' } },
+  });
+});
 // ---------- Shop & Drop: restricted goods ----------
 {
   const fs = require('node:fs');

@@ -24,6 +24,7 @@ import { SellerVerificationChecklist, useWithdrawalReady } from '../features/sel
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
 import { formatMoney } from '../features/quotes/model';
+import { commissionInfo } from '../lib/commission';
 import { roleLabel } from '../features/services/model';
 import { loadExperienceYears, loadServicesOffered, loadWorkHistory, savePortfolio, type WorkHistoryEntry } from '../features/services/portfolioStore';
 
@@ -125,10 +126,6 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [receiptPhoto, setReceiptPhoto] = useState<string | null>(null);
   const [hmrcLogs, setHmrcLogs] = useState<any[]>([]);
 
-  // Premium Upgrade State
-  const [isUpgradingPremium, setIsUpgradingPremium] = useState(false);
-  const [showPremiumSuccess, setShowPremiumSuccess] = useState(false);
-
   // Speech TTS Companion Voice Synthesizer
   const playTTS = (text: string) => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -147,18 +144,17 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [onboardProgress, setOnboardProgress] = useState(0);
   const [isSubmittingOnboard, setIsSubmittingOnboard] = useState(false);
 
-  // Derived earnings based on user rating parameter
+  const commission = commissionInfo();
+  // No earnings source is wired into this view yet: show zero/empty rather
+  // than invented amounts for rated workers.
   const isNewUser = !profile?.rating || profile.rating === 0;
-  const earningsTotal = isNewUser ? 0 : 142.50;
   const ratingToDisplay = isNewUser ? "No rating" : `${profile.rating.toFixed(1)}/5.0`;
-
-  // Derived earnings for the mock
   const earnings = {
-    total: earningsTotal,
+    total: 0,
     categories: [
-      { label: 'Work Orders', amount: isNewUser ? 0 : 850, color: 'bg-indigo-500', icon: Wrench, percentage: isNewUser ? 0 : 66 },
-      { label: 'Logistics', amount: isNewUser ? 0 : 120, color: 'bg-emerald-500', icon: MapPin, percentage: isNewUser ? 0 : 9 },
-      { label: 'Digital Service', amount: isNewUser ? 0 : 310, color: 'bg-blue-500', icon: MessageSquare, percentage: isNewUser ? 0 : 25 }
+      { label: 'Work Orders', amount: 0, color: 'bg-indigo-500', icon: Wrench, percentage: 0 },
+      { label: 'Logistics', amount: 0, color: 'bg-emerald-500', icon: MapPin, percentage: 0 },
+      { label: 'Digital Service', amount: 0, color: 'bg-blue-500', icon: MessageSquare, percentage: 0 }
     ]
   };
 
@@ -448,27 +444,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
     }
   };
 
-  const handleSubscribePremium = async () => {
-    setIsUpgradingPremium(true);
-    setTimeout(async () => {
-      try {
-        if (profile?.uid) {
-          await updateDoc(doc(db, 'users', profile.uid), {
-            isPremiumWorker: true,
-            featured: true
-          });
-        }
-        setShowPremiumSuccess(true);
-        setIsUpgradingPremium(false);
-        const text = "Upgrade completed! Welcome to KonnectS Premium Worker status. Reduction check: Platform Commission set to 5%. Profile search boost triggered.";
-        playTTS(text);
-        alert(text);
-      } catch (err) {
-        console.error("Premium upgrade error:", err);
-        setIsUpgradingPremium(false);
-      }
-    }, 1800);
-  };  const handleDownloadTaxSummary = () => {
+  const handleDownloadTaxSummary = () => {
     const totalMileage = hmrcLogs.filter(l => l.type === 'mileage').reduce((acc, curr) => acc + (curr.distance || 0), 0);
     const mileageAllowance = totalMileage * 0.45;
     const totalReceipts = hmrcLogs.filter(l => l.type === 'receipt').reduce((acc, curr) => acc + (curr.amount || 0), 0);
@@ -507,26 +483,26 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
           <div class="header-decor"></div>
           <div style="display: flex; justify-content: space-between; align-items: start;">
             <div>
-              <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: #0f172a; letter-spacing: -0.025em;">HMRC Expense Audit Record</h1>
-              <p style="margin: 6px 0 0 0; font-size: 11px; font-weight: 800; color: #4f46e5; text-transform: uppercase; letter-spacing: 0.08em;">Official Self-Assessment Deductibles Registry</p>
+              <h1 style="margin: 0; font-size: 26px; font-weight: 900; color: #0f172a; letter-spacing: -0.025em;">Expense &amp; Mileage Record</h1>
+              <p style="margin: 6px 0 0 0; font-size: 11px; font-weight: 800; color: #4f46e5; text-transform: uppercase; letter-spacing: 0.08em;">Personal record of logged expenses — not an HMRC document</p>
             </div>
             <div style="text-align: right;">
-              <span style="font-size: 10px; font-weight: 900; background: #6366f1; color: white; padding: 8px 16px; border-radius: 300px; text-transform: uppercase; tracking: 0.05em;">Filing Mode: Active</span>
+              <span style="font-size: 10px; font-weight: 900; background: #6366f1; color: white; padding: 8px 16px; border-radius: 300px; text-transform: uppercase; tracking: 0.05em;">Personal record</span>
             </div>
           </div>
 
           <div style="margin-top: 35px; display: flex; justify-content: space-between; font-size: 11px; border-bottom: 15px; padding-bottom: 15px; border-bottom: 1px dashed #e2e8f0;">
             <div>
               <p style="font-weight: 800; margin: 0; text-transform: uppercase; color: #94a3b8; font-size: 8px; letter-spacing: 0.1em;">Contractor Details</p>
-              <p style="margin: 5px 0 0 0; font-size: 14px; font-weight: 900; color: #0f172a;">${profile?.username || 'Verified Specialist'}</p>
+              <p style="margin: 5px 0 0 0; font-size: 14px; font-weight: 900; color: #0f172a;">${profile?.username || 'Worker'}</p>
               <p style="margin: 1px 0 0 0; color: #475569; font-weight: 500;">Email: ${profile?.email || 'N/A'}</p>
-              <p style="margin: 1px 0 0 0; color: #475569; font-weight: 500;">HMRC Identifier: UK-${profile?.uid?.slice(-6).toUpperCase()}</p>
+              
             </div>
             <div style="text-align: right;">
               <p style="font-weight: 800; margin: 0; text-transform: uppercase; color: #94a3b8; font-size: 8px; letter-spacing: 0.1em;">Accounting period</p>
-              <p style="margin: 5px 0 0 0; font-size: 14px; font-weight: 900; color: #0f172a;">June 2026</p>
+              <p style="margin: 5px 0 0 0; font-size: 14px; font-weight: 900; color: #0f172a;">All logged entries</p>
               <p style="margin: 1px 0 0 0; color: #475569; font-weight: 500;">Created: ${new Date().toLocaleDateString()}</p>
-              <p style="margin: 1px 0 0 0; color: #475569; font-weight: 500;">Rule Standard: UK-DBS-45P</p>
+              
             </div>
           </div>
 
@@ -544,7 +520,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
             <div class="summary-card" style="background-color: #f0fdf4; border-color: #bbf7d0;">
               <h4 style="color: #166534;">Total Self-Assessment Deductibles</h4>
               <p style="color: #15803d; font-family:'Courier New', monospace;">£${totalDeductions.toFixed(2)}</p>
-              <span style="font-size: 9px; color: #15803d; font-weight: 800; display: block; margin-top: 4px;">Ready for HMRC tax-liability deduction</span>
+              <span style="font-size: 9px; color: #15803d; font-weight: 800; display: block; margin-top: 4px;">Check current HMRC guidance before claiming</span>
             </div>
           </div>
 
@@ -694,11 +670,11 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
       
       // Document compliance validations
       if (prefJob === 'security' && (!certFile || !siaFile || !dbsFile)) {
-        alert('Compulsory SIA Security Clearances Missing: Please upload SIA Licence, DBS certificate, and Course completion files.');
+        alert('Please select your SIA licence, DBS certificate, and course completion files. You will upload the actual documents in Worker Verification after setup — only file names are noted here.');
         return;
       }
       if (prefJob !== 'security' && !generalFile) {
-        alert('Verification Document Required: Please supply your Trade professional certificate.');
+        alert('Please select your trade certificate file. You will upload the actual document in Worker Verification after setup — only the file name is noted here.');
         return;
       }
       if (!jobInfo.trim()) {
@@ -773,8 +749,8 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
             <div className="text-center py-10 space-y-6">
               <div className="w-20 h-20 bg-indigo-500/10 rounded-full flex items-center justify-center mx-auto border-2 border-indigo-500 animate-spin border-t-transparent" />
               <div className="space-y-2">
-                <h3 className="font-extrabold text-lg">Encrypting Credentials...</h3>
-                <p className="text-[10px] uppercase font-black text-indigo-400 tracking-wider">Uploading To Securitised Vault ({onboardProgress}%)</p>
+                <h3 className="font-extrabold text-lg">Saving your profile...</h3>
+                <p className="text-[10px] uppercase font-black text-indigo-400 tracking-wider">Saving ({onboardProgress}%)</p>
               </div>
               <div className="w-48 bg-slate-900 rounded-full h-1.5 mx-auto overflow-hidden">
                 <div className="bg-indigo-500 h-full transition-all duration-300" style={{ width: `${onboardProgress}%` }} />
@@ -994,7 +970,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
                                 <span className="text-[9px] text-slate-500 font-mono">{dbsFile.size}</span>
                               </div>
                             ) : (
-                              <p className="text-[10px] text-slate-400 font-bold">Drop secure DBS report here or <span className="text-indigo-400">browse</span></p>
+                              <p className="text-[10px] text-slate-400 font-bold">Select DBS certificate file or <span className="text-indigo-400">browse</span></p>
                             )}
                           </div>
                         </div>
@@ -2268,48 +2244,24 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
               📊 HMRC Business Expense & Space Logger
             </h3>
             <p className="text-xs text-slate-350 leading-relaxed mt-1 font-semibold">
-              HMRC Compliant. Log business dispatch mileage at the UK standard 45p/mile rate, organize supply receipts with instant backup photo upload, and compile downloadable self-assessment statements.
+              Log business mileage at the UK standard 45p/mile rate, organize supply receipts with instant backup photo upload, and compile downloadable self-assessment statements.
             </p>
           </div>
 
-          {/* Premium Subscription Upgrade Offer */}
+          {/* True commission: dated 0% launch window, then standard 5%.
+              No premium tier exists, so nothing here can be bought. */}
           <div className="bg-gradient-to-br from-[#fffbeb] via-[#fffbeb] to-amber-50 border border-amber-200/80 p-6 rounded-[32px] relative overflow-hidden shadow-sm flex flex-col space-y-4">
-            <div className="absolute top-1 right-2 scale-75 select-none pointer-events-none text-9xl text-amber-300 opacity-20">👑</div>
             <div>
               <div className="flex items-center space-x-1.5 mb-1.5">
-                <span className="text-xl">👑</span>
-                <span className="text-[10px] font-black uppercase tracking-widest text-amber-800 bg-amber-200/50 px-2.5 py-1 rounded-full border border-amber-350/45">Premium Worker Tier Upgrade</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-amber-800 bg-amber-200/50 px-2.5 py-1 rounded-full border border-amber-350/45">
+                  {commission.inLaunchWindow ? 'Launch offer' : 'Commission'}
+                </span>
               </div>
-              <h4 className="text-sm font-black text-slate-800 leading-tight">Cut commission fees from 15% to 5% instantly</h4>
+              <h4 className="text-sm font-black text-slate-800 leading-tight">{commission.headline}</h4>
               <p className="text-[11px] text-slate-500 leading-normal mt-1 max-w-sm">
-                Unlock high Listing Rank Boost, customized "Featured Practitioner" badge, and slashed commission rates to maximize your take-home pay. Check out securely below:
+                {commission.detail}
               </p>
             </div>
-
-            {profile?.isPremiumWorker ? (
-              <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100 flex items-center space-x-2.5 text-emerald-700">
-                <CheckCircle2 size={18} className="shrink-0" />
-                <div>
-                  <span className="text-xs font-black uppercase tracking-wider block">👑 Active Premium Worker Subscription</span>
-                  <span className="text-[9px] text-emerald-600 block mt-0.5">Thank you for subscribing! Slashed commissions (5%) and profile highlights are active!</span>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <button
-                  type="button"
-                  disabled={isUpgradingPremium}
-                  onClick={handleSubscribePremium}
-                  className="w-full py-4 bg-amber-500 hover:bg-amber-600 font-black text-slate-900 border-none rounded-2xl text-[10px] uppercase tracking-wider shadow-sm transition-all active:scale-95 flex items-center justify-center space-x-1 cursor-pointer"
-                >
-                  {isUpgradingPremium ? (
-                    <div className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin"></div>
-                  ) : (
-                    <span>Subscribe via UK Multi-Card Checkout (£14.99/mo)</span>
-                  )}
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">

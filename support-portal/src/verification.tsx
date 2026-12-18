@@ -9,12 +9,19 @@ import { auth, audited, db, fns, useLive, Agent } from './lib';
 // The account itself becomes `verified` (and `driverVerified`, which unlocks offering rides) when the last
 // item is approved, and `rejected` (with the note, driverVerified off) when any item needs a new upload.
 // The user's resubmission moves it back to `pending`.
+// Manual review only: there is no ID-provider/liveness, DBS Update Service or TfL/council lookup behind
+// this. DBS certificates and taxi/PHV driver/vehicle licences are issued externally (DBS / TfL / council);
+// reviewers check the uploaded copy, its expiry date and issuing authority by eye.
 
 const DOC_TYPES = [
   { id: 'identity', title: 'Identity document' },
   { id: 'drivingLicence', title: 'Driving licence (front)' },
+  { id: 'dbsCertificate', title: 'DBS certificate' },
+  { id: 'phvDriverLicence', title: 'Taxi / private hire driver licence' },
   { id: 'vehicleLogbook', title: 'Vehicle logbook (V5C)' },
   { id: 'motorInsurance', title: 'Motor insurance certificate' },
+  { id: 'motCertificate', title: 'MOT certificate' },
+  { id: 'phvVehicleLicence', title: 'Taxi / private hire vehicle licence' },
   { id: 'rightToWork', title: 'Right to work in the UK' },
 ] as const;
 const shareCode = (c = '') => c.replace(/^(.{3})(.{3})(.{3})$/, '$1 $2 $3');
@@ -162,7 +169,7 @@ function Review({ agent, user, onBack }: { agent: Agent; user: any; onBack: () =
       <div className={card}>
         <p className="text-lg font-bold">{user.fullName || user.username}</p>
         <p className="break-all text-xs text-slate-500">{user.id} · {user.email} · {user.mobileNumber || 'no phone'}</p>
-        <p className="mt-1 text-xs text-slate-500">Check the name matches the account, documents are in date, and photos are readable. Approve each document, or send it back with a note the user will see.</p>
+        <p className="mt-1 text-xs text-slate-500">Manual review: check the name matches the account, documents are in date, and photos are readable. The PHV driver licence (the person) and PHV vehicle licence (the car) are separate documents — both must be approved. Approve each document, or send it back with a note the user will see.</p>
       </div>
       {err && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-semibold text-rose-700">{err}</p>}
 
@@ -191,6 +198,16 @@ function Review({ agent, user, onBack }: { agent: Agent; user: any; onBack: () =
                   <div className="min-w-0">
                     <p className="truncate font-medium">{d.fileName} <span className="text-xs text-slate-400">{size(d.size)} · {d.source === 'camera' ? 'camera photo' : 'uploaded file'}</span></p>
                     <p className="text-xs text-slate-500">Submitted {fmt(d.submittedAt) || fmt(d.uploadedAt)}{d.reviewedAt ? ` · reviewed ${fmt(d.reviewedAt)}` : ''}</p>
+                    {(d.expiryDate || d.issuingAuthority) && (
+                      <p className={`text-xs ${d.expiryDate && d.expiryDate < new Date().toISOString().slice(0, 10) ? 'font-semibold text-rose-700' : 'text-slate-500'}`}>
+                        {d.issuingAuthority ? `Issued by ${d.issuingAuthority}` : ''}
+                        {d.issuingAuthority && d.expiryDate ? ' · ' : ''}
+                        {d.expiryDate ? `Expires ${d.expiryDate}${d.expiryDate < new Date().toISOString().slice(0, 10) ? ' (expired)' : ''}` : ''}
+                      </p>
+                    )}
+                    {!d.expiryDate && !d.issuingAuthority && (
+                      <p className="text-xs text-slate-400">No expiry/issuer recorded (legacy upload) — check the document itself.</p>
+                    )}
                   </div>
                   <button className={`${btn} bg-slate-700`} onClick={() => open(d)}>View file</button>
                 </div>

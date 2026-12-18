@@ -112,7 +112,7 @@ export function ShopDropView() {
 
       {workerMode ? (
         !uid ? null : !driverVerified ? (
-          <div className="max-w-2xl"><DriverRegistration uid={uid} /></div>
+          <div className="max-w-2xl"><DriverRegistration uid={uid} profile={profile} /></div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
             <div className="space-y-6">

@@ -1,6 +1,7 @@
 import { Phone } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { PhoneVerification } from './PhoneVerification';
+import { needsMobileNumberGate } from '../features/auth/signupProfile';
 
 /**
  * Asks for a mobile number right after sign-in when the account has none.
@@ -11,8 +12,7 @@ import { PhoneVerification } from './PhoneVerification';
 export function MobileNumberGate() {
   const { user, profile, loading, logout } = useAuth();
 
-  const needsNumber =
-    !loading && !!user && !!profile && profile.uid === user.uid && !profile.mobileNumber?.trim();
+  const needsNumber = needsMobileNumberGate({ loading, user, profile });
   if (!needsNumber) return null;
 
   return (

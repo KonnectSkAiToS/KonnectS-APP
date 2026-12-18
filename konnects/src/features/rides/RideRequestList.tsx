@@ -6,6 +6,7 @@ import {
   formatMiles, formatPence, haversineMiles, openRequestsFor, pickupPoint, timeAgo, type LatLng, type RideRequest,
 } from './model';
 import { RouteLine, VehicleBadge } from './RideParts';
+import { VEHICLE_SERVICE_LABELS } from '../vehicle/model';
 
 interface RideRequestListProps {
   driverId: string;
@@ -83,7 +84,8 @@ export function RideRequestList({ driverId, rides, failed, onRetry, now, busyId,
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{ride.riderName || 'Rider'}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {timeAgo(ride.createdAt, now)}
+                    {VEHICLE_SERVICE_LABELS[ride.serviceType ?? 'passenger']} · {timeAgo(ride.createdAt, now)}
+                    {ride.tripDistanceMiles ? ` · ${formatMiles(ride.tripDistanceMiles)} trip` : ''}
                     {away !== null && ` · pickup ${formatMiles(away)} away`}
                   </p>
                 </div>

@@ -175,12 +175,11 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
     { label: 'Marketplace', hint: 'Buy and sell nearby', icon: ShoppingBag, onClick: () => navigateTab('marketplace') },
     { label: 'Rides', hint: 'Get a lift', icon: Car, onClick: () => navigateTab('rides') },
     { label: 'Fetch it', hint: 'Send a courier', icon: Package, onClick: () => setShowFetch(true) },
-    { label: 'Charity', hint: 'Donate items or food', icon: HeartHandshake, onClick: () => setShowCharity(true) },
+    { label: 'Charity', hint: 'Coming soon', icon: HeartHandshake, onClick: () => setShowCharity(true) },
     { label: 'Showcase', hint: 'Real work by local pros', icon: Images, onClick: () => navigateTab('showcase') },
   ];
 
   const firstName = profile?.firstName || profile?.username || '';
-  const points = profile?.rewardsPoints || 0;
 
   return (
     <div className="max-w-md md:max-w-2xl lg:max-w-5xl xl:max-w-6xl mx-auto h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] overflow-hidden flex flex-col pt-4 px-4 pb-2 w-full">
@@ -200,9 +199,6 @@ export function HomeView({ onNavigateReferral: _onNavigateReferral }: { onNaviga
               : activeRequests.length > 0
                 ? `You have ${activeRequests.length} active ${activeRequests.length === 1 ? 'request' : 'requests'}.`
                 : 'What do you need today?'}
-            {!isGuest && points > 0 && (
-              <span className="text-slate-500"> · {points.toLocaleString()} reward points</span>
-            )}
           </p>
         </div>
 

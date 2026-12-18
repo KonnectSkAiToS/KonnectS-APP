@@ -27,38 +27,7 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
   const [chartData, setChartData] = useState<any[]>([]);
 
   // Configurable budget-friendly service alternatives state
-  const [alternatives, setAlternatives] = useState<AlternativeOption[]>([
-    {
-      id: 'alt-1',
-      category: 'Home Service',
-      currentExpense: 'Peak Deep Clean (£75.00)',
-      alternativeTitle: 'Off-Peak Eco maintenance Loop',
-      alternativeDesc: 'Pre-schedule weekly 1-hour maintenance instead of deep clearing cycles.',
-      potentialSaving: 25,
-      carbonOffset: '-2.5kg CO2',
-      applied: false
-    },
-    {
-      id: 'alt-2',
-      category: 'Transport',
-      currentExpense: 'Priority Private Airport Ride (£42.00)',
-      alternativeTitle: 'Boundary-Route Carpool Shuttle',
-      alternativeDesc: 'Share airport transit with pre-screened Shoreditch community members.',
-      potentialSaving: 18,
-      carbonOffset: '-12kg CO2 (High Green impact)',
-      applied: false
-    },
-    {
-      id: 'alt-3',
-      category: 'Home Service',
-      currentExpense: 'Emergency Electrical Callout (£120.00)',
-      alternativeTitle: 'Preventative Quarterly Digital Diagnostic',
-      alternativeDesc: 'Virtual live checkup with a gold-certified engineer prior to site trips.',
-      potentialSaving: 60,
-      carbonOffset: 'Carbon-neutral diagnostic',
-      applied: false
-    }
-  ]);
+  const [alternatives] = useState<AlternativeOption[]>([]);
 
   const COLORS = ['#6366f1', '#f59e0b', '#10b981', '#a855f7'];
 
@@ -93,9 +62,9 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
       if (aggregateSpent === 0) {
         feedback = 'No completed bookings yet — once you book services through KonnectS, your spending breakdown will appear here.';
       } else if (homeCosts > transportCosts) {
-        feedback = `Shoreditch property maintenance comprises ${(homeCosts / aggregateSpent * 100).toFixed(0)}% of your service outlays. Transitioning to predictive diagnostics can slash reactive premium charges by up to £85.`;
+        feedback = `Home services make up ${(homeCosts / aggregateSpent * 100).toFixed(0)}% of your recorded booking spend.`;
       } else {
-        feedback = `Commuter transit carpools comprise ${(transportCosts / aggregateSpent * 100).toFixed(0)}% of your outlays. Opting into Shoreditch shared-boundary schedules minimizes local gridlock and unlocks optimal fare structures.`;
+        feedback = `Transport makes up ${(transportCosts / aggregateSpent * 100).toFixed(0)}% of your recorded booking spend.`;
       }
       setAiAnalysis(feedback);
       setIsAnalyzing(false);
@@ -112,21 +81,6 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
       active = false;
     };
   }, [runAnalysis]);
-
-  const toggleApplyAlternative = (id: string, savings: number) => {
-    haptics.success();
-    setAlternatives(prev => prev.map(alt => {
-      if (alt.id === id) {
-        const nextState = !alt.applied;
-        if (nextState) {
-          // If applying, show brief alert/notification
-          alert(`Alternative applied! Potential Monthly Balance unlocked: +£${savings}.`);
-        }
-        return { ...alt, applied: nextState };
-      }
-      return alt;
-    }));
-  };
 
   const totalPossibleSavings = alternatives
     .filter(alt => alt.applied)
@@ -244,7 +198,6 @@ export function ExpenseInsight({ history = [] }: ExpenseInsightProps) {
               {alternatives.map((alt) => (
                 <div 
                   key={alt.id}
-                  onClick={() => toggleApplyAlternative(alt.id, alt.potentialSaving)}
                   className={`p-3.5 rounded-2xl border transition-all text-left flex justify-between items-start cursor-pointer select-none ${
                     alt.applied 
                       ? 'bg-emerald-50/50 dark:bg-emerald-950/15 border-emerald-250 dark:border-emerald-900 shadow-sm' 

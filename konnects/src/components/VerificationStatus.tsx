@@ -8,9 +8,11 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   VERIFICATION_REQUIREMENTS, attachDocument, badgeFor, canChange, fileStore, removeDocument,
   submitForVerification, verificationErrorMessage, verificationProgress, watchVerificationDocs,
-  isFileRecord, saveRightToWork, formatShareCode,
+  requirementsForServices, needsPhvDriverLicence,
+  isFileRecord, saveRightToWork, formatShareCode, updateDocumentMetadata,
   type BadgeKind, type VerificationDocRecord, type VerificationDocs, type VerificationDocType, type VerificationFileDocType,
 } from '../services/verificationService';
+import { parseVehicle } from '../features/vehicle/model';
 
 const BADGE_STYLE: Record<BadgeKind, string> = {
   not_uploaded: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
@@ -36,6 +38,8 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
   // Per-card upload progress (0..1) and errors
   const [busy, setBusy] = useState<Partial<Record<VerificationDocType, number>>>({});
   const [cardError, setCardError] = useState<Partial<Record<VerificationDocType, string>>>({});
+  // Expiry / issuing-authority drafts per card; falls back to the saved record.
+  const [metadataDraft, setMetadataDraft] = useState<Partial<Record<VerificationDocType, { expiryDate: string; issuingAuthority: string }>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -61,8 +65,31 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
 
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
 
-  const progress = verificationProgress(docs);
+  // PHV driver licence only for passenger rides (Kamal 2026-12-18).
+  const services = parseVehicle(profile?.vehicle)?.services;
+  const requirements = requirementsForServices(services);
+  const progress = verificationProgress(docs, services);
   const alreadyVerified = profile?.verificationStatus === 'verified';
+
+  const metadataFor = (docType: VerificationDocType) => ({
+    expiryDate: metadataDraft[docType]?.expiryDate ?? docs[docType]?.expiryDate ?? '',
+    issuingAuthority: metadataDraft[docType]?.issuingAuthority ?? docs[docType]?.issuingAuthority ?? '',
+  });
+
+  const saveMetadata = async (docType: VerificationFileDocType) => {
+    if (!uid) return;
+    setCardError((e) => ({ ...e, [docType]: undefined }));
+    setBusy((b) => ({ ...b, [docType]: 0 }));
+    try {
+      await updateDocumentMetadata(uid, docType, metadataFor(docType), docs[docType]);
+      haptics.success();
+    } catch (err) {
+      haptics.heavy();
+      setCardError((e) => ({ ...e, [docType]: verificationErrorMessage(err) }));
+    } finally {
+      setBusy((b) => { const n = { ...b }; delete n[docType]; return n; });
+    }
+  };
 
   const attach = async (docType: VerificationFileDocType, file: Blob, source: 'upload' | 'camera', fileName?: string) => {
     if (!uid) return;
@@ -71,7 +98,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
     setBusy((b) => ({ ...b, [docType]: 0 }));
     try {
       await attachDocument(uid, docType, file, {
-        source, fileName, previous: docs[docType],
+        source, fileName, previous: docs[docType], metadata: metadataFor(docType),
         onProgress: (f) => setBusy((b) => ({ ...b, [docType]: f })),
       });
       haptics.success();
@@ -154,7 +181,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await submitForVerification(uid, docs, alreadyVerified);
+      const result = await submitForVerification(uid, docs, alreadyVerified, services);
       // The Rides screen still reads this flag to unlock its driver section.
       localStorage.setItem('konnects_vehicle_proof_submitted', 'true');
       setSubmitted(true);
@@ -168,7 +195,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
   };
 
   const anyBusy = Object.keys(busy).length > 0;
-  const pendingCount = VERIFICATION_REQUIREMENTS.filter((r) => docs[r.id]?.status === 'pending_review').length;
+  const pendingCount = requirements.filter((r) => docs[r.id]?.status === 'pending_review').length;
 
   return (
     <div className="relative space-y-5 overflow-hidden rounded-[28px] border border-slate-100 bg-slate-50 p-4 text-left sm:p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -177,7 +204,9 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
         <div>
           <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">ID &amp; Vehicle Verification</h2>
           <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Add 4 documents and your right to work, then submit them for review. Only you and the KonnectS review team can see them.
+            Add all {progress.total} items — identity, driving licence{needsPhvDriverLicence(services) ? ', taxi/PHV driver licence (passenger rides only)' : ''}, DBS certificate, vehicle
+            documents and your right to work — then submit them for manual review. Only you and the KonnectS review
+            team can see them. DBS certificates and TfL/council licences are issued externally; KonnectS cannot issue them.
           </p>
         </div>
         {onBack && (
@@ -211,8 +240,9 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
           />
         </div>
         <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Driving for KonnectS needs all {progress.total} items, approved by our team. Personal ID is checked by our team or an approved
-          UK identity verification provider, not by HMRC.
+          Driving for KonnectS needs all {progress.total} items, approved after manual review by our team. There is
+          no selfie/liveness or external ID-provider check, and no live DBS or TfL/council licence lookup — we
+          review the copies you upload. Nothing is checked by HMRC.
         </p>
       </div>
 
@@ -263,7 +293,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
 
       {/* Documents */}
       <div className="space-y-3">
-        {VERIFICATION_REQUIREMENTS.map((req, i) => {
+        {requirements.map((req, i) => {
           const rec = docs[req.id];
           const badge = badgeFor(rec);
           const BadgeIcon = BADGE_ICON[badge.kind];
@@ -343,6 +373,54 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* Expiry / issuing authority, where the document has them */}
+              {req.kind === 'file' && (req.expiryDate !== 'none' || req.issuingAuthority !== 'none') && (
+                editable ? (
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {req.expiryDate !== 'none' && (
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Expiry date{req.expiryDate === 'required' ? ' (required)' : ' (if shown)'}
+                        <input
+                          type="date"
+                          value={metadataFor(req.id).expiryDate}
+                          onChange={(e) => setMetadataDraft((d) => ({ ...d, [req.id]: { ...metadataFor(req.id), expiryDate: e.target.value } }))}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        />
+                      </label>
+                    )}
+                    {req.issuingAuthority !== 'none' && (
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                        Issued by{req.issuingAuthority === 'required' ? ' (required)' : ''}
+                        <input
+                          type="text"
+                          value={metadataFor(req.id).issuingAuthority}
+                          maxLength={80}
+                          placeholder={req.authorityHint}
+                          onChange={(e) => setMetadataDraft((d) => ({ ...d, [req.id]: { ...metadataFor(req.id), issuingAuthority: e.target.value } }))}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        />
+                      </label>
+                    )}
+                    {rec && isFileRecord(rec) && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => saveMetadata(req.id as VerificationFileDocType)}
+                        className="min-h-11 cursor-pointer rounded-xl border border-indigo-100 bg-indigo-50/40 px-3 py-2 text-[11px] font-black uppercase tracking-wider text-indigo-600 transition-colors hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900/60 dark:bg-indigo-950/20 dark:text-indigo-300 sm:col-span-2"
+                      >
+                        Save expiry / issuer details
+                      </button>
+                    )}
+                  </div>
+                ) : (rec?.expiryDate || rec?.issuingAuthority) ? (
+                  <p className="mt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {rec.issuingAuthority ? `Issued by ${rec.issuingAuthority}` : ''}
+                    {rec.issuingAuthority && rec.expiryDate ? ' · ' : ''}
+                    {rec.expiryDate ? `Expires ${rec.expiryDate}` : ''}
+                  </p>
+                ) : null
               )}
 
               {/* Upload progress */}

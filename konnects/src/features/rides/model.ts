@@ -6,9 +6,14 @@
  * one step at a time. firestore.rules enforces the same steps.
  */
 
+import type { VehicleProfile, VehicleService } from '../vehicle/model';
+
 export type VehicleClass = 'standard' | 'xl';
 export type RideStatus = 'searching' | 'accepted' | 'driver_arriving' | 'in_progress' | 'completed' | 'cancelled';
 export type RideRole = 'rider' | 'driver';
+/** Set only by the payment server (Stripe webhook), never by the app. Absent = unpaid (old rides). */
+export type RidePaymentStatus = 'unpaid' | 'paid' | 'refunded' | 'refund_due';
+export type RideExtraStatus = 'requested' | 'paid_full' | 'paid_half';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -18,13 +23,43 @@ export interface RideRequest {
   riderName?: string;
   driverId?: string;
   driverName?: string;
+  /** Snapshot of the driver's vehicle at accept time; absent on legacy rides. */
+  driverVehicle?: VehicleProfile;
   pickup: string;
   destination: string;
   pickupLat?: number;
   pickupLng?: number;
+  destinationLat?: number;
+  destinationLng?: number;
+  quoteState?: 'locked' | 'expired' | 'accepted';
+  quoteTariffVersion?: string;
+  quoteBasePence?: number;
+  quotePerMilePence?: number;
+  quoteDurationMinutes?: number;
+  quoteSurgeMultiplier?: number;
+  quoteTollsPence?: number;
+  pickupPinHash?: string;
+  pickupPinVerified?: boolean;
+  paymentMethod?: 'card' | 'cash';
+  tipPence?: number;
+  tollsPence?: number;
   vehicleClass: VehicleClass;
+  /** Passenger ride, commercial, or packers & movers. Absent on legacy rides = passenger. */
+  serviceType?: VehicleService;
+  /** Road miles for the trip, so a driver's per-mile price can quote it. */
+  tripDistanceMiles?: number;
+  /** Set at accept from the driver's vehicle; #123 minimum fare = this x tripDistanceMiles. */
+  driverPerMilePence?: number;
   fareEstimatePence: number;
   status: RideStatus;
+  paymentStatus?: RidePaymentStatus;
+  paidAmountPence?: number;
+  paymentSettled?: boolean;
+  driverEarningsPence?: number;
+  extraAmountPence?: number;
+  extraReason?: string;
+  extraStatus?: RideExtraStatus;
+  extraPaidAmountPence?: number;
   /** Firestore Timestamp, or null while the server time is still pending. */
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -106,6 +141,45 @@ export function isExpired(ride: Pick<RideRequest, 'status' | 'createdAt'>, now: 
 /** Still going: not finished. An expired request stays "live" until the rider cancels it. */
 export function isLive(ride: Pick<RideRequest, 'status'>): boolean {
   return !isFinished(ride.status);
+}
+
+/** Minimum fare payable at accept: driver per-mile x distance when available, else the estimate shown. */
+export function minimumFarePence(ride: Pick<RideRequest, 'fareEstimatePence' | 'driverPerMilePence' | 'tripDistanceMiles'>): number {
+  if (Number.isInteger(ride.driverPerMilePence) && (ride.driverPerMilePence ?? 0) > 0
+    && typeof ride.tripDistanceMiles === 'number' && ride.tripDistanceMiles > 0) {
+    return Math.round((ride.driverPerMilePence as number) * ride.tripDistanceMiles);
+  }
+  return ride.fareEstimatePence;
+}
+
+/** Driver extra (diversion) requests are capped at the fare, and at £50. */
+export const EXTRA_CAP_PENCE = 5000;
+export function extraCapPence(ride: Pick<RideRequest, 'fareEstimatePence'>): number {
+  return Math.min(ride.fareEstimatePence, EXTRA_CAP_PENCE);
+}
+/** 50/50 compromise: rider pays half (rounded up), driver absorbs the rest. */
+export function extraHalfPence(extraAmountPence: number): number {
+  return Math.ceil(extraAmountPence / 2);
+}
+export function isBasePaid(ride: Pick<RideRequest, 'paymentStatus'>): boolean {
+  return ride.paymentStatus === 'paid';
+}
+/**
+ * Rider pays the minimum fare shown in the app as soon as a driver accepts,
+ * so payment is linked before the trip. Still payable on the trip and after
+ * it ends if unpaid — never a dead end. Not payable while searching (no
+ * driver yet) or after cancellation.
+ */
+export function riderCanPayBase(ride: Pick<RideRequest, 'status' | 'paymentStatus' | 'driverId'>): boolean {
+  return Boolean(ride.driverId) && !isBasePaid(ride)
+    && ['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status);
+}
+export function paymentStatusLabel(ride: Pick<RideRequest, 'status' | 'paymentStatus' | 'paidAmountPence' | 'fareEstimatePence'>, role: RideRole): string {
+  if (ride.paymentStatus === 'paid') return `Paid ${formatPence(ride.paidAmountPence ?? ride.fareEstimatePence)}`;
+  if (ride.paymentStatus === 'refunded') return 'Payment refunded';
+  if (ride.paymentStatus === 'refund_due') return 'Refund on its way';
+  if (ride.status === 'searching') return 'Pay when a driver accepts';
+  return role === 'rider' ? `Not paid yet — pay ${formatPence(ride.fareEstimatePence)}` : 'Not paid yet';
 }
 
 /** The rules let a rider cancel until the trip starts. */
@@ -220,7 +294,7 @@ export function rideUpdateNotice(
       case 'in_progress':
         return { title: 'Trip started', message: `You're on your way to ${to}.` };
       case 'completed':
-        return { title: 'Trip completed', message: `You've arrived at ${to}. The estimate was ${formatPence(ride.fareEstimatePence)}: pay your driver directly.` };
+        return { title: 'Trip completed', message: `You've arrived at ${to}. Fare ${formatPence(ride.fareEstimatePence)}: pay in the app if you haven't already.` };
       case 'searching':
         // Only reached when a driver hands the ride back.
         return { title: 'Finding you another driver', message: `Your driver couldn't make it. Your ride to ${to} is open to other drivers again.` };
@@ -233,3 +307,58 @@ export function rideUpdateNotice(
   }
   return null; // every other change is the driver's own action
 }
+
+/** UK PHV: pre-booked fare quoted upfront (not a taximeter). Traditional taxis are metered externally. */
+export const TARIFF_VERSION = 'uk-phv-2026-12-v1';
+export interface FareQuote { quoteState:'locked'; tariffVersion:string; basePence:number; perMilePence:number; miles:number; durationMinutes:number; surgeMultiplier:number; tollsPence:number; totalPence:number; }
+export function buildFareQuote(vehicleClass: VehicleClass, miles: number, tollsPence = 0): FareQuote {
+  const f = FARES[vehicleClass];
+  const durationMinutes = Math.max(1, Math.round(miles / 18 * 60)); // urban estimate, labelled estimate in UI
+  const totalPence = Math.round(f.basePence + f.perMilePence * Math.max(0, miles)) + Math.max(0, Math.round(tollsPence));
+  return { quoteState:'locked', tariffVersion:TARIFF_VERSION, basePence:f.basePence, perMilePence:f.perMilePence, miles:Math.round(miles*10)/10, durationMinutes, surgeMultiplier:1, tollsPence:Math.max(0,Math.round(tollsPence)), totalPence };
+}
+export type DispatchCategory = 'car_phv'|'bike_taxi'|'traditional_cab'|'commercial';
+export function dispatchCategory(vehicleType?: string, serviceType?: string): DispatchCategory {
+  if (serviceType && serviceType !== 'passenger') return 'commercial';
+  if (vehicleType === 'motorcycle') return 'bike_taxi';
+  if (vehicleType === 'other') return 'traditional_cab';
+  return 'car_phv';
+}
+export function etaMinutes(from: LatLng, to: LatLng): number { return Math.max(1, Math.round(tripMiles(from,to)/18*60)); }
+export function sortByProximity<T extends {pickupLat?:number;pickupLng?:number}>(rides:T[], driver:LatLng|null): T[] {
+  if (!driver) return [...rides];
+  const d=(r:T)=> typeof r.pickupLat==='number'&&typeof r.pickupLng==='number'?haversineMiles(driver,{lat:r.pickupLat,lng:r.pickupLng}):9999;
+  return [...rides].sort((a,b)=>d(a)-d(b));
+}
+export const ACCEPTANCE_TIMER_SECONDS = 30;
+export function acceptanceSecondsLeft(createdAt: unknown, now: number): number {
+  const c=toMillis(createdAt); if(c===null) return ACCEPTANCE_TIMER_SECONDS;
+  return Math.max(0, ACCEPTANCE_TIMER_SECONDS - Math.floor((now-c)/1000));
+}
+export function generatePickupPin(random = Math.random): string { return String(Math.floor(random()*10000)).padStart(4,'0'); }
+export async function hashPickupPin(pin: string): Promise<string> {
+  const data=new TextEncoder().encode(`konnects-pickup:${pin}`);
+  const digest=await crypto.subtle.digest('SHA-256',data);
+  return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+export async function verifyPickupPin(pin: string, hash?: string): Promise<boolean> {
+  return Boolean(hash) && /^[0-9]{4}$/.test(pin) && (await hashPickupPin(pin))===hash;
+}
+export interface ReceiptLine { label:string; pence:number; }
+export function buildReceipt(ride: RideRequest, commissionPence = 0, taxReservePence = 0) {
+  const quoted = ride.fareEstimatePence;
+  const base = ride.paidAmountPence ?? minimumFarePence(ride);
+  const extra = ride.extraPaidAmountPence ?? 0;
+  const tip = ride.tipPence ?? 0;
+  const tolls = ride.tollsPence ?? ride.quoteTollsPence ?? 0;
+  const gross = base + extra + tip + tolls;
+  const lines: ReceiptLine[] = [
+    {label:'Quoted fare (locked)',pence:quoted},{label:'Minimum fare paid at accept',pence:base},
+    ...(extra?[{label:ride.extraStatus==='paid_half'?'Diversion extra (50/50 share)':'Diversion extra',pence:extra}]:[]),
+    ...(tip?[{label:'Driver tip',pence:tip}]:[]),...(tolls?[{label:'Tolls / charges',pence:tolls}]:[]),
+    {label:'Platform commission',pence:-commissionPence},
+    {label:'Estimated HMRC tax reserve (estimate only)',pence:-taxReservePence},
+  ];
+  return { quoteId: ride.id, quotedPence:quoted, actualPence:gross, adjustmentPence:gross-quoted, grossPence:gross, commissionPence, taxReservePence, driverNetPence:gross-commissionPence-taxReservePence, lines };
+}
+export function detourMiles(actualMiles:number, quotedMiles:number): number { return Math.max(0, Math.round((actualMiles-quotedMiles)*10)/10); }

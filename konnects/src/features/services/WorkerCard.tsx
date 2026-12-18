@@ -3,6 +3,7 @@ import type { PublicProfile } from '../profile/publicProfile';
 import { Avatar, RatingLine, VerifiedTick } from '../showcase/ui';
 import { categoryOf, formatRate, roleLabel } from './model';
 import { CategoryIcon } from './CategoryIcon';
+import { VehicleSummaryLine } from '../vehicle/VehicleProfileForm';
 
 interface Props {
   worker: PublicProfile;
@@ -58,6 +59,12 @@ export function WorkerCard({ worker, saved, onOpen, onToggleSave, onRequestQuote
           <Heart size={18} className={saved ? 'fill-current' : ''} aria-hidden="true" />
         </button>
       </div>
+
+      {worker.vehicle && (
+        <div className="mx-4 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <VehicleSummaryLine vehicle={worker.vehicle} />
+        </div>
+      )}
 
       <div className="mx-4 flex items-center justify-between gap-3 border-t border-slate-100 py-3 text-xs dark:border-slate-800">
         <span className="min-w-0 truncate">

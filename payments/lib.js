@@ -43,7 +43,7 @@ const MAX_BAG_ITEMS = 20;
 
 // Builds the Stripe Checkout lines for a bag. All items must come from one seller, because each order
 // credits one seller's wallet. Commission is on the items, not on delivery.
-function bagCheckout({ items, buyerId, shipping }) {
+function bagCheckout({ items, buyerId, shipping, nowMs, launchStart }) {
   if (!Array.isArray(items) || items.length === 0) throw bagError('invalid-argument', 'Your bag is empty.');
   if (items.length > MAX_BAG_ITEMS) throw bagError('invalid-argument', `Pay for up to ${MAX_BAG_ITEMS} items at a time.`);
   const sellers = [...new Set(items.map(i => i.sellerId))];
@@ -65,10 +65,14 @@ function bagCheckout({ items, buyerId, shipping }) {
   const method = shipping === 'group' ? 'group' : 'individual';
   const deliveryPence = DELIVERY_PENCE[method];
   lines.push({ quantity: 1, price_data: { currency: 'gbp', unit_amount: deliveryPence, product_data: { name: method === 'group' ? 'Group delivery' : 'Standard delivery' } } });
+  const fee = commissionPence(itemsPence, nowMs, launchStart);
   return {
     sellerId: sellers[0], lines, itemsPence, deliveryPence, method,
     totalPence: itemsPence + deliveryPence,
-    commissionPence: commissionPence(itemsPence),
+    commissionPence: fee,
+    commissionRate: commissionRateAt(nowMs, launchStart),
+    launchWindowEnd: launchWindow(launchStart).endDate,
+    sellerNetPence: itemsPence + deliveryPence - fee,
   };
 }
 
@@ -150,11 +154,62 @@ function safeReturnUrl(candidate, allowedOrigins, fallback) {
   return fallback;
 }
 
-// KonnectS commission: 5% of the sale price (Kamalesh, 2026-12-15).
-const COMMISSION_RATE = 0.05;
-function commissionPence(amountPence) {
+// KonnectS commission. Advertised launch offer: 0% commission for the first
+// two months. Standard rate after that window: 5% of the sale/fare price
+// (Kamalesh, 2026-12-15), on marketplace items (not delivery) and on rides.
+//
+// The window is dated config, not a forever 0%: LAUNCH_START_DATE
+// (payments/index.js parameter; VITE_LAUNCH_START_DATE in the app) is the
+// launch start date, YYYY-MM-DD, and 0% runs until that date + 2 calendar
+// months (exclusive, UTC). Safe default below is the advertised launch date,
+// 2026-12-17, so 0% runs through 2027-02-16 and 5% applies from
+// 2027-02-17. Kamal must confirm the exact start date before merge/deploy:
+// if launch slips, set both config values to the real start date first.
+// An unset/invalid value falls back to the default date (never to charging
+// 5% inside the advertised window, and never to 0% forever). Sales before
+// the start date are also 0%: nobody is charged commission before the
+// advertised window has even ended.
+const DEFAULT_LAUNCH_START_DATE = '2026-12-17';
+const COMMISSION_RATE = 0.05; // standard rate after the launch window
+const LAUNCH_COMMISSION_RATE = 0;
+
+function parseLaunchStartDate(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (m) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const ms = Date.UTC(y, mo - 1, d);
+    const back = new Date(ms);
+    if (back.getUTCFullYear() === y && back.getUTCMonth() === mo - 1 && back.getUTCDate() === d) {
+      return { date: text, startMs: ms };
+    }
+  }
+  const [y, mo, d] = DEFAULT_LAUNCH_START_DATE.split('-').map(Number);
+  return { date: DEFAULT_LAUNCH_START_DATE, startMs: Date.UTC(y, mo - 1, d) };
+}
+
+function addCalendarMonthsUtc(startMs, months) {
+  const start = new Date(startMs);
+  const day = start.getUTCDate();
+  const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  return Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), Math.min(day, lastDay));
+}
+
+function launchWindow(launchStart) {
+  const { date, startMs } = parseLaunchStartDate(launchStart);
+  const endMs = addCalendarMonthsUtc(startMs, 2);
+  return { startDate: date, startMs, endMs, endDate: new Date(endMs).toISOString().slice(0, 10) };
+}
+
+function commissionRateAt(nowMs, launchStart) {
+  const now = Number.isFinite(Number(nowMs)) && nowMs != null ? Number(nowMs) : Date.now();
+  return now < launchWindow(launchStart).endMs ? LAUNCH_COMMISSION_RATE : COMMISSION_RATE;
+}
+
+function commissionPence(amountPence, nowMs, launchStart) {
   if (!Number.isInteger(amountPence) || amountPence <= 0) throw new Error('Amount must be positive pence.');
-  return Math.round(amountPence * COMMISSION_RATE);
+  return Math.round(amountPence * commissionRateAt(nowMs, launchStart));
 }
 function priceToPence(price) {
   const p = Math.round(Number(price) * 100);
@@ -197,14 +252,16 @@ function explainError(err) {
 const SALE_HOLD_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// How one paid bag splits. The seller keeps the items and the delivery fee (they deliver), minus the
-// 5% commission on the items: the same split the old destination charge paid out.
-function saleSplit({ amountTotal, itemsPence, deliveryPence, commissionPence: fee }) {
+// How one paid bag splits. The seller keeps the items and the delivery fee (they deliver), minus
+// commission on the items (0% in the launch window, 5% after). The fee recorded
+// in the Checkout metadata at payment time wins, so a sale paid inside the
+// window is never re-charged because the webhook landed after it ended.
+function saleSplit({ amountTotal, itemsPence, deliveryPence, commissionPence: fee, nowMs, launchStart }) {
   const gross = Number(amountTotal);
   if (!Number.isInteger(gross) || gross <= 0) throw new Error('Sale total must be positive pence.');
   const delivery = Number.isInteger(Number(deliveryPence)) && Number(deliveryPence) >= 0 ? Number(deliveryPence) : 0;
   const items = Number.isInteger(Number(itemsPence)) && Number(itemsPence) > 0 ? Number(itemsPence) : gross - delivery;
-  const platformFee = Number.isInteger(Number(fee)) && Number(fee) >= 0 ? Number(fee) : commissionPence(items);
+  const platformFee = Number.isInteger(Number(fee)) && Number(fee) >= 0 ? Number(fee) : commissionPence(items, nowMs, launchStart);
   const sellerNetAmount = gross - platformFee;
   if (sellerNetAmount <= 0) throw new Error('Seller share must be positive pence.');
   return { grossAmount: gross, itemsAmount: items, deliveryFee: delivery, platformFee, sellerNetAmount };
@@ -239,6 +296,10 @@ function walletBalances(data, livemode) {
     taxYearGross: n(data?.taxYearGross),
     taxYearFees: n(data?.taxYearFees),
     withdrawalInProgress: same && typeof data?.withdrawalInProgress === 'string' ? data.withdrawalInProgress : null,
+    // Commission owed from cash rides (driver already has the cash, so KonnectS
+    // debits its share from the wallet; any shortfall is carried here and
+    // offset against later credits / blocks withdrawal until cleared).
+    commissionDueBalance: n(data?.commissionDueBalance),
   };
 }
 
@@ -369,4 +430,185 @@ function refundReversal({ credit, holdPence, wallet, sellerNetAmount }) {
   };
 }
 
-module.exports = { errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, commissionPence, priceToPence };
+// ---------------------------------------------------------------------------
+// Ride payments. The rider pays the minimum fare shown in the app as soon as
+// a driver accepts, so payment is linked before the trip. After arrival the
+// driver may request extra for a diversion (capped at the fare and at £50):
+// the rider accepts and pays it in full, or rejects and pays half (50/50,
+// driver absorbs the rest). Rejecting never refunds the base fare.
+// Ride commission follows the same dated launch window as the marketplace:
+// 0% for the first two months (driver keeps the whole fare, KonnectS carries
+// the Stripe fee), then the standard 5%.
+const RIDE_EXTRA_CAP_PENCE = 5000;
+const RIDE_TIP_CAP_PENCE = 5000;
+function rideError(code, message) { const e = new Error(message); e.rideCode = code; return e; }
+
+// The minimum fare shown at accept: driver per-mile x distance when both are
+// on the ride (vehicle onboarding seam), else the estimate. One derivation
+// for card checkout and cash confirmation so they can never disagree.
+function rideMinimumFarePence(ride) {
+  const fare = (Number.isInteger(ride?.driverPerMilePence) && ride.driverPerMilePence > 0
+    && typeof ride.tripDistanceMiles === 'number' && ride.tripDistanceMiles > 0)
+    ? Math.round(ride.driverPerMilePence * ride.tripDistanceMiles)
+    : ride?.fareEstimatePence;
+  return Number.isInteger(fare) && fare >= 30 && fare <= 100000 ? fare : null;
+}
+
+// Why the driver asked for extra. Tolls / congestion / ULEZ / parking charges
+// are pass-through costs the driver already paid out, so no commission is
+// taken on a tolls extra (decision to confirm with Kamal); diversion and
+// other extras follow the normal dated commission window. The 50/50 reject
+// rule still applies to the amount either way (Kamal's flow).
+function classifyExtraReason(reason) {
+  const text = typeof reason === 'string' ? reason.toLowerCase() : '';
+  if (/\b(toll|congestion|ulez|parking charge|dartford|bridge charge|road charge)\b/.test(text)) return 'tolls';
+  if (/\b(diversion|detour|road closed|roadworks|traffic)\b/.test(text)) return 'diversion';
+  return 'other';
+}
+
+function rideCheckout({ ride, rideId, riderId, kind, tipAmountPence, nowMs, launchStart }) {
+  if (!ride) throw rideError('not-found', 'That ride no longer exists.');
+  if (ride.riderId !== riderId) throw rideError('permission-denied', 'Only the rider can pay for this ride.');
+  if (!ride.driverId || ride.driverId === riderId) throw rideError('failed-precondition', 'A driver must accept first.');
+  const fare = rideMinimumFarePence(ride);
+  if (fare === null) throw rideError('failed-precondition', 'This fare cannot be paid by card.');
+  if (kind === 'base') {
+    if (ride.paymentStatus === 'paid') throw rideError('failed-precondition', 'This ride is already paid.');
+    if (!['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status)) {
+      throw rideError('failed-precondition', 'This ride cannot be paid now.');
+    }
+    const fee = commissionPence(fare, nowMs, launchStart);
+    return { amountPence: fare, commissionPence: fee, driverNetPence: fare - fee, label: 'KonnectS ride fare' };
+  }
+  if (kind === 'extra_full' || kind === 'extra_half') {
+    if (ride.status !== 'completed') throw rideError('failed-precondition', 'Extra can only be paid after arrival.');
+    if (ride.paymentStatus !== 'paid') throw rideError('failed-precondition', 'Pay the ride fare first.');
+    if (ride.extraStatus !== 'requested') throw rideError('failed-precondition', 'No extra payment is waiting on this ride.');
+    const extra = ride.extraAmountPence;
+    if (!Number.isInteger(extra) || extra <= 0 || extra > Math.min(fare, RIDE_EXTRA_CAP_PENCE)) {
+      throw rideError('failed-precondition', 'That extra amount is not valid.');
+    }
+    const amountPence = kind === 'extra_full' ? extra : Math.ceil(extra / 2);
+    if (amountPence < 30) throw rideError('failed-precondition', 'That amount is below the card minimum.');
+    const extraReasonClass = classifyExtraReason(ride.extraReason);
+    const fee = extraReasonClass === 'tolls' ? 0 : commissionPence(amountPence, nowMs, launchStart);
+    const what = extraReasonClass === 'tolls' ? 'tolls' : 'extra (diversion)';
+    return { amountPence, commissionPence: fee, driverNetPence: amountPence - fee, extraReasonClass,
+      label: kind === 'extra_full' ? `KonnectS ride ${what}` : `KonnectS ride ${what} — 50/50 share` };
+  }
+  if (kind === 'tip') {
+    // A tip is the rider's choice after a completed, paid ride. The driver
+    // keeps 100% (no commission on tips); KonnectS carries the Stripe fee.
+    // Once per ride, capped like extras, card minimum applies.
+    if (ride.status !== 'completed') throw rideError('failed-precondition', 'Tips open after arrival.');
+    if (ride.paymentStatus !== 'paid') throw rideError('failed-precondition', 'Pay the ride fare first.');
+    if (ride.tipStatus === 'paid') throw rideError('failed-precondition', 'A tip was already paid for this ride.');
+    if (!Number.isInteger(tipAmountPence) || tipAmountPence < 30 || tipAmountPence > RIDE_TIP_CAP_PENCE) {
+      throw rideError('invalid-argument', 'Tip must be between 30p and £50.');
+    }
+    return { amountPence: tipAmountPence, commissionPence: 0, driverNetPence: tipAmountPence, label: 'KonnectS driver tip' };
+  }
+  throw rideError('invalid-argument', 'Unknown ride payment.');
+}
+
+// ---------------------------------------------------------------------------
+// Cash settlement. The rider hands the driver the minimum fare in cash; the
+// driver confirms receipt (confirmCashRidePayment). KonnectS cannot take its
+// commission out of cash it never held, so the commission (same dated
+// window: 0% first two months, then 5%) is debited from the driver's wallet:
+// available balance first, then pending, and any shortfall is carried as
+// commissionDueBalance, offset against later ride credits and blocking
+// withdrawal until cleared. At 0% nothing is debited and no balance moves.
+function cashRideSettlement({ ride, driverId, nowMs, launchStart }) {
+  if (!ride) throw rideError('not-found', 'That ride no longer exists.');
+  if (!ride.driverId || ride.driverId !== driverId) {
+    throw rideError('permission-denied', 'Only the assigned driver can confirm cash payment.');
+  }
+  if (ride.paymentStatus === 'paid') throw rideError('failed-precondition', 'This ride is already paid.');
+  if (!['accepted', 'driver_arriving', 'in_progress', 'completed'].includes(ride.status)) {
+    throw rideError('failed-precondition', 'Cash can only be confirmed once a driver has accepted.');
+  }
+  const fare = rideMinimumFarePence(ride);
+  if (fare === null) throw rideError('failed-precondition', 'This fare is not valid.');
+  const fee = commissionPence(fare, nowMs, launchStart);
+  return {
+    amountPence: fare, commissionPence: fee, commissionRate: commissionRateAt(nowMs, launchStart),
+    driverNetPence: fare - fee,
+  };
+}
+
+// Applies a commission debit to wallet balances (pure; index.js persists it).
+function applyCommissionDebit(wallet, commission) {
+  if (!Number.isInteger(commission) || commission < 0) throw new Error('Commission must be whole pence.');
+  const w = { ...wallet, commissionDueBalance: wallet.commissionDueBalance || 0 };
+  let left = commission;
+  const fromAvailable = Math.min(w.availableBalance, left); w.availableBalance -= fromAvailable; left -= fromAvailable;
+  const fromPending = Math.min(w.pendingBalance, left); w.pendingBalance -= fromPending; left -= fromPending;
+  w.commissionDueBalance += left;
+  return { wallet: w, fromAvailable, fromPending, carriedDue: left };
+}
+
+// A new credit first clears any commission owed from cash rides; only the
+// remainder lands in pending. Returns the amount actually credited.
+function offsetCommissionDue(wallet, amount) {
+  if (!Number.isInteger(amount) || amount <= 0) throw new Error('Amount must be positive pence.');
+  const due = wallet.commissionDueBalance || 0;
+  const offset = Math.min(due, amount);
+  return {
+    wallet: { ...wallet, commissionDueBalance: due - offset },
+    offset, credited: amount - offset,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Receipt split for one ride payment (fare / extra / tip / cash): gross,
+// KonnectS commission, an HMRC tax-reserve estimate for the driver (the extra
+// tax this payment adds to their tax year so far, via taxCalculator), and the
+// driver's net. Estimate only: KonnectS does not pay HMRC for the driver, and
+// no reserve is actually held on ride credits today (unlike marketplace
+// sales) — this is the figure a receipt / earnings screen should show.
+const taxCalculator = require('./taxCalculator');
+function rideReceiptSplit({ grossPence, commissionPence: fee, nowMs, launchStart,
+  ytdGrossPence = 0, ytdFeesPence = 0, taxYear } = {}) {
+  const gross = Number(grossPence);
+  if (!Number.isInteger(gross) || gross <= 0) throw new Error('Gross must be positive pence.');
+  const commission = Number.isInteger(Number(fee)) && Number(fee) >= 0 && Number(fee) <= gross
+    ? Number(fee) : commissionPence(gross, nowMs, launchStart);
+  const driverNetPence = gross - commission;
+  const year = taxYear || taxCalculator.taxYearFor(new Date(
+    Number.isFinite(Number(nowMs)) && nowMs != null ? Number(nowMs) : Date.now()));
+  const taxEstimateAvailable = !!taxCalculator.TAX_YEARS[year];
+  const taxReserveEstimatePence = taxEstimateAvailable
+    ? taxCalculator.reserveForSale({
+      ytdGrossPence, ytdFeesPence, saleGrossPence: gross, saleFeePence: commission, taxYear: year,
+    })
+    : 0;
+  return {
+    grossPence: gross,
+    commissionPence: commission,
+    commissionRate: gross ? commission / gross : 0,
+    taxReserveEstimatePence,
+    taxEstimateAvailable,
+    taxYear: year,
+    driverNetPence,
+    netAfterTaxReservePence: driverNetPence - taxReserveEstimatePence,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Stripe Checkout payment methods. Card only, explicitly: Apple Pay and
+// Google Pay are wallet presentations of card inside Stripe Checkout — they
+// appear automatically where the device/browser supports them once enabled
+// in the Stripe Dashboard (Settings > Payments; Apple Pay also needs domain
+// verification for konnects.uk). They are NOT separate payment_method_types
+// values for Checkout, so adding 'apple_pay'/'google_pay' here would break
+// session creation. 3DS/SCA: 'automatic' lets Stripe request authentication
+// when the issuer/SCA rules require it (UK SCA) and skip it otherwise.
+function checkoutPaymentConfig() {
+  return {
+    payment_method_types: ['card'],
+    payment_method_options: { card: { request_three_d_secure: 'automatic' } },
+  };
+}
+
+module.exports = { rideCheckout, rideMinimumFarePence, classifyExtraReason, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, RIDE_EXTRA_CAP_PENCE, RIDE_TIP_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, LAUNCH_COMMISSION_RATE, DEFAULT_LAUNCH_START_DATE, parseLaunchStartDate, launchWindow, commissionRateAt, commissionPence, priceToPence, errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT };

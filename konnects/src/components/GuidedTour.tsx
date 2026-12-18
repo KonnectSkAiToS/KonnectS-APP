@@ -41,7 +41,7 @@ const TOUR_STEPS = [
   {
     badge: 'HOME & LOCAL RADAR',
     title: '🏠 Home Dashboard & Live Radar',
-    description: 'Your central hub for operations. Track live carbon offsets, check London traffic & weather radar, use our Global AI Voice Assistant, or trigger high-priority Quick SOS emergency support.',
+    description: 'Your central hub. See your bookings and local services, use the voice assistant, or trigger Quick SOS.',
     icon: Home,
     iconColor: 'text-indigo-400',
     iconBg: 'bg-indigo-950/60 border border-indigo-800/40 text-indigo-400',
@@ -49,19 +49,19 @@ const TOUR_STEPS = [
     tip: 'Tap the Voice Mic button at any time to speak natural commands like "Book electrician" or "Show taxi"!'
   },
   {
-    badge: 'VERIFIED PRO SERVICES',
+    badge: 'LOCAL PRO SERVICES',
     title: '💼 Neighborhood Pro Services',
-    description: 'Hire vetted local professionals instantly. Search DBS-checked electricians, plumbers, house cleaners, tutors, and security guards. Chat in real-time to negotiate pricing before booking.',
+    description: 'Browse local professionals such as electricians, plumbers, house cleaners, tutors, and security guards. Chat in real-time to agree pricing before booking.',
     icon: Shield,
     iconColor: 'text-blue-400',
     iconBg: 'bg-blue-950/60 border border-blue-800/40 text-blue-400',
     tab: 'services',
-    tip: 'Look for the blue DBS Verified badge on worker profiles for verified background compliance and safety.'
+    tip: 'Look for the Verified badge: it means the worker’s identity documents were reviewed by KonnectS.'
   },
   {
     badge: 'CIRCULAR MARKETPLACE',
     title: '🛍️ Circular Swap Marketplace',
-    description: 'Buy, sell, or swap pre-loved items locally. Give away items for FREE or trade goods. Near-home local collection orders pay £0 product cost plus a tiny £1 app token!',
+    description: 'Buy, sell, or swap pre-loved items locally. Give away items for free or trade goods with neighbours.',
     icon: ShoppingBag,
     iconColor: 'text-emerald-400',
     iconBg: 'bg-emerald-950/60 border border-emerald-800/40 text-emerald-400',
@@ -71,12 +71,12 @@ const TOUR_STEPS = [
   {
     badge: 'COMMUTE & RIDES',
     title: '🚕 Transport & Scheduled Rides',
-    description: 'Request instant drivers or schedule regular commutes 15 minutes before departure. View live carpool route maps with accessibility support and driver arrival alerts.',
+    description: 'Request a driver and track your ride in the app.',
     icon: Car,
     iconColor: 'text-amber-400',
     iconBg: 'bg-amber-950/60 border border-amber-800/40 text-amber-400',
     tab: 'rides',
-    tip: 'Schedule a commute in advance and we will send a notification alert 15 minutes prior to departure!'
+    tip: 'You will see your driver’s status in the app once a ride is accepted.'
   },
   {
     badge: 'COMMUNITY SAFETY',

@@ -3,10 +3,13 @@ import { useNavigate } from 'react-router';
 import { AlertCircle, ArrowRight, Check, Clock, ShieldCheck, X } from 'lucide-react';
 import { profilePath } from '../../routes';
 import {
-  VERIFICATION_REQUIREMENTS, badgeFor, verificationProgress, watchVerificationDocs,
+  badgeFor, requirementsForServices, verificationProgress, watchVerificationDocs,
   type BadgeKind, type VerificationDocs,
 } from '../../services/verificationService';
 import { panel, primaryButton } from '../showcase/ui';
+import type { UserProfile } from '../../types';
+import { hasCompleteVehicle, parseVehicle } from '../vehicle/model';
+import { VehicleProfileForm } from '../vehicle/VehicleProfileForm';
 
 const ICON: Record<BadgeKind, typeof Check> = {
   verified: Check,
@@ -29,16 +32,18 @@ const TONE: Record<BadgeKind, string> = {
  * firestore.rules hide ride requests from unapproved drivers, so without this
  * screen they would only see a "couldn't load" error.
  */
-export function DriverRegistration({ uid }: { uid: string }) {
+export function DriverRegistration({ uid, profile }: { uid: string; profile: UserProfile | null }) {
   const navigate = useNavigate();
   const [docs, setDocs] = useState<VerificationDocs>({});
 
   useEffect(() => watchVerificationDocs(uid, setDocs, (err) => console.warn('[rides] verification docs failed', err)), [uid]);
 
-  const progress = verificationProgress(docs);
+  const services = parseVehicle(profile?.vehicle)?.services;
+  const progress = verificationProgress(docs, services);
   const submitted = progress.done === progress.total && progress.readyToSubmit.length === 0;
 
   return (
+    <>
     <section className={`${panel} space-y-4 p-5`} aria-labelledby="driver-registration-title">
       <div className="flex items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
@@ -55,7 +60,7 @@ export function DriverRegistration({ uid }: { uid: string }) {
       </div>
 
       <ul className="space-y-2">
-        {VERIFICATION_REQUIREMENTS.map((r) => {
+        {requirementsForServices(services).map((r) => {
           const badge = badgeFor(docs[r.id]);
           const Icon = ICON[badge.kind];
           return (
@@ -81,5 +86,14 @@ export function DriverRegistration({ uid }: { uid: string }) {
         <ArrowRight size={16} aria-hidden="true" />
       </button>
     </section>
+    <div className="mt-4">
+      <VehicleProfileForm
+        uid={uid}
+        profile={profile}
+        heading={hasCompleteVehicle(profile) ? 'Your vehicle' : 'Add your vehicle (required)'}
+        intro="Drivers must upload a vehicle photo and say what vehicle they have: make/model, size and kind, 4-wheeler/6-wheeler, seats, load, range, charge per mile and work type. Customers see this and your price before booking. Proof documents below stay private. You cannot accept work until this is saved and your documents are approved."
+      />
+    </div>
+    </>
   );
 }

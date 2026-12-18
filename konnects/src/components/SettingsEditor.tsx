@@ -190,21 +190,15 @@ export function SettingsEditor() {
             haptics.success();
           })
           .catch((err) => {
-            console.warn("WebAuthn restricted in this sandbox/iframe, fallback to simulation:", err);
-            localStorage.setItem('biometricsEnabled', 'true');
-            setBiometricEnabled(true);
-            setEnrollSuccess(true);
-            haptics.success();
+            console.warn("WebAuthn enrollment failed:", err);
+            triggerSaveNotification('Biometric sign-in was not set up on this device.');
           });
       } else {
         throw new Error("Biometric API not available in this context.");
       }
     } catch (err: any) {
-      console.warn("Simulated biometric enrollment bypass:", err);
-      localStorage.setItem('biometricsEnabled', 'true');
-      setBiometricEnabled(true);
-      setEnrollSuccess(true);
-      haptics.success();
+      console.warn("Biometric enrollment unavailable:", err);
+      triggerSaveNotification('Biometric sign-in is not available on this device.');
     }
   };
 
@@ -1134,7 +1128,7 @@ export function SettingsEditor() {
                   <div className="flex-1 pr-4">
                     <span className="text-xs font-black text-slate-900 dark:text-white block">Roaming Status Mode</span>
                     <span className="text-[9.5px] text-slate-400 font-semibold leading-tight block mt-0.5">
-                      Simulate off-network roaming state (overseas cellular data carrier billing)
+                      Tell the app you are roaming so it can reduce background data use
                     </span>
                   </div>
                   <button
@@ -1144,7 +1138,7 @@ export function SettingsEditor() {
                       const nextVal = localStorage.getItem('konnects_is_roaming') === 'true' ? 'false' : 'true';
                       localStorage.setItem('konnects_is_roaming', nextVal);
                       setIsRoaming(nextVal === 'true');
-                      triggerSaveNotification(nextVal === 'true' ? 'Device is now simulating roaming status!' : 'Device returned to local network carrier.');
+                      triggerSaveNotification(nextVal === 'true' ? 'Roaming mode on: background data use reduced.' : 'Device returned to local network carrier.');
                     }}
                     className="bg-transparent border-none cursor-pointer p-0 m-0"
                   >
@@ -2023,7 +2017,7 @@ export function SettingsEditor() {
               <h5 className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-indigo-300">⚠️ Report an Operational Problem</h5>
               {hasReportedProblem ? (
                 <div className="py-4 text-center text-emerald-600 text-xs font-bold font-mono">
-                  ✓ Incident ticket successfully escalated to London Systems Group.
+                  This form does not send yet — please use Contact Humans below so support receives your message.
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -2036,7 +2030,7 @@ export function SettingsEditor() {
                     className="w-full p-3 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none"
                   />
                   <div className="p-2 bg-white rounded-xl border border-dashed text-slate-400 text-center text-[10px] uppercase font-black cursor-pointer">
-                    + Simulate Screenshots / Receipts Upload
+                    Screenshots cannot be attached here yet
                   </div>
                   <button
                     type="submit"
@@ -2083,7 +2077,7 @@ export function SettingsEditor() {
               <div className="grid grid-cols-2 gap-2 text-left flex-row">
                 <button
                   type="button"
-                  onClick={() => triggerSaveNotification('GDPR personal data package prepared for download.')}
+                  onClick={() => triggerSaveNotification('Data download is not available yet. Contact support to request your data.')}
                   className="py-3 px-2 bg-slate-50 border border-slate-150 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-100"
                 >
                   <Download size={11} />
@@ -2091,7 +2085,7 @@ export function SettingsEditor() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => triggerSaveNotification('Full XLS records database export request sent.')}
+                  onClick={() => triggerSaveNotification('Data export is not available yet. Contact support to request your data.')}
                   className="py-3 px-2 bg-slate-50 border border-slate-150 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-100"
                 >
                   <FileSpreadsheet size={11} />
@@ -2106,7 +2100,7 @@ export function SettingsEditor() {
                 KonnectS Platform • Release v1.2.4 UK
               </p>
               <p className="text-[9px] text-slate-300 dark:text-slate-600 font-extrabold mt-0.5 font-mono">
-                SHA-256 Verified • ISO-27001 Secure Cryptography
+                
               </p>
             </div>
           </div>
@@ -2126,11 +2120,11 @@ export function SettingsEditor() {
             <div className="grid grid-cols-2 gap-3">
               <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-[20px] border border-slate-100 dark:border-slate-850">
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block font-mono">Daily Trades</span>
-                <p className="text-lg font-black tracking-tighter">£4,512.40</p>
+                <p className="text-lg font-black tracking-tighter">Not available</p>
               </div>
               <div className="p-3 bg-slate-50 dark:bg-slate-950 rounded-[20px] border border-slate-100 dark:border-slate-850">
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest block font-mono">Open Disputes</span>
-                <p className="text-lg font-black tracking-tighter text-[#ef4444]">2 Pending</p>
+                <p className="text-lg font-black tracking-tighter text-[#ef4444]">Not available</p>
               </div>
             </div>
 

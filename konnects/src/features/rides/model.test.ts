@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   REQUEST_TTL_MS, directionsUrl, driverCanRelease, estimatePence, formatMiles, formatPence, haversineMiles,
   isExpired, nextDriverStep, openRequestsFor, pickupPoint, riderCanCancel, rideUpdateNotice, statusHeadline,
+  extraCapPence, extraHalfPence, minimumFarePence, paymentStatusLabel, riderCanPayBase,
   timeAgo, toMillis, tripMiles, tripProblem, tripStepIndex, type RideRequest,
 } from './model';
 
@@ -163,5 +164,61 @@ describe('maps', () => {
   it('only uses a pickup point when both coordinates are there', () => {
     expect(pickupPoint({ pickupLat: 51.5, pickupLng: -0.1 })).toEqual({ lat: 51.5, lng: -0.1 });
     expect(pickupPoint({ pickupLat: 51.5 })).toBeNull();
+  });
+});
+describe('ride payment', () => {
+  it('rider can pay the minimum fare from accept until after completion, never while searching/cancelled/paid', () => {
+    for (const status of ['accepted', 'driver_arriving', 'in_progress', 'completed'] as const) {
+      expect(riderCanPayBase(ride({ status, driverId: 'dave' }))).toBe(true);
+    }
+    expect(riderCanPayBase(ride({ status: 'searching' }))).toBe(false);
+    expect(riderCanPayBase(ride({ status: 'cancelled', driverId: 'dave' }))).toBe(false);
+    expect(riderCanPayBase(ride({ status: 'completed', driverId: 'dave', paymentStatus: 'paid' }))).toBe(false);
+  });
+  it('extra is capped at the fare and £50; reject pays half', () => {
+    expect(extraCapPence(ride())).toBe(710);
+    expect(extraCapPence(ride({ fareEstimatePence: 9000 }))).toBe(5000);
+    expect(extraHalfPence(500)).toBe(250);
+    expect(extraHalfPence(501)).toBe(251);
+  });
+  it('labels payment state for both sides', () => {
+    expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'rider')).toMatch(/Not paid yet — pay £7\.10/);
+    expect(paymentStatusLabel(ride({ status: 'accepted', driverId: 'dave' }), 'driver')).toBe('Not paid yet');
+    expect(paymentStatusLabel(ride({ status: 'completed', paymentStatus: 'paid', paidAmountPence: 710 }), 'driver')).toBe('Paid £7.10');
+  });
+});
+
+describe('minimum fare seam', () => {
+  it('uses driver per-mile x distance when set, else the estimate', () => {
+    expect(minimumFarePence(ride())).toBe(710);
+    expect(minimumFarePence(ride({ driverPerMilePence: 200, tripDistanceMiles: 4.25 }))).toBe(850);
+  });
+});
+
+describe('UK flow map: fare lock, PIN, receipt', () => {
+  it('locks an upfront PHV quote with no surge', async () => {
+    const m = await import('./model');
+    const q = m.buildFareQuote('standard', 10);
+    expect(q.quoteState).toBe('locked'); expect(q.surgeMultiplier).toBe(1);
+    expect(q.totalPence).toBe(350 + 1800); expect(q.durationMinutes).toBeGreaterThan(0);
+  });
+  it('PIN is hashed and verifies only the right PIN', async () => {
+    const m = await import('./model');
+    const pin = m.generatePickupPin(() => 0.1234); expect(pin).toBe('1234');
+    const hash = await m.hashPickupPin(pin);
+    expect(hash).toHaveLength(64); expect(await m.verifyPickupPin('1234', hash)).toBe(true);
+    expect(await m.verifyPickupPin('9999', hash)).toBe(false);
+  });
+  it('receipt splits gross, commission, tax estimate and driver net', async () => {
+    const m = await import('./model');
+    const ride = { id:'abc', fareEstimatePence:1000, paidAmountPence:1000, extraPaidAmountPence:250, extraStatus:'paid_half', tipPence:100 } as never;
+    const r = m.buildReceipt(ride, 0, 200);
+    expect(r.grossPence).toBe(1350); expect(r.driverNetPence).toBe(1150); expect(r.adjustmentPence).toBe(350);
+  });
+  it('dispatch categories are UK-adapted', async () => {
+    const m = await import('./model');
+    expect(m.dispatchCategory('car','passenger')).toBe('car_phv');
+    expect(m.dispatchCategory('motorcycle','passenger')).toBe('bike_taxi');
+    expect(m.dispatchCategory('van','packers_movers')).toBe('commercial');
   });
 });

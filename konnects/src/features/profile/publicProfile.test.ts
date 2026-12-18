@@ -7,7 +7,7 @@ const { parsePublicProfile, publicProfileFields, publicProfileIsStale } = await 
 const ALLOWED = [
   'uid', 'username', 'fullName', 'avatarUrl', 'workerType', 'skills', 'hourlyRate',
   'availabilityStatus', 'bio', 'location', 'isWorker', 'isWorkerMode', 'rating', 'reviewCount',
-  'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt',
+  'verificationStatus', 'isPremiumWorker', 'featured', 'updatedAt', 'vehicle',
 ];
 
 describe('publicProfileFields', () => {
@@ -22,6 +22,23 @@ describe('publicProfileFields', () => {
   it('copies trust fields as they are, defaulting to empty values', () => {
     const fields = publicProfileFields('u1', { username: 'cora', isWorker: false });
     expect(fields).toMatchObject({ fullName: 'cora', rating: 0, reviewCount: 0, verificationStatus: '', isPremiumWorker: false, featured: false });
+  });
+
+  it('mirrors the public-safe vehicle and never a registration plate', () => {
+    const vehicle = {
+      size: 'large', type: 'luton_van', wheels: '4', makeModel: 'Ford Transit Luton',
+      photoUrl: 'https://example.com/van.jpg', licenceCategory: 'B',
+      services: ['packers_movers'], seats: 2, loadCapacityKg: 1000, loadVolumeM3: 18,
+      houseSize: 'two_bed', maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 180,
+    } as const;
+    const fields = publicProfileFields('w1', { ...base, vehicle, vehicleRegistration: 'AB12 CDE' } as never);
+    expect(fields.vehicle).toEqual(vehicle);
+    expect(fields).not.toHaveProperty('vehicleRegistration');
+    expect(publicProfileFields('w1', base)).not.toHaveProperty('vehicle');
+    expect(parsePublicProfile('w1', { username: 'w', vehicle })).toMatchObject({ vehicle });
+    expect(parsePublicProfile('w1', { username: 'w' })).toMatchObject({ vehicle: null });
+    expect(publicProfileIsStale({ ...fields, vehicle: { size: 'small', type: 'car', wheels: '4' } }, fields)).toBe(true);
+    expect(publicProfileIsStale({ ...fields }, fields)).toBe(false);
   });
 
   it('publishes an hourly rate only for workers with a real rate', () => {

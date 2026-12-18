@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { VehicleProfile } from '../features/vehicle/model';
+
+export type { VehicleProfile };
 export type WorkerType = 'plumber' | 'mechanic' | 'doctor' | 'electrician' | 'cleaner' | 'cab_owner' | 'security' | 'other';
 export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'in_progress';
 export type ItemStatus = 'available' | 'sold' | 'deleted' | 'pending_pickup' | 'delivered';
@@ -25,8 +28,12 @@ export interface UserProfile {
   lastName?: string;
   fullName?: string;
   dateOfBirth?: string;
-  /** Set only by support staff once all 5 driver verification items are approved. Unlocks offering rides. */
+  /** Set only by support staff once all 9 driver verification items (incl. DBS, PHV driver + vehicle licences, MOT) are manually approved. Unlocks offering rides. */
   driverVerified?: boolean;
+  /** Public-safe vehicle (size/type/wheels); required before accepting rides. See features/vehicle. */
+  vehicle?: VehicleProfile;
+  /** Private: full registration plate. Never mirrored or shown to riders; display masked only. */
+  vehicleRegistration?: string;
   gender?: string;
   avatarUrl?: string;
   /** Profile picture download URL (Firebase Storage: profile_pictures/{uid}) */
