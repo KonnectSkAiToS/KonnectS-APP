@@ -269,6 +269,7 @@ export function validateVerificationMetadata(
   docType: VerificationDocType,
   input: VerificationMetadata | undefined,
   today = new Date(),
+  underageMessage = 'You must be 18 or over to drive with KonnectS.',
 ): string | null {
   const req = requirementFor(docType);
   const meta = cleanVerificationMetadata(input);
