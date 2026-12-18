@@ -63,13 +63,19 @@ const seedQuote = (driverId = 'dave', extra: Record<string, unknown> = {}) =>
   seed((db) => setDoc(doc(db, 'errand_orders', 'e1', 'errand_quotes', driverId), { ...newQuote(driverId), createdAt: Timestamp.now(), ...extra }));
 const order = (db: any) => doc(db, 'errand_orders', 'e1');
 
+const vehicle = {
+  size: 'medium', type: 'car', wheels: '4', makeModel: 'Toyota Prius',
+  photoUrl: 'https://example.com/car.jpg', licenceCategory: 'B',
+  services: ['passenger', 'commercial'], seats: 4, loadCapacityKg: 400, loadVolumeM3: 1.5,
+  maxDistanceMiles: 100, maxHours: 8, pricePerMilePence: 150,
+};
 beforeEach(async () => {
   await env.clearFirestore();
   await seedUser('cora');
   await seedUser('nina');
-  await seedUser('dave', { isWorker: true, isWorkerMode: true, driverVerified: true });
+  await seedUser('dave', { isWorker: true, isWorkerMode: true, driverVerified: true, vehicle }) // approved driver, complete vehicle;
   await seedUser('vic', { isWorker: true, isWorkerMode: true }); // not approved as a driver
-  await seedUser('wes', { isWorker: true, isWorkerMode: false, driverVerified: true }); // customer mode
+  await seedUser('wes', { isWorker: true, isWorkerMode: false, driverVerified: true, vehicle }); // customer mode
 });
 
 describe('posting a request', () => {
