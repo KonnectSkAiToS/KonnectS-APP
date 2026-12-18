@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Home, ShoppingBag, Briefcase, Car, User, ShieldAlert, Images, Bell, ArrowLeftRight, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Home, ShoppingBag, Briefcase, Car, User, Wrench, ShieldAlert, Images, Bell, ArrowLeftRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useState, useEffect, useRef } from 'react';
@@ -144,7 +144,8 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
     { id: 'home', icon: profile?.isWorkerMode ? Briefcase : Home, label: profile?.isWorkerMode ? 'Worker Pro' : t('nav.home') },
     { id: 'showcase', icon: Images, label: 'Showcase' },
     { id: 'marketplace', icon: ShoppingBag, label: t('nav.marketplace') },
-    { id: 'services', icon: Briefcase, label: t('nav.services') },
+    // Wrench, not Briefcase: the phone nav is icon-only and Worker Pro already uses Briefcase.
+    { id: 'services', icon: Wrench, label: t('nav.services') },
     { id: 'rides', icon: Car, label: t('nav.rides') },
     { id: 'profile', icon: User, label: t('nav.profile') },
   ];
@@ -159,7 +160,7 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
           lastName={profile.lastName}
           fullName={profile.fullName}
           username={profile.username}
-          className={`${size >= 20 ? 'h-[22px] w-[22px]' : 'h-5 w-5'} rounded-full ${isActive ? 'ring-2 ring-indigo-600 dark:ring-indigo-400' : ''}`}
+          className={`${size >= 24 ? 'h-[26px] w-[26px]' : size >= 20 ? 'h-[22px] w-[22px]' : 'h-5 w-5'} rounded-full ${isActive ? 'ring-2 ring-indigo-600 dark:ring-indigo-400' : ''}`}
           badgeClassName="text-[8px] font-bold leading-none"
         />
       );
@@ -305,46 +306,39 @@ export function Navigation({ activeTab, setActiveTab }: NavigationProps) {
         </div>
       </nav>
 
-      {/* Mobile/tablet bottom navigation (below lg) */}
+      {/* Mobile/tablet bottom navigation (below lg): icons only. Each button
+          keeps its name in aria-label and title for screen readers and hover. */}
       <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/80 pb-safe z-40 select-none shadow-lg lg:hidden">
-        <div className="max-w-md md:max-w-2xl mx-auto flex items-center justify-around h-16 md:h-[72px] px-1">
+        <div className="max-w-md md:max-w-2xl mx-auto flex items-center justify-around h-16 px-1">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => {
                   haptics.light();
                   setActiveTab(tab.id);
                 }}
+                aria-label={tab.label}
+                title={tab.label}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative flex-1 flex flex-col items-center justify-center h-full min-h-[48px] py-1 transition-colors cursor-pointer outline-none ${
+                className={`relative flex-1 flex items-center justify-center h-full min-h-[48px] min-w-[48px] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-2xl ${
                   isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
                 }`}
                 id={`nav-btn-${tab.id}`}
               >
-                <div className="relative flex items-center justify-center">
-                  <motion.div 
-                    animate={isActive ? { scale: 1.15, y: -2 } : { scale: 1, y: 0 }}
-                    transition={{ type: 'spring', stiffness: 450, damping: 25 }}
-                    className="p-1"
-                  >
-                    {renderTabIcon(tab, 20, isActive)}
-                  </motion.div>
-                </div>
-
-                <span className={`text-[9.5px] md:text-[11px] font-bold tracking-tight transition-all ${
-                  isActive ? 'font-black text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'
-                }`}>
-                  {tab.label}
-                </span>
-
                 {isActive && (
-                  <motion.div
+                  <motion.span
                     layoutId="active-nav-indicator"
-                    className="absolute bottom-1 w-1 h-1 rounded-full bg-indigo-600 dark:bg-indigo-400 shadow-sm shadow-indigo-500/50"
+                    aria-hidden="true"
+                    className="absolute inset-x-1 top-1/2 -translate-y-1/2 mx-auto h-10 max-w-[52px] rounded-full bg-indigo-50 dark:bg-indigo-950/60"
+                    transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                   />
                 )}
+                <span className="relative flex items-center justify-center" aria-hidden="true">
+                  {renderTabIcon(tab, 24, isActive)}
+                </span>
               </button>
             );
           })}
