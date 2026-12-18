@@ -106,7 +106,7 @@ export const VERIFICATION_REQUIREMENTS: VerificationRequirement[] = [
     title: 'Taxi / private hire driver licence',
     accepts: 'Your own TfL private hire driver licence, or council taxi / private hire driver licence, in your name',
     notes: [
-      'This is the driver licence for you personally — separate from the taxi/PHV vehicle licence for the car below. Both are needed for passenger work.',
+      'This is the driver licence for you personally — separate from the taxi/PHV vehicle licence for the car below. Only needed for passenger rides; packers & movers / commercial-only drivers do not need it.',
       'Issued externally by TfL or your local council — KonnectS cannot issue or renew it. It must be in date.',
       PHOTO_TIPS,
     ],
@@ -165,6 +165,21 @@ export const VERIFICATION_REQUIREMENTS: VerificationRequirement[] = [
 ];
 
 export const VERIFICATION_DOC_TYPES = VERIFICATION_REQUIREMENTS.map((r) => r.id);
+
+/**
+ * Kamal (2026-12-18): the taxi/PHV driver licence is only for passenger
+ * rides. Packers & movers / commercial-only drivers do not need it (they
+ * still need identity, driving licence, DBS, V5C, insurance, MOT,
+ * operator/goods licence and right to work). Unknown services (vehicle not
+ * completed yet) keep the full list, so nobody is waved through by omission.
+ */
+export type DriverService = 'passenger' | 'commercial' | 'packers_movers';
+export const needsPhvDriverLicence = (services?: readonly string[] | null): boolean =>
+  !services || services.length === 0 || services.includes('passenger');
+export const requiredDocTypes = (services?: readonly string[] | null): VerificationDocType[] =>
+  VERIFICATION_DOC_TYPES.filter((t) => t !== 'phvDriverLicence' || needsPhvDriverLicence(services));
+export const requirementsForServices = (services?: readonly string[] | null): VerificationRequirement[] =>
+  VERIFICATION_REQUIREMENTS.filter((r) => r.id !== 'phvDriverLicence' || needsPhvDriverLicence(services));
 
 // ---------- Records ----------
 
@@ -307,11 +322,15 @@ export interface VerificationProgress {
   allVerified: boolean;
 }
 
-export function verificationProgress(docs: VerificationDocs): VerificationProgress {
-  const total = VERIFICATION_DOC_TYPES.length;
-  const recs = VERIFICATION_DOC_TYPES.map((t) => docs[t]);
+export function verificationProgress(
+  docs: VerificationDocs,
+  services?: readonly string[] | null,
+): VerificationProgress {
+  const required = requiredDocTypes(services);
+  const total = required.length;
+  const recs = required.map((t) => docs[t]);
   const done = recs.filter((r) => r && r.status !== 'needs_reupload').length;
-  const readyToSubmit = VERIFICATION_DOC_TYPES.filter((t) => docs[t]?.status === 'uploaded');
+  const readyToSubmit = required.filter((t) => docs[t]?.status === 'uploaded');
   return {
     done,
     total,
@@ -537,8 +556,11 @@ export async function removeDocument(uid: string, rec: VerificationDocRecord): P
   if (isFileRecord(rec)) await fileStore.remove(rec).catch((e) => console.warn('[verification] file not deleted:', e));
 }
 
-export async function submitForVerification(uid: string, docs: VerificationDocs, alreadyVerified: boolean): Promise<SubmissionResult> {
-  const progress = verificationProgress(docs);
+export async function submitForVerification(
+  uid: string, docs: VerificationDocs, alreadyVerified: boolean,
+  services?: readonly string[] | null,
+): Promise<SubmissionResult> {
+  const progress = verificationProgress(docs, services);
   if (!progress.canSubmit) throw new Error(`Complete all ${progress.total} items before you submit.`);
   return verificationProvider.submit(uid, progress.readyToSubmit, { alreadyVerified });
 }

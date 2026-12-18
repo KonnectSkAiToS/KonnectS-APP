@@ -6,7 +6,7 @@ import {
   normaliseShareCode, formatShareCode, validateRightToWork,
   badgeFor, canChange, validateVerificationFile, verificationContentType, verificationFileName,
   verificationProgress, validateVerificationMetadata, cleanVerificationMetadata,
-  VERIFICATION_REQUIREMENTS, VERIFICATION_DOC_TYPES,
+  VERIFICATION_REQUIREMENTS, VERIFICATION_DOC_TYPES, requiredDocTypes, requirementsForServices, needsPhvDriverLicence,
   type VerificationDocRecord, type VerificationDocs, type VerificationDocStatus,
 } from './verificationService';
 
@@ -68,6 +68,30 @@ describe('verificationProgress', () => {
       rightToWork: rec('rightToWork', 'verified'),
     };
     expect(verificationProgress(docs)).toMatchObject({ allVerified: true, canSubmit: false, percent: 100 });
+  });
+});
+
+describe('PHV driver licence is passenger-only (Kamal 2026-12-18)', () => {
+  const allButPhv: VerificationDocs = {
+    identity: rec('identity', 'uploaded'), drivingLicence: rec('drivingLicence', 'uploaded'),
+    dbsCertificate: rec('dbsCertificate', 'uploaded'), vehicleLogbook: rec('vehicleLogbook', 'uploaded'),
+    motorInsurance: rec('motorInsurance', 'uploaded'), motCertificate: rec('motCertificate', 'uploaded'),
+    phvVehicleLicence: rec('phvVehicleLicence', 'uploaded'),
+    rightToWork: { docType: 'rightToWork', status: 'uploaded', route: 'british_irish', dateOfBirth: '1990-01-01' },
+  };
+  it('packers/commercial-only drivers can submit without it', () => {
+    for (const services of [['packers_movers'], ['commercial'], ['commercial', 'packers_movers']]) {
+      expect(needsPhvDriverLicence(services)).toBe(false);
+      expect(requiredDocTypes(services)).not.toContain('phvDriverLicence');
+      expect(requirementsForServices(services)).toHaveLength(8);
+      expect(verificationProgress(allButPhv, services)).toMatchObject({ done: 8, total: 8, percent: 100, canSubmit: true });
+    }
+  });
+  it('passenger drivers still need it, alone or mixed', () => {
+    for (const services of [['passenger'], ['passenger', 'packers_movers'], undefined, []]) {
+      expect(needsPhvDriverLicence(services)).toBe(true);
+      expect(verificationProgress(allButPhv, services)).toMatchObject({ done: 8, total: 9, canSubmit: false });
+    }
   });
 });
 

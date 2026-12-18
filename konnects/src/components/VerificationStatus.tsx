@@ -8,9 +8,11 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   VERIFICATION_REQUIREMENTS, attachDocument, badgeFor, canChange, fileStore, removeDocument,
   submitForVerification, verificationErrorMessage, verificationProgress, watchVerificationDocs,
+  requirementsForServices, needsPhvDriverLicence,
   isFileRecord, saveRightToWork, formatShareCode, updateDocumentMetadata,
   type BadgeKind, type VerificationDocRecord, type VerificationDocs, type VerificationDocType, type VerificationFileDocType,
 } from '../services/verificationService';
+import { parseVehicle } from '../features/vehicle/model';
 
 const BADGE_STYLE: Record<BadgeKind, string> = {
   not_uploaded: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
@@ -63,7 +65,10 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
 
   useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
 
-  const progress = verificationProgress(docs);
+  // PHV driver licence only for passenger rides (Kamal 2026-12-18).
+  const services = parseVehicle(profile?.vehicle)?.services;
+  const requirements = requirementsForServices(services);
+  const progress = verificationProgress(docs, services);
   const alreadyVerified = profile?.verificationStatus === 'verified';
 
   const metadataFor = (docType: VerificationDocType) => ({
@@ -176,7 +181,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await submitForVerification(uid, docs, alreadyVerified);
+      const result = await submitForVerification(uid, docs, alreadyVerified, services);
       // The Rides screen still reads this flag to unlock its driver section.
       localStorage.setItem('konnects_vehicle_proof_submitted', 'true');
       setSubmitted(true);
@@ -190,7 +195,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
   };
 
   const anyBusy = Object.keys(busy).length > 0;
-  const pendingCount = VERIFICATION_REQUIREMENTS.filter((r) => docs[r.id]?.status === 'pending_review').length;
+  const pendingCount = requirements.filter((r) => docs[r.id]?.status === 'pending_review').length;
 
   return (
     <div className="relative space-y-5 overflow-hidden rounded-[28px] border border-slate-100 bg-slate-50 p-4 text-left sm:p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -199,7 +204,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
         <div>
           <h2 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">ID &amp; Vehicle Verification</h2>
           <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Add all {progress.total} items — identity, driving and taxi/PHV driver licences, DBS certificate, vehicle
+            Add all {progress.total} items — identity, driving licence{needsPhvDriverLicence(services) ? ', taxi/PHV driver licence (passenger rides only)' : ''}, DBS certificate, vehicle
             documents and your right to work — then submit them for manual review. Only you and the KonnectS review
             team can see them. DBS certificates and TfL/council licences are issued externally; KonnectS cannot issue them.
           </p>
@@ -288,7 +293,7 @@ export function VerificationStatus({ onBack }: { onBack?: () => void }) {
 
       {/* Documents */}
       <div className="space-y-3">
-        {VERIFICATION_REQUIREMENTS.map((req, i) => {
+        {requirements.map((req, i) => {
           const rec = docs[req.id];
           const badge = badgeFor(rec);
           const BadgeIcon = BADGE_ICON[badge.kind];

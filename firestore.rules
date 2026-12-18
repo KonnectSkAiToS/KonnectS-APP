@@ -865,12 +865,6 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false; // server-only (payments Admin SDK)
     }
-    match /safety_alerts/{alertId} {
-      allow read: if isSignedIn();
-      allow create: if isRealUser() &&
-                    (!('userId' in incoming()) || incoming().userId == request.auth.uid);
-      allow update, delete: if isAdmin();
-    }
 
     // ---------- 16. Community pulse ----------
     match /community_pulse/{pulseId} {
@@ -1361,12 +1355,25 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+    // One block for both shapes: ride SOS (private location, support/owner
+    // read only) and community safety broadcast (public to signed-in users).
     match /safety_alerts/{alertId} {
-      allow create: if isRealUser() && incoming().userId == request.auth.uid &&
-        incoming().status == 'open' && incoming().createdAt == request.time &&
-        incoming().keys().hasOnly(['rideId','userId','status','lat','lng','createdAt']);
-      allow read: if isSupport() || isOwner(resource.data.userId);
-      allow update, delete: if false;
+      allow create: if isRealUser() && (
+        // Ride SOS
+        (incoming().userId == request.auth.uid &&
+          incoming().status == 'open' && incoming().createdAt == request.time &&
+          incoming().keys().hasOnly(['rideId','userId','status','lat','lng','createdAt'])) ||
+        // Community broadcast (legacy records have no userId)
+        (incoming().createdAt == request.time &&
+          (!('userId' in incoming()) || incoming().userId == request.auth.uid) &&
+          incoming().keys().hasOnly(['title','description','category','durationMinutes',
+            'radiusMiles','locationName','reporterName','resolved','createdAt','userId']) &&
+          incoming().title is string && incoming().description is string)
+      );
+      allow read: if isSupport() ||
+        ('userId' in resource.data && isOwner(resource.data.userId)) ||
+        (isSignedIn() && 'title' in resource.data);
+      allow update, delete: if isAdmin();
     }
 
     match /payout_accounts/{userId} {

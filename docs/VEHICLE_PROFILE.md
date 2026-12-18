@@ -100,3 +100,5 @@ braces are P0-4 (#124) — consolidator must merge that fix's storage.rules
 first/within #123 and keep these additions.
 Deploy Firestore rules + Storage rules, then app; smoke-test a driver
 completing the profile and a customer seeing photo/price before booking.
+
+Kamal decision 2026-12-18: taxi/PHV driver licence only for passenger rides. Packers & movers / commercial-only drivers do not need it; they still need identity, driving licence, DBS, V5C, insurance, MOT, operator/goods licence and right to work.

@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router';
 import { AlertCircle, ArrowRight, Check, Clock, ShieldCheck, X } from 'lucide-react';
 import { profilePath } from '../../routes';
 import {
-  VERIFICATION_REQUIREMENTS, badgeFor, verificationProgress, watchVerificationDocs,
+  badgeFor, requirementsForServices, verificationProgress, watchVerificationDocs,
   type BadgeKind, type VerificationDocs,
 } from '../../services/verificationService';
 import { panel, primaryButton } from '../showcase/ui';
 import type { UserProfile } from '../../types';
-import { hasCompleteVehicle } from '../vehicle/model';
+import { hasCompleteVehicle, parseVehicle } from '../vehicle/model';
 import { VehicleProfileForm } from '../vehicle/VehicleProfileForm';
 
 const ICON: Record<BadgeKind, typeof Check> = {
@@ -38,7 +38,8 @@ export function DriverRegistration({ uid, profile }: { uid: string; profile: Use
 
   useEffect(() => watchVerificationDocs(uid, setDocs, (err) => console.warn('[rides] verification docs failed', err)), [uid]);
 
-  const progress = verificationProgress(docs);
+  const services = parseVehicle(profile?.vehicle)?.services;
+  const progress = verificationProgress(docs, services);
   const submitted = progress.done === progress.total && progress.readyToSubmit.length === 0;
 
   return (
@@ -59,7 +60,7 @@ export function DriverRegistration({ uid, profile }: { uid: string; profile: Use
       </div>
 
       <ul className="space-y-2">
-        {VERIFICATION_REQUIREMENTS.map((r) => {
+        {requirementsForServices(services).map((r) => {
           const badge = badgeFor(docs[r.id]);
           const Icon = ICON[badge.kind];
           return (

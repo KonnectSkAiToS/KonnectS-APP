@@ -20,3 +20,5 @@ Map adapted to UK government rules. Official sources:
 6. Completion/receipt: quoted vs actual, itemised receipt lines, diversion extra accept-full/reject-half, tip (driver 100%), tolls pass-through.
 7. Payment rails: Stripe Checkout card + Apple Pay/Google Pay presentations, 3DS/SCA automatic; cash settlement callable — driver confirms, commission debited from wallet (0% first 2 months).
 8. Split/tax/payout: gross, commission, estimated HMRC tax reserve (ESTIMATE only, driver pays HMRC), driver net, wallet credit on completion, Stripe Connect payout setup existing, audit archive records server-written. VAT: platform/driver VAT depends on turnover/structure — accountant advice required, not assumed.
+
+Kamal decision 2026-12-18: taxi/PHV driver licence only for passenger rides. Packers & movers / commercial-only drivers do not need it; they still need identity, driving licence, DBS, V5C, insurance, MOT, operator/goods licence and right to work.
