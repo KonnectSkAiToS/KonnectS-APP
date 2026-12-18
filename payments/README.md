@@ -85,6 +85,49 @@ should switch to "Payouts are on" within a few seconds.
 - `APP_ORIGINS` (default `https://konnects1.web.app,https://konnects1.firebaseapp.com`): the only sites
   Stripe may send the worker back to. `http://localhost:3000` is added automatically in test mode.
 
+## Tax: HMRC estimates, payroll ledger and the S3 filing archive
+
+- `taxCalculator.js`: Income Tax for England, Wales and Northern Ireland (2026/27 bands, personal
+  allowance taper over £100,000), Class 4 NI, the trading allowance (£1,000, or £3,000 from 6 April
+  2027), HMRC digital platform reporting flags (calendar year: goods sellers from 30 sales or £1,700,
+  anyone paid for services, rides or rentals) and the £90,000 VAT warning. All amounts are pence.
+  Add a new tax year to `TAX_YEARS` when HMRC publishes its figures. These are estimates only.
+- `taxArchive.js`: builds CSV + JSON filings, uploads both to S3 with a SHA-256 checksum that S3
+  verifies, never overwrites an object, and stores a pointer in `taxArchives/{archiveId}`.
+- Callables in `index.js`:
+  - `getTaxEstimate({ taxYear? })`: the signed-in seller's own estimate from their paid orders.
+  - `recordPayrollPeriod({ employeeId, period: '2026-04', payDate, taxCode, niCategory, grossPayPence,
+    payePence, employeeNiPence, employerNiPence, pensionPence?, netPayPence })`: admins only. Stores the
+    figures from your payroll provider in `employee_payroll_ledger/{employeeId}/periods/{period}`.
+  - `exportTaxArchive({ kind, period, subjectId? })`: admins only. `kind` is one of
+    `seller_annual_statement` (period `2026-27`, subjectId = seller uid), `hmrc_platform_report`
+    (period `2026`), `company_tax_summary` (period `2026-27`) or `employee_payroll` (period `2026-04`).
+
+Firestore rules: `transactions`, `taxStatements`, `company_tax_ledger`, `employee_payroll_ledger` and
+`taxArchives` are written only by this server. Sellers read their own statements and transactions;
+the rest is admins only.
+
+### AWS setup (once)
+
+1. Check your AWS Region in AWS Settings (View all projects, Overview, Additional info, Region) and
+   create the bucket there. Keep **Block all public access** on and turn on **Bucket Versioning**.
+2. Give the archive its own access key, allowed only `s3:PutObject` on
+   `arn:aws:s3:::<your bucket>/filings/*`. Never commit the keys.
+3. Store the four secrets (each command asks for the value):
+   ```
+   firebase functions:secrets:set AWS_ACCESS_KEY_ID
+   firebase functions:secrets:set AWS_SECRET_ACCESS_KEY
+   firebase functions:secrets:set AWS_REGION
+   firebase functions:secrets:set AWS_S3_TAX_BUCKET
+   ```
+4. Deploy:
+   ```
+   cd payments && npm ci && cd ..
+   firebase deploy --only functions:payments,firestore:rules
+   ```
+   Firestore rules also deploy on their own when a change to `firestore.rules` is merged to `main`.
+
 ## Tests
 
-`npm test` covers the test-key guard, the payout status mapping and the return-URL check.
+`npm test` covers the test-key guard, the payout status mapping, the return-URL check, and the tax
+calculator and archive (`tax.test.js`, with a fake S3 so nothing is uploaded).

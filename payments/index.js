@@ -442,3 +442,112 @@ exports.stripeWebhook = onRequest(
     }
   },
 );
+
+// ---------------------------------------------------------------------------
+// HMRC tax estimates, payroll ledger and the S3 tax filing archive (see README.md, "Tax").
+// ---------------------------------------------------------------------------
+const tax = require('./taxCalculator');
+const taxArchive = require('./taxArchive');
+
+const AWS_ACCESS_KEY_ID = defineSecret('AWS_ACCESS_KEY_ID');
+const AWS_SECRET_ACCESS_KEY = defineSecret('AWS_SECRET_ACCESS_KEY');
+const AWS_REGION = defineSecret('AWS_REGION');
+const AWS_S3_TAX_BUCKET = defineSecret('AWS_S3_TAX_BUCKET');
+
+async function requireAdmin(req) {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  if (req.auth.token.admin === true) return;
+  const a = await db.doc(`admins/${req.auth.uid}`).get();
+  if (!a.exists) throw new HttpsError('permission-denied', 'Admins only.');
+}
+
+// Admin-only functions do not need the Stripe key.
+function adminCallable(name, handler, secrets = []) {
+  return onCall({ region: 'europe-west2', secrets, maxInstances: 2, timeoutSeconds: 300 }, async req => {
+    try {
+      await requireAdmin(req);
+      return await handler(req);
+    } catch (err) {
+      if (err instanceof HttpsError) throw err;
+      logger.error(`${name} failed`, { uid: req.auth?.uid, message: err?.message });
+      throw new HttpsError('internal', `${name} failed. Check the function logs.`);
+    }
+  });
+}
+
+// A seller's own tax estimate for a tax year, from their paid orders (no money moves).
+exports.getTaxEstimate = onCall({ region: 'europe-west2', maxInstances: 5 }, async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const taxYear = typeof req.data?.taxYear === 'string' ? req.data.taxYear : tax.taxYearFor(new Date());
+  if (!tax.TAX_YEARS[taxYear]) throw new HttpsError('invalid-argument', `No tax figures for ${taxYear}.`);
+  const statement = await taxArchive.sellerAnnualStatement(db, req.auth.uid, taxYear);
+  const s = statement.summary;
+  const estimate = tax.estimateAnnualTax({ grossPence: s.grossPence, expensesPence: s.platformFeesPence, taxYear });
+  const vat = tax.vatThresholdStatus(await taxArchive.sellerRollingTurnover(db, req.auth.uid));
+  return { taxYear, sales: s.sales, estimate, vat };
+});
+
+// Records one employee's payroll period, as worked out by the payroll provider (PAYE and NI need
+// the employee's tax code and history, so they are not calculated here).
+exports.recordPayrollPeriod = adminCallable('recordPayrollPeriod', async req => {
+  const d = req.data || {};
+  if (typeof d.employeeId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(d.employeeId)) throw new HttpsError('invalid-argument', 'Bad employeeId.');
+  if (typeof d.period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(d.period)) throw new HttpsError('invalid-argument', 'period must look like 2026-04.');
+  if (typeof d.payDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.payDate)) throw new HttpsError('invalid-argument', 'payDate must look like 2026-04-30.');
+  const money = ['grossPayPence', 'payePence', 'employeeNiPence', 'employerNiPence', 'pensionPence', 'netPayPence'];
+  for (const k of money) {
+    if (k === 'pensionPence' && d[k] === undefined) continue;
+    if (!Number.isInteger(d[k]) || d[k] < 0 || d[k] > 100_000_000) throw new HttpsError('invalid-argument', `${k} must be whole pence.`);
+  }
+  if (d.netPayPence !== d.grossPayPence - d.payePence - d.employeeNiPence - (d.pensionPence || 0)) {
+    throw new HttpsError('invalid-argument', 'netPayPence must equal gross pay minus PAYE, employee NI and pension.');
+  }
+  if (typeof d.taxCode !== 'string' || !/^[A-Z0-9]{2,10}$/.test(d.taxCode)) throw new HttpsError('invalid-argument', 'Bad taxCode.');
+  if (typeof d.niCategory !== 'string' || !/^[A-Z]$/.test(d.niCategory)) throw new HttpsError('invalid-argument', 'Bad niCategory.');
+  const ref = db.doc(`employee_payroll_ledger/${d.employeeId}/periods/${d.period}`);
+  await ref.set({
+    period: d.period, payDate: d.payDate, taxCode: d.taxCode, niCategory: d.niCategory,
+    grossPayPence: d.grossPayPence, payePence: d.payePence, employeeNiPence: d.employeeNiPence,
+    employerNiPence: d.employerNiPence, pensionPence: d.pensionPence || 0, netPayPence: d.netPayPence,
+    taxYear: tax.taxYearFor(new Date(`${d.payDate}T12:00:00Z`)),
+    recordedBy: req.auth.uid, updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  return { path: ref.path };
+});
+
+let s3Client = null;
+function s3() {
+  if (!s3Client) {
+    const { S3Client } = require('@aws-sdk/client-s3');
+    s3Client = new S3Client({
+      region: AWS_REGION.value().trim(),
+      credentials: { accessKeyId: AWS_ACCESS_KEY_ID.value().trim(), secretAccessKey: AWS_SECRET_ACCESS_KEY.value().trim() },
+    });
+  }
+  return s3Client;
+}
+
+// Builds one filing and archives it in S3, e.g. { kind: 'seller_annual_statement', period: '2026-27', subjectId: '<uid>' }.
+exports.exportTaxArchive = adminCallable('exportTaxArchive', async req => {
+  const { kind, period, subjectId } = req.data || {};
+  let built;
+  if (kind === 'seller_annual_statement') {
+    if (typeof subjectId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(subjectId)) throw new HttpsError('invalid-argument', 'subjectId (seller uid) is required.');
+    if (!tax.TAX_YEARS[period]) throw new HttpsError('invalid-argument', 'period must be a tax year like 2026-27.');
+    built = await taxArchive.sellerAnnualStatement(db, subjectId, period);
+  } else if (kind === 'hmrc_platform_report') {
+    if (!/^\d{4}$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a calendar year like 2026.');
+    built = await taxArchive.platformReport(db, Number(period));
+  } else if (kind === 'company_tax_summary') {
+    if (!/^\d{4}-\d{2}$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a tax year like 2026-27.');
+    built = await taxArchive.companyTaxSummary(db, period);
+  } else if (kind === 'employee_payroll') {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period || '')) throw new HttpsError('invalid-argument', 'period must be a month like 2026-04.');
+    built = await taxArchive.payrollPeriod(db, period);
+  } else {
+    throw new HttpsError('invalid-argument', `kind must be one of ${Object.keys(taxArchive.KINDS).join(', ')}.`);
+  }
+  const filing = taxArchive.buildFiling({ kind, period, subjectId: kind === 'seller_annual_statement' ? subjectId : 'all', ...built });
+  const { PutObjectCommand } = require('@aws-sdk/client-s3');
+  return taxArchive.archiveFiling({ db, s3: s3(), PutObjectCommand, bucket: AWS_S3_TAX_BUCKET.value().trim(), filing, createdBy: req.auth.uid, FieldValue });
+}, [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, AWS_S3_TAX_BUCKET]);
