@@ -1358,17 +1358,18 @@ service cloud.firestore {
     // One block for both shapes: ride SOS (private location, support/owner
     // read only) and community safety broadcast (public to signed-in users).
     match /safety_alerts/{alertId} {
-      allow create: if isRealUser() && (
-        // Ride SOS
-        (incoming().userId == request.auth.uid &&
-          incoming().status == 'open' && incoming().createdAt == request.time &&
+      allow create: if isRealUser() && 'createdAt' in incoming() && incoming().createdAt == request.time && (
+        // Ride SOS (guard every field: a community doc has no status, and
+        // accessing a missing field errors the whole expression)
+        ('userId' in incoming() && incoming().userId == request.auth.uid &&
+          'status' in incoming() && incoming().status == 'open' &&
           incoming().keys().hasOnly(['rideId','userId','status','lat','lng','createdAt'])) ||
         // Community broadcast (legacy records have no userId)
-        (incoming().createdAt == request.time &&
-          (!('userId' in incoming()) || incoming().userId == request.auth.uid) &&
+        ((!('userId' in incoming()) || incoming().userId == request.auth.uid) &&
           incoming().keys().hasOnly(['title','description','category','durationMinutes',
             'radiusMiles','locationName','reporterName','resolved','createdAt','userId']) &&
-          incoming().title is string && incoming().description is string)
+          'title' in incoming() && incoming().title is string &&
+          'description' in incoming() && incoming().description is string)
       );
       allow read: if isSupport() ||
         ('userId' in resource.data && isOwner(resource.data.userId)) ||
