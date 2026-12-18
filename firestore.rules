@@ -290,6 +290,7 @@ service cloud.firestore {
                  incoming().photoURL.matches('https://.*'))) &&
                (incoming().get('displayName', '') == existing().get('displayName', '') ||
                 (incoming().displayName is string && incoming().displayName.size() <= 100)) &&
+               (!('hasCompletedTour' in incoming()) || incoming().hasCompletedTour is bool) &&
                (incoming().get('hasCompletedOnboarding', false) == false ||
                 incoming().keys().hasAll(['onboardingRole', 'neighborhood']));
       }
