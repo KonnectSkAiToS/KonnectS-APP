@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ShieldAlert, AlertOctagon, Flame, CloudLightning, ShieldOff, Volume2, Plus, X, CircleDot, Clock, MapPin, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { haptics } from '../utils/haptics';
@@ -17,6 +17,16 @@ interface SafetyAlert {
   reporterName: string;
   createdAt: any;
   resolved: boolean;
+}
+
+/** When an alert was made, in ms: a Firestore Timestamp, an ISO string (offline
+ * fallback), or null while the server timestamp is pending. */
+function alertTime(a: SafetyAlert): number | null {
+  const v = a.createdAt;
+  if (!v) return null;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? null : t;
 }
 
 export function CommunitySafety() {
@@ -45,9 +55,15 @@ export function CommunitySafety() {
   // Load broadcasts in real-time from Firestore, falling back to local list on failure
   useEffect(() => {
     try {
-      const q = query(collection(db, 'safety_alerts'), orderBy('createdAt', 'desc'));
+      // Only community broadcasts carry `resolved`; ride SOS alerts in the same
+      // collection are private, and the rules refuse any list that could
+      // include them. Sorted here, so no composite index is needed.
+      const q = query(collection(db, 'safety_alerts'), where('resolved', 'in', [false, true]));
       const unsubscribe = onSnapshot(q, (snapshot) => {
-        const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SafetyAlert));
+        const time = (a: SafetyAlert) => alertTime(a) ?? Infinity; // pending server time: the newest
+        const list = snapshot.docs
+          .map(doc => ({ id: doc.id, ...doc.data() } as SafetyAlert))
+          .sort((a, b) => time(b) - time(a));
         setAlerts(list);
       }, (err) => {
         console.warn('Real-time safety alerts failed (probably network).', err);
@@ -168,7 +184,8 @@ export function CommunitySafety() {
             const CatIcon = theme.icon;
             
             // Format time difference
-            const diffMin = Math.round((now - new Date(al.createdAt).getTime()) / 60000);
+            const made = alertTime(al);
+            const diffMin = made == null ? 0 : Math.round((now - made) / 60000);
             const relativeTimeStr = diffMin <= 0 ? 'Just now' : diffMin < 60 ? `${diffMin}m ago` : `${Math.floor(diffMin/60)}h ago`;
 
             return (
@@ -176,24 +193,25 @@ export function CommunitySafety() {
                 key={al.id}
                 className="p-4 bg-white dark:bg-slate-950 border border-slate-100 dark:border-slate-850 rounded-[24px] shadow-xs flex items-start space-x-3 relative overflow-hidden"
               >
-                {/* Active blinker */}
-                <div className="absolute top-3.5 right-3.5 flex items-center space-x-1 flex-row">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-                  <span className="text-xs font-semibold text-rose-550">Active Broadcast</span>
-                </div>
-
                 <div className={`p-3 rounded-xl shrink-0 ${theme.bg} border ${theme.border}`}>
                   <CatIcon size={18} />
                 </div>
 
-                <div className="space-y-1 pr-14 select-none">
-                  <div className="flex items-center space-x-1 flex-wrap">
+                <div className="space-y-1 min-w-0 flex-1 select-none">
+                  <div className="flex items-center gap-x-1 flex-wrap">
                     <span className="text-xs font-semibold text-rose-650 dark:text-rose-450">{al.category}</span>
                     <span className="text-slate-300">•</span>
                     <span className="text-xs font-bold text-slate-400 font-mono flex items-center gap-0.5">
                       <Clock size={8.5} />
                       {relativeTimeStr}
                     </span>
+                    {/* In the row, not pinned to the corner, so it can't cover the title on a phone */}
+                    {!al.resolved && (
+                      <span className="ml-auto flex items-center gap-1 text-xs font-semibold text-rose-550">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
+                        Active
+                      </span>
+                    )}
                   </div>
 
                   <h5 className="font-semibold text-xs text-slate-900 dark:text-white leading-tight capitalize">{al.title}</h5>
