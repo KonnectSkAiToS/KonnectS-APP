@@ -338,13 +338,29 @@ describe('UK flow map payloads', () => {
       quoteState: 'locked', quoteTariffVersion: 'uk-phv-2026-12-v1', quoteBasePence: 350,
       quotePerMilePence: 180, quoteDurationMinutes: 9, quoteSurgeMultiplier: 1, quoteTollsPence: 0,
     })));
-    // PIN hash: rider-only private subdoc; driver cannot read it.
+    // PIN and its hash: rider-only private subdoc; driver cannot read it.
     await assertSucceeds(setDoc(doc(as('cora'), 'ride_requests', ref.id, 'private', 'pickup'),
-      { pickupPinHash: 'a'.repeat(64), riderId: 'cora', createdAt: serverTimestamp() }));
+      { pickupPinHash: 'a'.repeat(64), pin: '4821', riderId: 'cora', createdAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(as('cora'), 'ride_requests', ref.id, 'private', 'pickup')));
     await assertFails(getDoc(doc(as('dave'), 'ride_requests', ref.id, 'private', 'pickup')));
     await assertFails(getDoc(doc(as('nina'), 'ride_requests', ref.id, 'private', 'pickup')));
     // Surge is not allowed in the locked UK PHV quote.
     await assertFails(addDoc(collection(as('cora'), 'ride_requests'), newRide('cora', { quoteState: 'locked', quoteSurgeMultiplier: 2 })));
+  });
+  it('the private PIN must be 4 digits', async () => {
+    await seedRide('r1');
+    await assertFails(setDoc(doc(as('cora'), 'ride_requests', 'r1', 'private', 'pickup'),
+      { pickupPinHash: 'a'.repeat(64), pin: '12ab', riderId: 'cora', createdAt: serverTimestamp() }));
+  });
+  it('driver cannot start the trip until the server has checked the pickup PIN', async () => {
+    await seedRide('r1', { ...accepted, status: 'driver_arriving' });
+    await seed((db) => setDoc(doc(db, 'ride_requests', 'r1', 'private', 'pickup'),
+      { pickupPinHash: 'a'.repeat(64), pin: '4821', riderId: 'cora', createdAt: Timestamp.now() }));
+    await assertFails(updateDoc(ride(as('dave')), { status: 'in_progress', updatedAt: serverTimestamp() }));
+    // Only verifyPickupPin (server) may set the flag.
+    await assertFails(updateDoc(ride(as('dave')), { pickupPinVerified: true, updatedAt: serverTimestamp() }));
+    await seed((db) => updateDoc(doc(db, 'ride_requests', 'r1'), { pickupPinVerified: true }));
+    await assertSucceeds(updateDoc(ride(as('dave')), { status: 'in_progress', updatedAt: serverTimestamp() }));
   });
   it('breadcrumbs and safety alerts are participant/support only', async () => {
     await seedRide('r1', { ...accepted, status: 'in_progress' });
