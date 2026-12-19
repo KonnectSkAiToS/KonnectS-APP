@@ -3,7 +3,7 @@
  * firestore.rules (match /ride_requests) and a test in tests/rules/rides.rulestest.ts.
  */
 import {
-  Timestamp, addDoc, collection, deleteField, doc, limit, onSnapshot, orderBy, query,
+  Timestamp, addDoc, collection, deleteField, doc, getDoc, limit, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where, type FirestoreError,
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -84,11 +84,19 @@ export async function requestRide(ride: NewRide): Promise<string> {
   });
   // PIN hash lives in a rider-only private subdoc (never on the ride doc,
   // which the driver can read — a 4-digit hash there is brute-forceable).
-  await setDoc(doc(db, 'ride_requests', ref.id, 'private', 'pickup'), { pickupPinHash, riderId: ride.riderId, createdAt: serverTimestamp() });
+  await setDoc(doc(db, 'ride_requests', ref.id, 'private', 'pickup'), { pickupPinHash, pin, riderId: ride.riderId, createdAt: serverTimestamp() });
   try { localStorage.setItem(`konnects_pickup_pin_${ref.id}`, pin); } catch { /* rider can message driver */ }
   return ref.id;
 }
 export const storedPickupPin = (rideId: string) => { try { return localStorage.getItem(`konnects_pickup_pin_${rideId}`); } catch { return null; } };
+/** Rider: the pickup PIN from this device, or from the rider-only private doc (another device). */
+export async function loadPickupPin(rideId: string): Promise<string | null> {
+  const local = storedPickupPin(rideId);
+  if (local) return local;
+  const snap = await getDoc(doc(db, 'ride_requests', rideId, 'private', 'pickup'));
+  const pin = snap.exists() ? snap.data().pin : null;
+  return typeof pin === 'string' ? pin : null;
+}
 export async function addBreadcrumb(rideId: string, driverId: string, point: LatLng & {speed?: number}) {
   await addDoc(collection(db, 'ride_requests', rideId, 'breadcrumbs'), {
     driverId, lat: point.lat, lng: point.lng, ...(point.speed ? { speed: point.speed } : {}), createdAt: serverTimestamp(),
@@ -101,7 +109,7 @@ export async function raiseSafetyAlert(rideId: string, userId: string, point: La
 }
 const confirmCashFn = httpsCallable<{ rideId: string }, { confirmed: boolean }>(functions, 'confirmCashRidePayment');
 export const confirmCashRidePayment = (rideId: string) => confirmCashFn({ rideId }).then((r) => r.data);
-const verifyPinFn = httpsCallable<{ rideId: string; pin: string }, { verified: boolean }>(functions, 'verifyPickupPin');
+const verifyPinFn = httpsCallable<{ rideId: string; pin: string }, { verified: boolean; legacy?: boolean }>(functions, 'verifyPickupPin');
 export const verifyPickupPinRemote = (rideId: string, pin: string) => verifyPinFn({ rideId, pin }).then((r) => r.data);
 
 const update = (rideId: string, patch: Record<string, unknown>) =>

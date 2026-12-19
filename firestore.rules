@@ -1365,7 +1365,11 @@ service cloud.firestore {
         (isOwner(existing().get('driverId', '')) &&
          changed().hasOnly(['status', 'updatedAt']) &&
          ((existing().status == 'accepted' && incoming().status == 'driver_arriving') ||
-          (existing().status == 'driver_arriving' && incoming().status == 'in_progress') ||
+          // Start trip only after the server checked the rider's pickup PIN
+          // (verifyPickupPin). Rides from before the PIN have no private doc.
+          (existing().status == 'driver_arriving' && incoming().status == 'in_progress' &&
+           (existing().get('pickupPinVerified', false) == true ||
+            !exists(/databases/$(database)/documents/ride_requests/$(rideId)/private/pickup))) ||
           (existing().status == 'in_progress' && incoming().status == 'completed'))) ||
         // Assigned driver hands the ride back before pickup: it is open to other drivers again.
         // Not once the rider has paid: payment is linked to this driver.
@@ -1378,10 +1382,6 @@ service cloud.firestore {
          !('driverName' in incoming()) &&
          !('driverVehicle' in incoming()) &&
          !('driverPerMilePence' in incoming())) ||
-        (isOwner(existing().get('driverId', '')) &&
-         existing().status in ['accepted', 'driver_arriving'] &&
-         changed().hasOnly(['pickupPinVerified', 'updatedAt']) &&
-         incoming().pickupPinVerified == true) ||
         // Driver requests extra for a diversion after arrival (base fare
         // already paid). Capped at the fare and at £50, once only. The
         // rider accepts (pays full) or rejects (pays half) via Stripe
@@ -1404,7 +1404,9 @@ service cloud.firestore {
         function ride() { return get(/databases/$(database)/documents/ride_requests/$(rideId)).data; }
         allow read: if isSignedIn() && ride().get('riderId','') == request.auth.uid;
         allow create: if isRealUser() && docId == 'pickup' && ride().get('riderId','') == request.auth.uid &&
-          incoming().keys().hasOnly(['pickupPinHash','riderId','createdAt']) &&
+          // pin: so the rider sees it on any device. Rider-only read, like the hash.
+          incoming().keys().hasOnly(['pickupPinHash','pin','riderId','createdAt']) &&
+          (!('pin' in incoming()) || (incoming().pin is string && incoming().pin.matches('^[0-9]{4}$'))) &&
           incoming().riderId == request.auth.uid && incoming().createdAt == request.time &&
           incoming().pickupPinHash is string && incoming().pickupPinHash.size() == 64;
         allow update, delete: if false;

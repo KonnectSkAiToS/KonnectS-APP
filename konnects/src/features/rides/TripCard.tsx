@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Car, CheckCircle2, Clock, CreditCard, Loader2, MessageSquare, Navigation, Pencil, RotateCcw, X } from 'lucide-react';
 import { Avatar, panel, primaryButton, secondaryButton } from '../showcase/ui';
 import {
@@ -6,7 +6,7 @@ import {
   minimumFarePence, nextDriverStep, paymentStatusLabel, pickupPoint, riderCanCancel, riderCanPayBase,
   buildReceipt, statusHeadline, timeAgo, type RideRequest, type RideRole, type RideStatus,
 } from './model';
-import { raiseSafetyAlert, storedPickupPin, type RidePaymentKind } from './rideService';
+import { loadPickupPin, raiseSafetyAlert, verifyPickupPinRemote, type RidePaymentKind } from './rideService';
 import { ConfirmButton, RouteLine, TripProgress, VehicleBadge } from './RideParts';
 import { VehicleSummaryLine } from '../vehicle/VehicleProfileForm';
 import { parseVehicle, quoteForTrip } from '../vehicle/model';
@@ -41,6 +41,8 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
   const counterpartId = role === 'rider' ? ride.driverId : ride.riderId;
   const counterpartName = (role === 'rider' ? ride.driverName : ride.riderName) || (role === 'rider' ? 'Your driver' : 'Rider');
   const step = role === 'driver' ? nextDriverStep(ride.status) : null;
+  // A ride from before pickup PINs has nothing to check: the server says so.
+  const [pinSkipped, setPinSkipped] = useState(false);
   // Before pickup the driver heads to the rider; once on the trip, to the destination.
   const directionsTarget = ride.status === 'in_progress' ? ride.destination : (pickupPoint(ride) ?? ride.pickup);
 
@@ -122,7 +124,7 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
 
       {role === 'rider' && ride.driverId && ride.status !== 'completed' && (
         <p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">
-          Pickup PIN: <strong>{storedPickupPin(ride.id) ?? 'check your messages'}</strong> — tell it to your driver at pickup. Quote {ride.id.slice(0,8)} locked{ride.quoteDurationMinutes ? ` · about ${ride.quoteDurationMinutes} min` : ''} · no surge.
+          Pickup PIN: <RiderPin rideId={ride.id} /> — tell it to your driver at pickup. Quote {ride.id.slice(0,8)} locked{ride.quoteDurationMinutes ? ` · about ${ride.quoteDurationMinutes} min` : ''} · no surge.
         </p>
       )}
       {ride.driverId && ride.status === 'in_progress' && (
@@ -165,7 +167,10 @@ export function TripCard({ ride, role, now, busy, onChat, onCancel, onEditAndRet
 
       {role === 'driver' && (
         <div className="space-y-2">
-          {step && onAdvance && (
+          {step && onAdvance && ride.status === 'driver_arriving' && !ride.pickupPinVerified && !pinSkipped && (
+            <PinCheck rideId={ride.id} onLegacy={() => setPinSkipped(true)} />
+          )}
+          {step && onAdvance && (ride.status !== 'driver_arriving' || ride.pickupPinVerified || pinSkipped) && (
             <button type="button" onClick={() => onAdvance(step.status)} disabled={busy} className={`${primaryButton} w-full`}>
               {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
               {step.label}
@@ -322,5 +327,64 @@ export function RidePaymentCard({ ride, role, busy, onPay, onRequestExtra, onRef
         <p className="text-xs text-slate-500 dark:text-slate-400">Waiting for the rider to pay the fare in the app.</p>
       )}
     </section>
+  );
+}
+
+/** Rider: the 4-digit pickup PIN, from this device or the rider-only private doc. */
+function RiderPin({ rideId }: { rideId: string }) {
+  const [pin, setPin] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    loadPickupPin(rideId)
+      .then((p) => { if (live) setPin(p); })
+      .catch((err) => { console.warn('[rides] pickup PIN failed to load', err); if (live) setPin(null); });
+    return () => { live = false; };
+  }, [rideId]);
+  if (pin === undefined) return <strong>…</strong>;
+  return <strong>{pin ?? 'not available, message your driver'}</strong>;
+}
+
+/** Driver, at pickup: the rider says their PIN; the server checks it (5 tries). */
+function PinCheck({ rideId, onLegacy }: { rideId: string; onLegacy: () => void }) {
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const check = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await verifyPickupPinRemote(rideId, pin);
+      if (res.legacy) onLegacy();
+      else if (!res.verified) setError('That PIN is not right. Ask the rider to read it again.');
+      // On success the ride updates and the start button appears.
+    } catch (err) {
+      const msg = (err as { message?: string })?.message;
+      setError(msg && msg !== 'internal' ? msg : 'Could not check the PIN. Try again, or message the rider.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void check(); }}>
+      <label htmlFor={`pin-${rideId}`} className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+        Ask the rider for their 4-digit pickup PIN
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={`pin-${rideId}`}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={4}
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          className="w-28 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center text-lg tracking-widest dark:border-slate-700 dark:bg-slate-900"
+        />
+        <button type="submit" disabled={busy || pin.length !== 4} className={`${primaryButton} flex-1`}>
+          {busy && <Loader2 size={16} className="animate-spin" aria-hidden="true" />}
+          Check PIN
+        </button>
+      </div>
+      {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+    </form>
   );
 }
