@@ -21,10 +21,11 @@ import { useAdminStatus } from '../features/admin/useAdminStatus';
 import { CalendarSyncManager } from '../services/calendarService';
 import { UserAvatar } from './UserAvatar';
 import { getProfileInitials } from '../utils/avatarUtils';
-import { isUsernameTaken } from '../utils/usernameUtils';
+import { changeUsername, isUsernameAvailable, UsernameTakenError } from '../features/profile/usernameRegistry';
+import { normalizeUsername, validateUsername } from '../features/profile/validation';
 
 export function SettingsEditor() {
-  const { profile, updateProfile } = useAuth();
+  const { user, profile, updateProfile } = useAuth();
   const { language, setLanguage, t } = useLanguage();
   // The open settings section lives in the URL (/profile/settings/security).
   const navigate = useNavigate();
@@ -440,14 +441,38 @@ export function SettingsEditor() {
       return;
     }
 
-    setIsCheckingUsername(true);
-    const check = await isUsernameTaken(targetHandle, profile?.uid, profile?.username);
-    setIsCheckingUsername(false);
-
-    if (check.isTaken) {
-      haptics.heavy();
-      setUsernameError(check.reason || `User ID handle '@${targetHandle}' is already taken.`);
-      return;
+    // A new username is claimed in the login_index registry, the same way the
+    // Edit profile form does it. The old check listed the users collection,
+    // which the rules refuse, so every name passed and two accounts could
+    // end up with the same username.
+    const newHandle = normalizeUsername(targetHandle);
+    const usernameChanged = newHandle.toLowerCase() !== normalizeUsername(profile?.username ?? '').toLowerCase();
+    if (usernameChanged) {
+      const problem = validateUsername(newHandle);
+      if (problem) {
+        haptics.heavy();
+        setUsernameError(problem);
+        return;
+      }
+      if (!user) {
+        setUsernameError('Sign in to change your username.');
+        return;
+      }
+      setIsCheckingUsername(true);
+      try {
+        if (!(await isUsernameAvailable(newHandle, user.uid))) throw new UsernameTakenError(newHandle);
+        await changeUsername({ uid: user.uid, email: user.email ?? '', oldUsername: profile?.username, newUsername: newHandle });
+      } catch (err) {
+        haptics.heavy();
+        setUsernameError(
+          err instanceof UsernameTakenError
+            ? `@${newHandle} is already taken. Please choose a different username.`
+            : 'We could not check that username. Check your connection and try again.',
+        );
+        return;
+      } finally {
+        setIsCheckingUsername(false);
+      }
     }
     
     let finalAvatarUrl = '';
@@ -471,7 +496,7 @@ export function SettingsEditor() {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       fullName: calculatedFullName,
-      username: targetHandle,
+      username: usernameChanged ? newHandle : (profile?.username ?? newHandle),
       bio: bio,
       avatarUrl: finalAvatarUrl,
     };
