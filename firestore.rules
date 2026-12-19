@@ -1434,11 +1434,18 @@ service cloud.firestore {
           incoming().keys().hasOnly(['title','description','category','durationMinutes',
             'radiusMiles','locationName','reporterName','resolved','createdAt','userId']) &&
           'title' in incoming() && incoming().title is string &&
-          'description' in incoming() && incoming().description is string)
+          'description' in incoming() && incoming().description is string &&
+          // The Home > Community feed lists broadcasts by `resolved`, so
+          // every new broadcast needs it (a ride SOS can never carry it).
+          'resolved' in incoming() && incoming().resolved == false)
       );
+      // Broadcasts are the docs with a `resolved` flag. Testing that field
+      // (not `'title' in`) lets the feed query where('resolved', 'in',
+      // [false, true]) pass as a list; rules are not filters, so a check the
+      // query can't prove denies the whole feed.
       allow read: if isSupport() ||
         ('userId' in resource.data && isOwner(resource.data.userId)) ||
-        (isSignedIn() && 'title' in resource.data);
+        (isSignedIn() && resource.data.resolved in [false, true]);
       allow update, delete: if isAdmin();
     }
 
