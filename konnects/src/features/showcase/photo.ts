@@ -14,10 +14,24 @@ const MIN_EDGE_PX = 640;
 const SOURCE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const SOURCE_EXTENSIONS: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
+const TYPE_ALIASES: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+  'image/x-png': 'image/png',
+};
+
 export function sourceType(file: { type: string; name?: string }): string | null {
-  if (SOURCE_TYPES.includes(file.type)) return file.type;
+  const type = (file.type ?? '').toLowerCase().split(';')[0].trim();
+  if (SOURCE_TYPES.includes(type)) return type;
+  if (TYPE_ALIASES[type]) return TYPE_ALIASES[type];
+  // Some Android pickers/file managers mislabel photos (empty type,
+  // application/octet-stream, or a generic image/* type) even though the
+  // file is a plain JPG/PNG/WebP. Trust the extension then; preparePhoto
+  // still decodes the bytes, so a misnamed non-image fails there.
   const ext = file.name?.split('.').pop()?.toLowerCase();
-  if (!file.type && ext && SOURCE_EXTENSIONS[ext]) return SOURCE_EXTENSIONS[ext];
+  if (ext && SOURCE_EXTENSIONS[ext] && (!type || type === 'application/octet-stream' || type.startsWith('image/'))) {
+    return SOURCE_EXTENSIONS[ext];
+  }
   return null;
 }
 

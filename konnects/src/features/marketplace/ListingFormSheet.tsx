@@ -64,6 +64,10 @@ export function ListingFormSheet({ listing, initialTitle = '', onClose, onSaved 
       setPhotos((cur) => [...cur, ...accepted]);
       setDirty(true);
       setErrors((e) => ({ ...e, photos: undefined }));
+    } else if (note) {
+      // A rejected photo must be unmissable: as a faint note it looked like
+      // the upload worked, then Post kept saying "add a photo".
+      setErrors((e) => ({ ...e, photos: note }));
     }
     setPhotoNote(note);
   };
@@ -180,7 +184,7 @@ export function ListingFormSheet({ listing, initialTitle = '', onClose, onSaved 
               <input
                 ref={fileInput}
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 multiple
                 className="hidden"
                 onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }}
