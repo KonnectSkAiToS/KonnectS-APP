@@ -7,6 +7,12 @@ describe('validateSourcePhoto', () => {
     expect(validateSourcePhoto({ type: 'image/png', size: 1000 })).toBeNull();
     expect(validateSourcePhoto({ type: '', size: 1000, name: 'a.webp' })).toBeNull();
   });
+  it('accepts photos mislabelled by some Android pickers', () => {
+    expect(validateSourcePhoto({ type: 'image/jpg', size: 1000, name: 'IMG_1.jpg' })).toBeNull();
+    expect(validateSourcePhoto({ type: 'application/octet-stream', size: 1000, name: 'IMG_1.JPG' })).toBeNull();
+    expect(validateSourcePhoto({ type: 'image/*', size: 1000, name: 'photo.png' })).toBeNull();
+    expect(validateSourcePhoto({ type: 'application/octet-stream', size: 1000, name: 'notes.txt' })).toMatch(/JPG/);
+  });
   it('explains HEIC, wrong types, empty and oversized files', () => {
     expect(validateSourcePhoto({ type: 'image/heic', size: 1000 })).toMatch(/HEIC/);
     expect(validateSourcePhoto({ type: '', size: 1000, name: 'IMG_1.HEIC' })).toMatch(/HEIC/);
