@@ -20,6 +20,7 @@ import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
+import { WorkerOrdersPanel } from '../features/orders/OrdersPanel';
 import { SellerVerificationChecklist, useWithdrawalReady } from '../features/sellerCompliance';
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
@@ -1496,6 +1497,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'requests' && (
         <>
+          <WorkerOrdersPanel />
           <IncomingQuotesPanel onChat={onChat} />
           <WorkerJobsPanel onChat={onChat} />
           {/* Active Requests */}

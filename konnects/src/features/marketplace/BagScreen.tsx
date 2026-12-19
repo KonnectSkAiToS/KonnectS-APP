@@ -28,6 +28,7 @@ interface Props {
 const DELIVERY_OPTIONS: { value: DeliveryMethod; title: string; hint: string }[] = [
   { value: 'individual', title: 'Standard delivery', hint: 'Delivered on its own.' },
   { value: 'group', title: 'Group delivery', hint: 'Shares a run with other local orders. Cheaper, may take a little longer.' },
+  { value: 'collect', title: 'Collect from seller', hint: 'No delivery fee. Pay in app only — no cash. Show your QR when you collect.' },
 ];
 
 export function BagScreen({ ids, onRemove, result, onDismissResult }: Props) {
@@ -129,7 +130,7 @@ export function BagScreen({ ids, onRemove, result, onDismissResult }: Props) {
           </section>
 
           <section aria-labelledby="bag-checkout" className="space-y-4">
-            <h2 id="bag-checkout" className="text-base font-semibold text-slate-900 dark:text-white">Delivery</h2>
+            <h2 id="bag-checkout" className="text-base font-semibold text-slate-900 dark:text-white">Delivery or collection</h2>
             <div className="space-y-2" role="radiogroup" aria-label="Delivery">
               {DELIVERY_OPTIONS.map((o) => (
                 <label key={o.value} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${method === o.value ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/40' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900'}`}>

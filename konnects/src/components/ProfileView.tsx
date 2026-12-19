@@ -1,4 +1,5 @@
 import { ProfileOverview } from "../features/profile/ProfileOverview";
+import { BuyerOrdersPanel } from "../features/orders/OrdersPanel";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1509,6 +1510,7 @@ Your transaction is secured with ISO-27001 standard.
               }}
               onLogout={logout}
             />
+            <BuyerOrdersPanel />
           </motion.div>
         ) : (
           <motion.div

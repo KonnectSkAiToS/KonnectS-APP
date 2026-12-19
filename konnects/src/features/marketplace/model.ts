@@ -60,7 +60,7 @@ export const MAX_LISTING_PHOTOS = 6;
 /** Stripe will not take card payments under 30p (payments/lib.js priceToPence). */
 export const MIN_CARD_PRICE = 0.3;
 /** Delivery as the payment server charges it (payments/lib.js DELIVERY_PENCE). Keep the two in step. */
-export const DELIVERY_GBP = { individual: 4.99, group: 3.5 } as const;
+export const DELIVERY_GBP = { individual: 4.99, group: 3.5, collect: 0 } as const;
 export type DeliveryMethod = keyof typeof DELIVERY_GBP;
 /** payments/lib.js MAX_BAG_ITEMS */
 export const MAX_BAG_ITEMS = 20;

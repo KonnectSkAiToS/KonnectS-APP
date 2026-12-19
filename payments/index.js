@@ -7,9 +7,10 @@ const admin = require('firebase-admin');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 const Stripe = require('stripe');
 const { getStorage } = require('firebase-admin/storage');
+const crypto = require('node:crypto');
 const tax = require('./taxCalculator');
 const taxArchive = require('./taxArchive');
-const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, errandCheckout, rideCheckout, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
+const { checkoutExpiry, saleConflicts, refundReversal, saleSplit, saleAvailableAtMs, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, v2AccountParams, extractSecretKey, extractWebhookSecrets, bagCheckout, canCancelOrder, errandCheckout, rideCheckout, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl } = require('./lib');
 
 // Seller verification gate (ID, right to work, admin approval, bank), owned by payments/compliance.js.
 // If that file is missing, withdrawals are refused (fail closed), never let through.
@@ -218,6 +219,7 @@ exports.createCheckoutSession = callable('createCheckoutSession', async req => {
     itemIds: itemIds.join(','), buyerId: req.auth.uid, sellerId: bag.sellerId,
     itemsPence: String(bag.itemsPence), deliveryPence: String(bag.deliveryPence),
     commissionPence: String(bag.commissionPence), commissionRate: String(bag.commissionRate), delivery: bag.method,
+    fulfilment: bag.method === 'collect' ? 'collection' : 'delivery',
   };
   // One transfer group per bag, so the seller's later withdrawal can be traced back to the sale.
   const transferGroup = `bag_${req.auth.uid}_${itemIds.join('.')}`.slice(0, 200);
@@ -379,6 +381,7 @@ async function recordSale(s) {
       grossAmount: split.grossAmount, deliveryFee: split.deliveryFee, platformFee: split.platformFee, sellerNetAmount: split.sellerNetAmount,
       estimatedTaxHold: hold, netWithdrawableAmount, taxYear,
       currency: 'gbp', delivery: m.delivery || null,
+      fulfilmentMethod: m.fulfilment === 'collection' ? 'collection' : 'delivery', fulfilmentStatus: 'paid',
       chargeModel: 'separate_charges_and_transfers',
       paymentIntentId: typeof s.payment_intent === 'string' ? s.payment_intent : s.payment_intent?.id || null,
       payoutStatus: hasBank ? 'held' : 'held_pending_onboarding',
@@ -387,6 +390,14 @@ async function recordSale(s) {
     }, { merge: true });
     for (const id of itemIds) {
       tx.set(db.doc(`items/${id}`), { status: 'sold', soldOrderId: s.id, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    }
+    // QR handover codes: private docs, pickup readable only by seller,
+    // delivery/collection only by buyer (firestore.rules order_codes).
+    for (const [side, ownerUid] of [['pickup', m.sellerId], ['delivery', m.buyerId]]) {
+      tx.set(db.doc(`order_codes/${s.id}_${side}`), {
+        orderId: s.id, side, ownerUid, code: crypto.randomBytes(24).toString('hex'),
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: false });
     }
     if (hold > 0) {
       tx.create(walletRef.collection('transactions').doc(`taxhold_${s.id}`), {
@@ -430,6 +441,45 @@ async function refundUnavailableSale(s) {
   await db.doc(`orders/${s.id}`).set({ status: 'refunded', refundId: refund.id, refundedAt: FieldValue.serverTimestamp() }, { merge: true });
   logger.warn('Refunded a payment for an item that was no longer available', { orderId: s.id });
 }
+
+// Buyer cancels a wrongly-placed order before seller accepts: full Stripe
+// refund, wallet credit reversed, items back on sale. Guard in lib.js.
+exports.cancelOrderRefund = callable('cancelOrderRefund', async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
+  const orderId = req.data?.orderId;
+  if (typeof orderId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(orderId)) throw new HttpsError('invalid-argument', 'Missing order.');
+  const orderRef = db.doc(`orders/${orderId}`);
+  const claimed = await db.runTransaction(async tx => {
+    const snap = await tx.get(orderRef);
+    const o = snap.exists ? snap.data() : null;
+    const guard = canCancelOrder(o, req.auth.uid);
+    if (!guard.ok) throw new HttpsError(guard.code, guard.message);
+    if (!o.paymentIntentId) throw new HttpsError('failed-precondition', 'No card payment found for this order.');
+    tx.set(orderRef, { status: 'refund_pending', fulfilmentStatus: 'cancelled', cancelledBy: req.auth.uid, cancelledAt: FieldValue.serverTimestamp() }, { merge: true });
+    return o;
+  });
+  const refund = await stripe().refunds.create(
+    { payment_intent: claimed.paymentIntentId, reason: 'requested_by_customer', metadata: { orderId, why: 'buyer_cancelled_before_accept' } },
+    { idempotencyKey: `konnects-cancel-${orderId}` });
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(orderRef); const o = snap.data() || {};
+    const walletRef = walletDoc(o.sellerId);
+    const creditRef = walletRef.collection('transactions').doc(`sale_${orderId}`);
+    const [credit, wallet, holdDoc, ...items] = await Promise.all([
+      tx.get(creditRef), tx.get(walletRef), tx.get(walletRef.collection('transactions').doc(`taxhold_${orderId}`)),
+      ...(o.itemIds || []).map(id => tx.get(db.doc(`items/${id}`)))]);
+    const c = credit.exists && credit.data().type === 'sale_credit' ? credit.data() : null;
+    const r = refundReversal({ credit: c, holdPence: holdDoc.exists ? holdDoc.data().amount : 0, wallet: walletBalances(wallet.data(), o.livemode === true), sellerNetAmount: o.sellerNetAmount });
+    tx.set(orderRef, { status: 'refunded', refundStatus: 'full', refundId: refund.id, refundedAt: FieldValue.serverTimestamp(), ...(r.action === 'review' ? { needsReview: true } : {}) }, { merge: true });
+    items.forEach((it, i) => { if (it.exists && it.data().soldOrderId === orderId) tx.set(db.doc(`items/${o.itemIds[i]}`), { status: 'available', soldOrderId: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() }, { merge: true }); });
+    if (r.action === 'reverse') {
+      tx.update(creditRef, { reversed: true, released: true, reversedAt: FieldValue.serverTimestamp() });
+      tx.create(walletRef.collection('transactions').doc(`refund_${orderId}`), { type: 'sale_refund', orderId, amount: c.amount, currency: 'gbp', livemode: o.livemode === true, createdAt: FieldValue.serverTimestamp() });
+      tx.set(walletRef, walletFields(r.wallet, o.livemode === true), { merge: true });
+    }
+  });
+  return { refunded: true };
+});
 
 // A full refund made in Stripe (by support, or the refund above) takes the sale back out of the
 // seller's wallet while it is still on hold. Partial refunds, and refunds of money the seller could

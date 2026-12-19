@@ -62,9 +62,10 @@ function bagCheckout({ items, buyerId, shipping, nowMs, launchStart }) {
     return { quantity: 1, price_data: { currency: 'gbp', unit_amount: pence, product_data: { name: String(i.title || 'KonnectS item').slice(0, 200) } } };
   });
   const itemsPence = lines.reduce((sum, l) => sum + l.price_data.unit_amount, 0);
-  const method = shipping === 'group' ? 'group' : 'individual';
-  const deliveryPence = DELIVERY_PENCE[method];
-  lines.push({ quantity: 1, price_data: { currency: 'gbp', unit_amount: deliveryPence, product_data: { name: method === 'group' ? 'Group delivery' : 'Standard delivery' } } });
+  // Collection: buyer picks up from seller, no delivery fee, still paid in app.
+  const method = shipping === 'collect' ? 'collect' : shipping === 'group' ? 'group' : 'individual';
+  const deliveryPence = method === 'collect' ? 0 : DELIVERY_PENCE[method];
+  if (deliveryPence > 0) lines.push({ quantity: 1, price_data: { currency: 'gbp', unit_amount: deliveryPence, product_data: { name: method === 'group' ? 'Group delivery' : 'Standard delivery' } } });
   const fee = commissionPence(itemsPence, nowMs, launchStart);
   return {
     sellerId: sellers[0], lines, itemsPence, deliveryPence, method,
@@ -611,4 +612,19 @@ function checkoutPaymentConfig() {
   };
 }
 
-module.exports = { rideCheckout, rideMinimumFarePence, classifyExtraReason, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, RIDE_EXTRA_CAP_PENCE, RIDE_TIP_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, LAUNCH_COMMISSION_RATE, DEFAULT_LAUNCH_START_DATE, parseLaunchStartDate, launchWindow, commissionRateAt, commissionPence, priceToPence, errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT };
+// Buyer cancel+refund guard: only the buyer, only while paid and before the
+// seller accepts (fulfilmentStatus absent/'paid'). After accept/pickup: no.
+const CANCEL_WINDOW_MS = 24 * 60 * 60 * 1000;
+function canCancelOrder(order, uid, nowMs = Date.now()) {
+  if (!order || !uid || order.buyerId !== uid) return { ok: false, code: 'permission-denied', message: 'Only the buyer can cancel this order.' };
+  if (order.kind === 'ride' || !order.sellerId) return { ok: false, code: 'failed-precondition', message: 'This order cannot be cancelled here.' };
+  if (order.status !== 'paid') return { ok: false, code: 'failed-precondition', message: 'This order is not in a paid state.' };
+  const f = order.fulfilmentStatus || 'paid';
+  if (f !== 'paid') return { ok: false, code: 'failed-precondition', message: 'Seller already accepted — message the seller or support instead.' };
+  const createdMs = order.createdAt?.toMillis?.() ?? (order.createdAt?.seconds ? order.createdAt.seconds * 1000 : NaN);
+  if (!Number.isFinite(createdMs) || nowMs - createdMs > CANCEL_WINDOW_MS) {
+    return { ok: false, code: 'failed-precondition', message: 'The 24-hour cancel window has ended — message the seller or support instead.' };
+  }
+  return { ok: true };
+}
+module.exports = { canCancelOrder, CANCEL_WINDOW_MS, rideCheckout, rideMinimumFarePence, classifyExtraReason, cashRideSettlement, applyCommissionDebit, offsetCommissionDue, rideReceiptSplit, checkoutPaymentConfig, RIDE_EXTRA_CAP_PENCE, RIDE_TIP_CAP_PENCE, checkoutExpiry, saleConflicts, refundReversal, GONE_STATUSES, saleSplit, saleAvailableAtMs, SALE_HOLD_DAYS, sellerCanWithdraw, walletBalances, releasableCredits, transferDefinitelyFailed, withdrawalErrorMessage, extractWebhookSecrets, bagCheckout, DELIVERY_PENCE, MAX_BAG_ITEMS, sellerCanBePaid, v2AccountParams, cleanKey, extractSecretKey, explainError, assertKeyAllowed, payoutStatusFromAccount, safeReturnUrl, COMMISSION_RATE, LAUNCH_COMMISSION_RATE, DEFAULT_LAUNCH_START_DATE, parseLaunchStartDate, launchWindow, commissionRateAt, commissionPence, priceToPence, errandCheckout, errandPlatformFee, ERRAND_FEE_PERCENT };

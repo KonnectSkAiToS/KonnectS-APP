@@ -1719,9 +1719,63 @@ service cloud.firestore {
       allow write: if false;
     }
     // Orders are written only by the payment server after Stripe confirms payment.
+    // Marketplace orders: money fields server-only. Clients may only move
+    // fulfilmentStatus through the QR handover transitions below; refund /
+    // cancel status is written only by the payment server (Admin SDK).
     match /orders/{orderId} {
-      allow read: if isOwner(resource.data.buyerId) || isOwner(resource.data.sellerId) || isAdmin();
-      allow write: if false;
+      allow read: if isOwner(resource.data.get('buyerId','')) || isOwner(resource.data.get('sellerId','')) ||
+        isOwner(resource.data.get('deliveryBy','')) || isAdmin() ||
+        (isRealUser() && inWorkerMode() && resource.data.get('fulfilmentStatus','') == 'accepted' &&
+         resource.data.get('fulfilmentMethod','delivery') != 'collection' &&
+         !('deliveryBy' in resource.data) &&
+         request.auth.uid != resource.data.get('buyerId','') && request.auth.uid != resource.data.get('sellerId',''));
+      // Seller accepts a paid order.
+      allow update: if isRealUser() && notBlocked() && isOwner(existing().sellerId) &&
+        existing().status == 'paid' && existing().get('fulfilmentStatus','paid') == 'paid' &&
+        incoming().fulfilmentStatus == 'accepted' && incoming().acceptedBy == request.auth.uid &&
+        incoming().acceptedName is string && incoming().acceptedName.size() <= 80 &&
+        incoming().acceptedAt == request.time &&
+        changed().hasOnly(['fulfilmentStatus','acceptedBy','acceptedName','acceptedAt']);
+      // Delivery person claims an accepted delivery order (not own buy/sell).
+      allow update: if isRealUser() && notBlocked() && inWorkerMode() &&
+        existing().get('fulfilmentStatus','') == 'accepted' &&
+        existing().get('fulfilmentMethod','delivery') != 'collection' &&
+        !('deliveryBy' in existing()) &&
+        request.auth.uid != existing().buyerId && request.auth.uid != existing().sellerId &&
+        incoming().deliveryBy == request.auth.uid &&
+        incoming().deliveryName is string && incoming().deliveryName.size() <= 80 &&
+        incoming().deliveryClaimedAt == request.time &&
+        changed().hasOnly(['deliveryBy','deliveryName','deliveryClaimedAt']);
+      // Pickup: assigned delivery scans seller pickup QR.
+      allow update: if isRealUser() && isOwner(existing().get('deliveryBy','')) &&
+        existing().fulfilmentStatus == 'accepted' && incoming().fulfilmentStatus == 'out_for_delivery' &&
+        incoming().pickedUpAt == request.time &&
+        incoming().pickupCodeProof == get(/databases/$(database)/documents/order_codes/$(orderId + '_pickup')).data.code &&
+        changed().hasOnly(['fulfilmentStatus','pickedUpAt','pickupCodeProof']);
+      // Delivered: assigned delivery scans buyer QR; or collection: seller scans buyer QR.
+      allow update: if isRealUser() && incoming().fulfilmentStatus == 'delivered' &&
+        incoming().deliveredAt == request.time &&
+        incoming().deliveryCodeProof == get(/databases/$(database)/documents/order_codes/$(orderId + '_delivery')).data.code &&
+        changed().hasOnly(['fulfilmentStatus','deliveredAt','deliveryCodeProof']) &&
+        ((isOwner(existing().get('deliveryBy','')) && existing().fulfilmentStatus == 'out_for_delivery') ||
+         (isOwner(existing().sellerId) && existing().get('fulfilmentMethod','') == 'collection' &&
+          existing().fulfilmentStatus == 'accepted'));
+      allow create, delete: if false;
+    }
+    // QR handover codes: pickup readable only by seller, delivery/collection
+    // only by buyer. Server creates them at payment; owner may create a
+    // missing one for older orders. Never updated/deleted by clients.
+    match /order_codes/{codeId} {
+      allow read: if isOwner(resource.data.ownerUid);
+      allow create: if isRealUser() && incoming().keys().hasOnly(['orderId','side','ownerUid','code','createdAt']) &&
+        incoming().ownerUid == request.auth.uid && incoming().createdAt == request.time &&
+        incoming().code is string && incoming().code.size() >= 32 && incoming().code.size() <= 128 &&
+        codeId == incoming().orderId + '_' + incoming().side &&
+        ((incoming().side == 'pickup' &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.sellerId == request.auth.uid) ||
+         (incoming().side == 'delivery' &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.buyerId == request.auth.uid));
+      allow update, delete: if false;
     }
 
     match /items/{itemId} {   // agents may hide/restore a listing, nothing else
