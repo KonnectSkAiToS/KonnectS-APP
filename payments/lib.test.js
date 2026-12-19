@@ -433,3 +433,20 @@ test('checkout payment config: card (Apple/Google Pay presentations), 3DS automa
     assert.strictEqual(code({ ...base, items: [{ name: 'Ginger beer', qty: 1, note: '' }] }), null);
   });
 }
+
+const { canCancelOrder } = require('./lib');
+test('collection checkout charges no delivery fee', () => {
+  const item = (o = {}) => ({ id: 'i1', sellerId: 'sel', status: 'available', price: 10, title: 'Thing', ...o });
+  const b = bagCheckout({ items: [item()], buyerId: 'b', shipping: 'collect' });
+  assert.strictEqual(b.method, 'collect'); assert.strictEqual(b.deliveryPence, 0);
+  assert.strictEqual(b.totalPence, b.itemsPence); assert.strictEqual(b.lines.length, 1);
+});
+test('buyer cancel guard: 24h window and before accept only', () => {
+  const now = Date.UTC(2026, 11, 19, 12);
+  const order = { buyerId: 'b', sellerId: 's', status: 'paid', fulfilmentStatus: 'paid', createdAt: { seconds: (now - 3600000) / 1000 } };
+  assert.strictEqual(canCancelOrder(order, 'b', now).ok, true);
+  assert.strictEqual(canCancelOrder(order, 's', now).ok, false);
+  assert.strictEqual(canCancelOrder({ ...order, fulfilmentStatus: 'accepted' }, 'b', now).ok, false);
+  assert.strictEqual(canCancelOrder({ ...order, fulfilmentStatus: 'out_for_delivery' }, 'b', now).ok, false);
+  assert.strictEqual(canCancelOrder({ ...order, createdAt: { seconds: (now - 25 * 3600000) / 1000 } }, 'b', now).ok, false);
+});

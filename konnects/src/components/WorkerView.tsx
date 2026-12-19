@@ -20,6 +20,7 @@ import { IncomingQuotesPanel } from '../features/quotes/IncomingQuotesPanel';
 import { WorkerJobsPanel } from '../features/jobs/WorkerJobsPanel';
 import { CompletedJobsPanel } from '../features/jobs/CompletedJobsPanel';
 import { PayoutSetupCard } from './PayoutSetupCard';
+import { WorkerOrdersPanel } from '../features/orders/OrdersPanel';
 import { SellerVerificationChecklist, useWithdrawalReady } from '../features/sellerCompliance';
 import { profilePath } from '../routes';
 import { boardJobs, boardPrice, readHiddenJobs, writeHiddenJobs } from '../features/jobs/board';
@@ -47,6 +48,18 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [counterPrice, setCounterPrice] = useState('');
   const [counterTime, setCounterTime] = useState('');
   const [earningsHistory, setEarningsHistory] = useState<any[]>([]);
+  // Live wallet balance (wallets/{uid}, written by the payment server, pence),
+  // same pattern as PayoutSetupCard, so earnings show before payout setup.
+  const [wallet, setWallet] = useState<{ pendingBalance?: number; availableBalance?: number; totalEarned?: number; livemode?: boolean } | null>(null);
+  const [payoutLivemode, setPayoutLivemode] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!profile?.uid) return;
+    const offWallet = onSnapshot(doc(db, 'wallets', profile.uid),
+      snap => setWallet(snap.exists() ? snap.data() : null), () => setWallet(null));
+    const offPayout = onSnapshot(doc(db, 'payout_accounts', profile.uid),
+      snap => setPayoutLivemode(snap.exists() ? snap.data().livemode === true : null), () => setPayoutLivemode(null));
+    return () => { offWallet(); offPayout(); };
+  }, [profile?.uid]);
 
   // Vehicle Proof and ID Verification for Rides (State & Handlers)
   const [hasVehicleProof, setHasVehicleProof] = useState(() => {
@@ -145,12 +158,16 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
   const [isSubmittingOnboard, setIsSubmittingOnboard] = useState(false);
 
   const commission = commissionInfo();
-  // No earnings source is wired into this view yet: show zero/empty rather
-  // than invented amounts for rated workers.
   const isNewUser = !profile?.rating || profile.rating === 0;
   const ratingToDisplay = isNewUser ? "No rating" : `${profile.rating.toFixed(1)}/5.0`;
+  // A wallet from the other Stripe mode (test money after going live) is not shown.
+  const walletMatches = wallet && (payoutLivemode === null || (wallet.livemode === true) === payoutLivemode);
+  const cleanPence = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);
+  const walletPence = walletMatches
+    ? cleanPence(wallet.totalEarned) || cleanPence(wallet.pendingBalance) + cleanPence(wallet.availableBalance)
+    : 0;
   const earnings = {
-    total: 0,
+    total: walletPence / 100,
     categories: [
       { label: 'Work Orders', amount: 0, color: 'bg-indigo-500', icon: Wrench, percentage: 0 },
       { label: 'Logistics', amount: 0, color: 'bg-emerald-500', icon: MapPin, percentage: 0 },
@@ -1480,6 +1497,7 @@ export function WorkerView({ onChat, activeTab }: { onChat: (id: string, name: s
 
       {subTab === 'requests' && (
         <>
+          <WorkerOrdersPanel />
           <IncomingQuotesPanel onChat={onChat} />
           <WorkerJobsPanel onChat={onChat} />
           {/* Active Requests */}
